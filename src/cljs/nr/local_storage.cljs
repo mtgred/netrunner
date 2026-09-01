@@ -1,7 +1,7 @@
 (ns nr.local-storage
   "Centralized localStorage management with proper serialization"
-  (:require [clojure.string :as str]
-            [jinteki.settings :as settings]))
+  (:require
+   [jinteki.settings :as settings]))
 
 (defn- serialize-value
   "Serialize a value for localStorage storage.

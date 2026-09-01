@@ -10,14 +10,14 @@
 
 (defn stat-controls
   "Create an overlay to increase/decrease a player attribute (e.g. credits)."
-  ([key content] (stat-controls key 1 -1 content))
-  ([key increment decrement content]
+  ([k content] (stat-controls k 1 -1 content))
+  ([k increment decrement content]
    (if (not-spectator?)
      [:div.stat-controls
       content
       [:div.controls
-       [:button.small {:on-click #(send-command "change" {:key key :delta decrement}) :type "button"} "-"]
-       [:button.small {:on-click #(send-command "change" {:key key :delta increment}) :type "button"} "+"]]]
+       [:button.small {:on-click #(send-command "change" {:key k :delta decrement}) :type "button"} "-"]
+       [:button.small {:on-click #(send-command "change" {:key k :delta increment}) :type "button"} "+"]]]
      content)))
 
 (defn- stat-controls-for-side

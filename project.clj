@@ -50,7 +50,7 @@
                  [http-kit "2.7.0"]
                  [com.draines/postal "2.0.5"]
                  [throttler "1.0.1"]
-                 [reagent "1.3.0"]
+                 [reagent "2.0.0"]
                  [org.clojure/tools.analyzer "1.1.0"]
                  [org.clojure/tools.analyzer.jvm "1.2.1"]
                  [org.clojars.frozenlock/reagent-modals "0.2.8"]
