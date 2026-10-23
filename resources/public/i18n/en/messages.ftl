@@ -925,6 +925,33 @@ msg_steal-agenda = {$username} steals {$title} and gains {$value ->
     *[other] {$value} agenda points.
 }
 
+## Ice
+
+msg_increase-strength = {$username} increases the strength of {$title} to {$value}.
+msg_pay-increase-strength = {$username} {$payment} to increase the strength of {$title} to {$value}.
+msg_match-and-break-subroutines = {$username} increases the strength of {$title} to {$value} and breaks all {$count} unbroken subroutines on {$title2}.
+msg_pay-match-and-break-subroutines = {$username} {$payment} to increase the strength of {$title} to {$value} and break all {$count} unbroken subroutines on {$title2}.
+msg_resolve-subroutines = {$username} resolves {$count ->
+    [one] 1 unbroken subroutine
+    *[other] {$count} unbroken subroutines
+} on {$title} ({$subroutines}).
+msg_break-subroutines = {$username} uses {$title} to break {$count ->
+    [one] 1 subroutine
+    *[other] {$count} subroutines
+} on {$title2} ({$subroutines}).
+msg_pay-break-subroutines = {$username} {$payment} to use {$title} to break {$count ->
+    [one] 1 subroutine
+    *[other] {$count} subroutines
+} on {$title2} ({$subroutines}).
+msg_break-unbroken-subroutines = {$username} uses {$title} to break all {$count ->
+    [one] 1 unbroken subroutine
+    *[other] {$count} unbroken subroutines
+} on {$title2}.
+msg_pay-break-unbroken-subroutines = {$username} {$payment} to use {$title} to break all {$count ->
+    [one] 1 unbroken subroutine
+    *[other] {$count} unbroken subroutines
+} on {$title2}.
+
 ## Scoring
 
 msg_advance = {$username} {$payment} to advance {$card-str}.

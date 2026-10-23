@@ -468,7 +468,9 @@
 (def $seen [:seen [:sequential {:gen/min 1} [:or Card RawCard]]])
 (def $server [:server server])
 (def $server-n [:server-n non-neg-int])
+(def $subroutines [:subroutines [:sequential :string]])
 (def $title [:title [:or title Card RawCard]])
+(def $title2 [:title2 [:or title Card RawCard]])
 (def $titles [:titles [:sequential {:gen/min 1} [:or title Card RawCard]]])
 (def $top-count [:top-count non-neg-int])
 (def $turn [:turn non-neg-int])
@@ -900,6 +902,16 @@
 (register-msg :msg_advance)
 (register-msg :msg_score-agenda $username $title $value)
 (register-msg :msg_pay-score-agenda)
+
+(register-msg :msg_increase-strength $username $title $value)
+(register-msg :msg_pay-increase-strength)
+(register-msg :msg_match-and-break-subroutines $username $title $value $title2)
+(register-msg :msg_pay-match-and-break-subroutines)
+(register-msg :msg_resolve-subroutines $username $title $count $subroutines)
+(register-msg :msg_break-subroutines $username $title $count $title2 $subroutines)
+(register-msg :msg_pay-break-subroutines)
+(register-msg :msg_break-unbroken-subroutines $username $title $count $title2)
+(register-msg :msg_pay-break-unbroken-subroutines)
 
 (register-msg :msg_trash-damage $username $titles $damage)
 

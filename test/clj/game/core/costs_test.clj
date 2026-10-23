@@ -144,7 +144,7 @@
             "Corroder now at 3 strength")
         (is (empty? (remove :broken (:subroutines (refresh hive))))
             "Hive is now fully broken")
-        (is (second-last-log-contains? state "Runner pays 6 [Credits] to increase the strength of Corroder to 3 and break all 5 subroutines on Hive.")
+        (is (second-last-log-contains? state "Runner pays 6 [Credits] to increase the strength of Corroder to 3 and break all 5 unbroken subroutines on Hive.")
             "Should write correct pump & break price to log"))))
   (testing "Auto-pump first"
     (do-game
@@ -167,7 +167,7 @@
         (auto-pump-and-break state (refresh cor))
         (is (empty? (remove :broken (:subroutines (refresh hive))))
             "Hive is now fully broken")
-        (is (second-last-log-contains? state "Runner pays 5 [Credits] to use Corroder to break all 5 subroutines on Hive.")
+        (is (second-last-log-contains? state "Runner pays 5 [Credits] to use Corroder to break all 5 unbroken subroutines on Hive.")
             "Should write correct break price to log"))))
   (testing "Inability to pay for auto-pump"
     (do-game
@@ -237,7 +237,7 @@
         (auto-pump-and-break state (refresh cor))
         (is (empty? (remove :broken (:subroutines (refresh hive))))
             "Hive is now fully broken")
-        (is (second-last-log-contains? state "Runner pays 4 [Credits] to use Corroder to break the remaining 4 subroutines on Hive.")
+        (is (second-last-log-contains? state "Runner pays 4 [Credits] to use Corroder to break all 4 unbroken subroutines on Hive.")
             "Should write correct price to log")))))
 
 (deftest run-additional-costs
