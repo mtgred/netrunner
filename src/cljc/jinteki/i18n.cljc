@@ -258,6 +258,7 @@
   [ms]
   (when-let [ms (seq ms)]
     (->> ms
+         (mapv #(if (:payment/titles %) (update % :payment/titles join-list) %))
          (mapv format-payment-msg)
          (join-with-and))))
 
