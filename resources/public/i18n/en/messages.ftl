@@ -888,10 +888,12 @@ msg_trash-cards = {$username} trashes {$count ->
 msg_derez-card = {$username} derezzes {$card-str}.
 msg_derez-cards = {$username} derezzes {$card-strs}.
 
+msg_rfg-card = {$username} removes {$card-str} from the game.
 msg_rfg-n-cards-from-stack = {$username} removes {$count ->
     [one] the top 1 card of {-stack} from the game.
     *[other] the top {$count} cards of {-stack} from the game.
 }
+msg_rfg-instead-of-trash-card = {$username} removes {$title} from the game instead of trashing it.
 
 ## Runs
 

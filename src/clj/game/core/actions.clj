@@ -222,7 +222,7 @@
 
 (defn trash-button
   [state side eid card]
-  (system-msg state side (str "trashes " (card-str state card)))
+  (system-msg state side {:msg/type :msg_trash-card :msg/card-str card})
   (trash state side eid card {:unpreventable true}))
 
 (defn- finish-prompt [state side prompt card]

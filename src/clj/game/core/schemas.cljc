@@ -935,7 +935,9 @@
 
 (register-msg :msg_derez-card $username $card-str)
 (register-msg :msg_derez-cards $username $card-strs)
+(register-msg :msg_rfg-card $username $card-str)
 (register-msg :msg_rfg-n-cards-from-stack $username $count $card-strs)
+(register-msg :msg_rfg-instead-of-trash-card $username $title)
 
 (register-msg :waiting-corp-default)
 (register-msg :waiting-runner-default)
