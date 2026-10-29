@@ -248,6 +248,24 @@
           (-> (swap! damage-names assoc-in [lang damage] tr)
               (get-in [lang damage]))))))
 
+(defonce cost-modifiers (atom {}))
+(reset! cost-modifiers {})
+
+(defn format-cost-modifier
+  [cost-modifier cost-adjustment]
+  (let [lang @language-cursor]
+    (or (get-in @cost-modifiers [lang cost-modifier])
+        (let [c (name cost-modifier)
+              cn (case c
+                   ("cost-modifier-alt-cost") "alt-cost"
+                   ("cost-modifier-no-cost") "no-cost"
+                   ("cost-modifier-cost-increase") "cost-increase"
+                   ("cost-modifier-cost-decrease") "cost-decrease"
+                   ("cost-modifier-none") "none")
+              tr (tr :cost-modifiers {:cost-modifier cn :cost-adjustment (abs cost-adjustment)})]
+          (-> (swap! cost-modifiers assoc-in [lang cost-modifier] tr)
+              (get-in [lang cost-modifier]))))))
+
 (declare format-msg-args)
 
 (defn format-payment-msg
@@ -263,7 +281,8 @@
 
 (defn format-msg-args
   [m]
-  (let [new-m (reduce-kv
+  (let [old-m m
+        new-m (reduce-kv
                (fn [m k v]
                  (assoc! m (name k)
                          (cond
@@ -273,6 +292,7 @@
                            (#{:effect/server :msg/server} k) (format-server-name v)
                            (#{:effect/title :msg/title} k) (get-card-title v)
                            (#{:msg/damage :effect/damage} k) (format-damage-name v)
+                           (#{:effect/cost-modifier :msg/cost-modifier} k) (format-cost-modifier v (:effect/cost-adjustment old-m))
                            (sequential? v) (join-list v)
                            :else v)))
                (transient {}) m)

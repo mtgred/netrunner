@@ -72,6 +72,17 @@ server-name = {$server ->
     *[other] Server {$server}
 }
 
+## cost modifiers
+
+cost-modifiers = {$cost-modifier ->
+    [alt-cost] {" "}by paying its alternative cost
+    [no-cost] {" "}at no cost
+    [cost-increase] {" "}(paying {$cost-adjustment} [Credits] more)
+    [cost-decrease] {" "}(paying {$cost-adjustment} [Credits] less)
+    [none] {""}
+    *[other] {""}
+}
+
 ## Logical templates
 
 msg_play-card = {$username} plays {$title}.
@@ -398,7 +409,7 @@ host-card-on-card = host {$title} on {$card-str}
 
 # rezzing
 
-rez-card = rez {$card-str}
+rez-card = rez {$card-str}{$cost-modifier}
 derez-card = derez {$card-str}
 derez-cards = derez {$card-strs}
 
@@ -885,6 +896,8 @@ msg_trash-cards = {$username} trashes {$count ->
     *[other] {$count} cards ({$titles}).
 }
 
+msg_rez-card = {$username} rezzes {$card-str}{$cost-modifier}.
+msg_pay-rez-card = {$username} {$payment} to rez {$card-str}{$cost-modifier}.
 msg_derez-card = {$username} derezzes {$card-str}.
 msg_derez-cards = {$username} derezzes {$card-strs}.
 
