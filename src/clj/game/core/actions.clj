@@ -594,8 +594,8 @@
                               (continue state side nil))))))))
 
 (def dynamic-abilities
-  {"auto-pump" #'play-auto-pump
-   "auto-pump-and-break" #'play-auto-pump-and-break})
+  {:auto-pump #'play-auto-pump
+   :auto-pump-and-break #'play-auto-pump-and-break})
 
 (defn play-dynamic-ability
   "Triggers an ability that was dynamically added to a card's data but is not necessarily present in its

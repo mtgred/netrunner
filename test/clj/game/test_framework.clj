@@ -881,7 +881,7 @@
 
 (defmacro auto-pump
   [state card]
-  `(do-action "dynamic-ability" ~state :runner {:dynamic "auto-pump"
+  `(do-action "dynamic-ability" ~state :runner {:dynamic :auto-pump
                                                           :card (get-card ~state ~card)}))
 
 (defn auto-pump-and-break-impl
@@ -891,7 +891,7 @@
     (is' (core/get-current-encounter state) "Subroutines can be resolved")
     (when (and (active-ice? state)
                (core/get-current-encounter state))
-      (do-action "dynamic-ability" state :runner {:dynamic "auto-pump-and-break"
+      (do-action "dynamic-ability" state :runner {:dynamic :auto-pump-and-break
                                                             :card breaker}))))
 
 (defmacro auto-pump-and-break
