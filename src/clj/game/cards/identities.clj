@@ -10,7 +10,7 @@
                            has-any-subtype? ice? in-discard? in-deck? in-hand? in-play-area? in-rfg? installed? is-type?
                            operation? program? resource? rezzed? runner? upgrade?]]
    [game.core.charge :refer [charge-ability]]
-   [game.core.choose-one :refer [choose-one-helper]]
+   [game.core.choose-one :refer [choose-one-helper cost-option]]
    [game.core.cost-fns :refer [install-cost play-cost
                                rez-additional-cost-bonus rez-cost]]
    [game.core.damage :refer [chosen-damage corp-can-choose-damage? damage
@@ -37,7 +37,7 @@
    [game.core.memory :refer [available-mu mu+]]
    [game.core.moving :refer [mill move swap-ice trash trash-cards]]
    [game.core.optional :refer [get-autoresolve never? set-autoresolve]]
-   [game.core.payment :refer [build-cost-label can-pay? cost->string merge-costs ->c]]
+   [game.core.payment :refer [build-cost-label can-pay? merge-costs ->c]]
    [game.core.prevention :refer [prevent-tag]]
    [game.core.pick-counters :refer [pick-virus-counters-to-spend]]
    [game.core.play-instants :refer [play-instant]]
@@ -60,6 +60,7 @@
    [game.core.winning :refer [check-win-by-agenda]]
    [game.macros :refer [continue-ability effect msg req wait-for]]
    [game.utils :refer :all]
+   [jinteki.i18n :refer [->msg-map msg-type? simple-msg]]
    [jinteki.utils :refer :all]))
 
 ;;; Helper functions for Draft cards
@@ -154,7 +155,7 @@
                                :effect (effect (let [chosen-card target]
                                               (continue-ability
                                                 state side
-                                                {:prompt "Choose a remote server"
+                                                {:prompt (->msg-map :prompt_choose-a-remote-server)
                                                  :waiting-prompt true
                                                  :choices (effect (conj (vec (filter #(not= original-server %)
                                                                                   (get-remote-names state))) "New remote"))
@@ -197,7 +198,8 @@
          :label "Look at the top 3 cards of R&D"
          :optional {:req (req (seq (:deck corp))
                                    (:corp-phase-12 @state))
-                    :prompt "Look at the top 3 cards of R&D?"
+                    :prompt {:msg/type :prompt_look-at-the-top-cards-of-rd
+                             :msg/count 3}
                     :waiting-prompt true
                     :yes-ability {:cost [(->c :power 2)]
                                   :async true
@@ -301,7 +303,7 @@
                 :req (req run
                                (= :approach-ice (:phase run))
                                (not (rezzed? current-ice)))
-                :prompt "Choose another server and redirect the run to its outermost position"
+                :prompt (->msg-map :prompt_choose-another-server-and-redirect-the-run)
                 :choices (effect (cancellable (remove #{(-> @state :run :server central->name)} servers)))
                 :msg (msg "trash the approached piece of ice. The Runner is now running on " target)
                 :effect (effect (let [dest (server->zone state target)
@@ -351,7 +353,7 @@
    :mulligan (effect (draw state side eid 4 {:suppress-event true}))})
 
 (defcard "Apex: Invasive Predator"
-  (let [ability {:prompt "Choose a card to install facedown"
+  (let [ability {:prompt (->msg-map :prompt_choose-a-card-to-install-facedown)
                  :label "Install a card facedown (start of turn)"
                  :once :per-turn
                  :choices {:max 1
@@ -372,17 +374,21 @@
      :abilities [ability]}))
 
 (defcard "Argus Security: Protection Guaranteed"
-  {:events [{:event :agenda-stolen
-             :prompt "Choose one"
-             :waiting-prompt true
-             :async true
-             :choices ["Take 1 tag" "Suffer 2 meat damage"]
-             :player :runner
-             :display-side :corp
-             :msg (msg "force the Runner to " (decapitalize target))
-             :effect (effect (if (= target "Take 1 tag")
-                            (gain-tags state :runner eid 1)
-                            (damage state :runner eid :meat 2 {:unboostable true :card card})))}]})
+  {:events [(choose-one-helper
+              {:event :agenda-stolen
+               :player :runner}
+              [{:option {:msg/type :choice_take-tags
+                         :msg/count 1}
+                :ability {:display-side :corp
+                          :msg "force the Runner to take 1 tag"
+                          :async true
+                          :effect (effect (gain-tags state :runner eid 1))}}
+               {:option {:msg/type :choice_suffer-meat-damage
+                         :msg/count 2}
+                :ability {:display-side :corp
+                          :msg "force the Runner to suffer 2 meat damage"
+                          :async true
+                          :effect (effect (damage state :runner eid :meat 2 {:unboostable true :card card}))}}])]})
 
 (defcard "Armand \"Geist\" Walker: Tech Lord"
   {:events [{:event :costs-paid
@@ -399,7 +405,7 @@
                                (not (install-locked? state side)))
                 :async true
                 :label "Install a program from the grip"
-                :prompt "Choose a program to install"
+                :prompt (->msg-map :prompt_choose-a-program-to-install)
                 :waiting-prompt true
                 :choices (effect (cancellable
                                 (filter #(and (program? %)
@@ -451,7 +457,7 @@
                 :label "Add 1 hosted card to the grip"
                 :cost [(->c :click 1)]
                 :async true
-                :prompt "Choose a hosted card"
+                :prompt (->msg-map :prompt_choose-a-hosted-card)
                 :choices (effect (cancellable (:hosted card)))
                 :msg "add a hosted card to the grip"
                 :effect (effect (move state side target :hand)
@@ -494,10 +500,10 @@
 
 (defcard "Azmari EdTech: Shaping the Future"
   {:events [{:event :corp-turn-ends
-             :prompt "Choose a card type"
-             :choices ["Event" "Resource" "Program" "Hardware" "None"]
-             :effect (effect (update! state side (assoc card :card-target (if (= "None" target) nil target)))
-                          (if (= "None" target)
+             :prompt (->msg-map :prompt_choose-a-card-type)
+             :choices ["Event" "Resource" "Program" "Hardware" (->msg-map :choice_none)]
+             :effect (effect (update! state side (assoc card :card-target (if (msg-type? target :choice_none) nil target)))
+                          (if (msg-type? target :choice_none)
                             (system-msg state side (str "declines to use " (:title card)))
                             (system-msg state side (str "uses " (:title card) " to name " target))))}
             {:event :runner-install
@@ -575,7 +581,7 @@
                                                                   (set-last-played-or-rezzed state)))}}}
                                 {:prompt "Nothing to see here"
                                  :waiting-prompt true
-                                 :choices ["OK"]})
+                                 :choices [(->msg-map :choice_ok)]})
                               card nil)))}]})
 
 (defcard "Blue Sun: Powering the Future"
@@ -652,7 +658,7 @@
               :waiting-prompt true
               :prompt "Choose the first card to trash?"
               :yes-ability (with-revealed-hand :runner {:no-event true}
-                             {:prompt "Choose 1 card to trash"
+                             {:prompt (->msg-map :prompt_choose-a-card-to-trash)
                               :choices {:card (every-pred runner? in-hand?)}
                               :msg (msg "choose " (:title target) " to trash")
                               :effect (effect (chosen-damage state :corp target))})
@@ -760,9 +766,9 @@
              :optional {:req (req (let [valid-ctx? (fn [[ctx]] (pos? (:amount ctx)))]
                                     (and (valid-ctx? targets)
                                          (first-event? state side :corp-gain-bad-publicity valid-ctx?))))
-                        :prompt "Search for a card?"
+                        :prompt (->msg-map :prompt_search-for-a-card)
                         :waiting-prompt true
-                        :yes-ability {:prompt "Choose a card"
+                        :yes-ability {:prompt (->msg-map :prompt_choose-a-card)
                                       :msg (msg "add " (:title target) " to HQ from R&D") ;; TODO - once the illicit->liability change is through, we can adjust this (or just leave it)
                                       :choices (effect (cancellable (filter #(has-any-subtype? % ["Illicit" "Black Ops" "Gray Ops" "Liability"]) (filter (complement agenda?) (:deck corp))) :sorted))
                                       :cancel shuffle-my-deck!
@@ -813,7 +819,7 @@
                                (wait-for (scry state side card side 3)
                                          (continue-ability
                                            state :corp
-                                           {:prompt "Choose a card to install"
+                                           {:prompt (->msg-map :prompt_choose-a-card-to-install)
                                             :waiting-prompt true
                                             :not-distinct true
                                             :choices (cancellable (filter #(corp-installable-type? %) top))
@@ -895,7 +901,7 @@
                             (has-most-faction? state :corp "Weyland Consortium"))
              :change-in-game-state {:silent true
                                     :req (req (seq (filter ice? (all-installed state :corp))))}
-             :prompt "Choose a piece of ice to place 1 advancement counter on"
+             :prompt (->msg-map :prompt_choose-a-piece-of-ice-to-place-advancement-counter-on)
              :choices {:card #(and (installed? %)
                                    (ice? %))}
              :msg (msg "place 1 advancement counter on " (card-str state target))
@@ -1049,7 +1055,7 @@
                               :effect (effect (runner-install state side (assoc eid :source card :source-type :runner-install) target {:msg-keys {:install-source card
                                                                                                                                        :display-origin true}}))}}}
                            {:prompt (str "You have no " card-type " to install")
-                            :choices ["Carry on!"]
+                            :choices [(->msg-map :choice_carry-on)]
                             :prompt-type :bogus}))
                        card nil))}]})
 
@@ -1265,7 +1271,7 @@
                                      (update! state side (assoc card :code "greenhouse" :face :greenhouse))
                                      (continue-ability
                                        state side
-                                       {:prompt "Choose a card that can be advanced"
+                                       {:prompt (->msg-map :prompt_choose-a-card-that-can-be-advanced)
                                         :choices {:req (req (can-be-advanced? state target))}
                                         :async true
                                         :effect (effect (add-prop state side eid target :advance-counter 4 {:placed true}))}
@@ -1299,7 +1305,8 @@
   {:events [{:event :corp-turn-ends
              :automatic :gain-credits
              :req (req (pos? (count (remove :seen (:discard corp)))))
-             :msg "gain 1 [Credits]"
+             :msg (simple-msg {:effect/type :gain-credits
+                               :effect/count 1})
              :async true
              :effect (effect (gain-credits state :corp eid 1))}]})
 
@@ -1414,7 +1421,8 @@
                        state side {:optional {:req (req (= (count (:hand runner)) (count (:hand corp))))
                         :autoresolve (get-autoresolve :auto-fire)
                         :waiting-prompt true
-                        :prompt "Draw 1 card?"
+                        :prompt {:msg/type :prompt_draw-cards
+                                 :msg/count 1}
                         :yes-ability {:async true
                                       :msg "draw 1 card"
                                       :effect (effect (draw state :runner eid 1))}
@@ -1533,7 +1541,7 @@
                                (system-msg state side "reveals that the three hidden faces of Méliès U: Only the Brightest are: Tenure Floors: Méliès U, Subsurface Labs: Méliès U, and Disposal Grounds: Méliès U"))}
               ;; When your turn ends, you secretly choose a server
               {:event :corp-turn-ends
-               :prompt "Choose a server"
+               :prompt (->msg-map :prompt_choose-a-server)
                :interactive (effect true)
                :waiting-prompt true
                :choices ["HQ" "R&D" "Archives"]
@@ -1591,7 +1599,7 @@
                             (continue-ability
                               state side
                               {:optional
-                               {:prompt "Access 1 additional card?"
+                               {:prompt (->msg-map :prompt_access-additional-card)
                                 :waiting-prompt true
                                 :once :per-turn
                                 :yes-ability
@@ -1611,17 +1619,19 @@
                   :effect (effect
                            (update! state side (assoc-in card [:special :mm-actions] []))
                            (update! state side (assoc-in (get-card state card) [:special :mm-click] false)))}
-        mm-ability {:prompt "Choose one"
-                    :choices ["Gain [Click]" "Gain 1 [Credits]"]
-                    :msg (msg (decapitalize target))
-                    :once :per-turn
-                    :label "Manually trigger ability"
-                    :async true
-                    :effect (effect (if (= "Gain [Click]" target)
-                                   (do (gain-clicks state side 1)
-                                       (update! state side (assoc-in (get-card state card) [:special :mm-click] true))
-                                       (effect-completed state side eid))
-                                   (gain-credits state side eid 1)))}]
+        mm-ability (choose-one-helper
+                     {:once :per-turn
+                      :label "Manually trigger ability"
+                      :no-wait-msg true}
+                     [{:option "Gain [Click]"
+                       :ability {:msg "gain [Click]"
+                                 :effect (effect (gain-clicks state side 1)
+                                                 (update! state side (assoc-in (get-card state card) [:special :mm-click] true)))}}
+                      {:option {:msg/type :choice_gain-credits
+                                :msg/credits 1}
+                       :ability {:msg "gain 1 [Credits]"
+                                 :async true
+                                 :effect (effect (gain-credits state side eid 1))}}])]
     {:implementation "Does not work with terminal Operations"
      :abilities [mm-ability mm-clear]
      :events [{:event :action-resolved
@@ -1670,7 +1680,7 @@
                               {:prompt "Install a piece of ice?"
                                :once :per-turn
                                :yes-ability
-                               {:prompt "Choose a piece of ice to install from HQ"
+                               {:prompt (->msg-map :prompt_choose-a-piece-of-ice-to-install-from-hq)
                                 :choices {:card #(and (ice? %)
                                                       (in-hand? %))}
                                 :async true
@@ -1691,7 +1701,7 @@
                              state :corp
                              {:async true
                               :prompt "You have no piece of ice to install"
-                              :choices ["Carry on!"]
+                              :choices [(->msg-map :choice_carry-on)]
                               :prompt-type :bogus
                               :effect (effect (effect-completed state side eid))}
                              card nil)))}]})
@@ -1715,8 +1725,9 @@
                                                                (reveal-loud state side card {:and-then " and add it to the grip"} top-card)
                                                                (move state side top-card :hand)
                                                                (effect-completed state side eid)))}}}
-                                {:prompt (str "The top card of the stack is " (:title top-card))
-                                 :choices ["OK"]
+                                {:prompt {:msg/type :prompt_the-top-card-of-the-stack-is
+                                          :msg/title top-card}
+                                 :choices [(->msg-map :choice_ok)]
                                  :waiting-prompt true
                                  :async true})
                               card nil)))}]})
@@ -1787,18 +1798,22 @@
                                 :type :recurring}}})
 
 (defcard "NBN: Reality Plus"
-  {:events [{:event :runner-gain-tag
-             :req (req (first-event? state :runner :runner-gain-tag))
-             :player :corp
-             :async true
-             :waiting-prompt true
-             :prompt "Choose one"
-             :choices ["Gain 2 [Credits]" "Draw 2 cards"]
-             :msg (msg (decapitalize target))
-             :effect (effect
-                       (if (= target "Gain 2 [Credits]")
-                            (gain-credits state :corp eid 2)
-                            (draw state :corp eid 2)))}]})
+  {:events [(choose-one-helper
+              {:event :runner-gain-tag
+               :req (req (first-event? state :runner :runner-gain-tag))
+               :player :corp}
+              [{:option {:msg/type :choice_gain-credits
+                         :msg/credits 2}
+                :ability {:msg (simple-msg {:effect/type :gain-credits
+                                            :effect/count 2})
+                          :async true
+                          :effect (effect (gain-credits state :corp eid 2))}}
+               {:option {:msg/type :choice_draw-cards
+                         :msg/count 2}
+                :ability {:msg (simple-msg {:effect/type :draw-cards
+                                            :effect/count 2})
+                          :async true
+                          :effect (effect (draw state :corp eid 2))}}])]})
 
 (defcard "NBN: The World is Yours*"
   {:static-abilities [(corp-hand-size+ 1)]})
@@ -1922,7 +1937,7 @@
               :prompt "Trash a card in the grip to lower the strength of encountered ice by 2?"
               :once :per-turn
               :yes-ability
-              {:prompt "Choose a card to trash"
+              {:prompt (->msg-map :prompt_choose-a-card-to-trash)
                :choices {:card in-hand?}
                :msg (msg "trash " (:title target)
                          " from the grip to lower the strength of " (:title current-ice)
@@ -1946,15 +1961,17 @@
               :msg "gain 2 [Credits]"
               :async true
               :effect (effect (gain-credits state :corp eid 2))}
-        abi1 {:prompt (msg "The top card of R&D is: " (:title (first (:deck corp))))
+        abi1 {:prompt (effect {:msg/type :prompt_the-top-card-of-rd-is
+                               :msg/title (first (:deck corp))})
               :async true
               :msg "look at the top card of R&D"
-              :choices ["OK"]
+              :choices [(->msg-map :choice_ok)]
               :req (req (seq (:deck corp)))
               :effect
               (effect (continue-ability
                         state side {:optional
-                         {:prompt (str "Trash " (:title (first (:deck corp))) "?")
+                         {:prompt {:msg/type :prompt_trash
+                                   :msg/title (first (:deck corp))}
                           :yes-ability
                           {:msg "trash the top card of R&D"
                            :async true
@@ -1989,7 +2006,7 @@
   (letfn [(resolve-install []
             (effect
               (shuffle! state side :deck)
-              (if (= "Done" target)
+              (if (msg-type? target :choice_done)
                 (effect-completed state side eid)
                 ;; if it has an additional cost, the rez needs to be optional
                 (let [add-costs (rez-additional-cost-bonus state side target #(not (= :credit (:cost/type %))))
@@ -2068,7 +2085,7 @@
                                                               (= target-cost (:cost %))))
                                                       (sort-by :title)
                                                       (seq))
-                                                 ["Done"]))
+                                                 [(->msg-map :choice_done)]))
                                  :msg "shuffle R&D"
                                  :async true
                                  :effect (resolve-install)}
@@ -2114,7 +2131,7 @@
                             :duration :end-of-run
                             :unregister-once-resolved true
                             :req (req (= :archives (-> run :server first)))
-                            :prompt "Choose one"
+                            :prompt (->msg-map :prompt_choose-one)
                             :choices ["HQ" "R&D"]
                             :msg (msg "change the attacked server to " target)
                             :effect (effect (let [target-server (if (= target "HQ") :hq :rd)]
@@ -2146,26 +2163,31 @@
         opts-fn (fn [cards]
                   (mapv #(when (and (not (operation? %))
                                     (not (agenda? %)))
-                           {:option (str "Install " (:title %))
+                           {:option {:msg/type :choice_install
+                                     :msg/title %}
                             :ability (remote-choice %)})
                         cards))
-        ev {:prompt (msg "The top of R&D is (in order): "
-                         (enumerate-cards (take 3 (:deck corp))))
+        ev {:prompt (effect (let [cards (take 3 (:deck corp))]
+                              {:msg/type :prompt_top-cards-of-rd
+                               :msg/count (count cards)
+                               :msg/titles cards}))
             :async true
             :msg (msg "look at the top 3 cards of R&D")
             :effect (effect (let [top-3 (take 3 (:deck corp))]
                            (continue-ability
                              state side
                              (choose-one-helper
-                               {:prompt (str "The top of R&D is (in order): "
-                                             (enumerate-cards top-3))
+                               {:prompt {:msg/type :prompt_top-cards-of-rd
+                                         :msg/count (count top-3)
+                                         :msg/titles top-3}
                                 :optional true}
                                (opts-fn top-3))
                              card nil)))}
         score-ev {:event :agenda-scored
                   :skippable true
                   :interactive (effect true)
-                  :optional {:prompt "Look at the top 3 cards of R&D?"
+                  :optional {:prompt {:msg/type :prompt_look-at-the-top-cards-of-rd
+                                      :msg/count 3}
                              :req (req (seq (:deck corp)))
                              :yes-ability ev}}]
     {:events [{:event :agenda-stolen
@@ -2186,7 +2208,7 @@
              :interactive (effect true)
              :async true
              :waiting-prompt true
-             :prompt "Choose a card that can be advanced to place 1 advancement counter on"
+             :prompt (->msg-map :prompt_choose-a-card-that-can-be-advanced-to-place-advancement-counter-on)
              :choices {:req (req (installed? target) (can-be-advanced? state target))}
              :msg {:public (msg "place 1 advancement counter on " (card-str state target))
                    :corp (msg "place 1 advancement counter on " (card-str state target {:maybe-visible true}))}
@@ -2235,7 +2257,8 @@
                                           (fn [targets]
                                             (some #(:accessed %) targets))))
              :async true
-             :msg "gain 1 [Credits] and draw 1 card"
+             :msg (simple-msg [{:effect/type :gain-credits :effect/count 1}
+                               {:effect/type :draw-cards :effect/count 1}])
              :effect (effect (wait-for (draw state :runner 1 {:suppress-checkpoint true})
                                     (gain-credits state :runner eid 1)))}]})
 
@@ -2276,7 +2299,7 @@
 
 (defcard "Saraswati Mnemonics: Endless Exploration"
   (letfn [(install-card [chosen]
-            {:prompt "Choose a remote server"
+            {:prompt (->msg-map :prompt_choose-a-remote-server)
              :choices (effect (conj (vec (get-remote-names state)) "New remote"))
              :async true
              :effect (effect (let [tgtcid (:cid chosen)]
@@ -2305,7 +2328,7 @@
                   :label "Install a card from HQ"
                   :cost [(->c :click 1) (->c :credit 1)]
                   :change-in-game-state {:req (req (seq (:hand corp)))}
-                  :prompt "Choose a card to install from HQ"
+                  :prompt (->msg-map :prompt_choose-a-card-to-install-from-hq)
                   :choices {:card #(and (or (asset? %) (agenda? %) (upgrade? %))
                                         (corp? %)
                                         (in-hand? %))}
@@ -2339,7 +2362,7 @@
    :abilities [{:req (req run (seq (:discard corp)))
                 :label "add card from Archives to R&D during a run"
                 :once :per-turn
-                :prompt "Choose a card to add to the top of R&D"
+                :prompt (->msg-map :prompt_choose-a-card-to-add-to-the-top-of-rd)
                 :show-discard true
                 :choices {:card #(and (corp? %)
                                       (in-discard? %))}
@@ -2426,16 +2449,19 @@
              :msg "make the Runner lose 1 [Credits]"}]})
 
 (defcard "Sportsmetal: Go Big or Go Home"
-  (let [ab {:prompt "Choose one"
-            :waiting-prompt true
-            :player :corp
-            :choices ["Gain 2 [Credits]" "Draw 2 cards"]
-            :msg (msg (decapitalize target))
-            :async true
-            :interactive (effect true)
-            :effect (effect (if (= target "Gain 2 [Credits]")
-                           (gain-credits state :corp eid 2)
-                           (draw state :corp eid 2)))}]
+  (let [ab (choose-one-helper
+             {:player :corp
+              :interactive true}
+             [{:option {:msg/type :choice_gain-credits
+                        :msg/credits 2}
+               :ability {:msg "gain 2 [Credits]"
+                         :async true
+                         :effect (effect (gain-credits state :corp eid 2))}}
+              {:option {:msg/type :choice_draw-cards
+                        :msg/count 2}
+               :ability {:msg "draw 2 cards"
+                         :async true
+                         :effect (effect (draw state :corp eid 2))}}])]
     {:events [(assoc ab :event :agenda-scored)
               (assoc ab :event :agenda-stolen)]}))
 
@@ -2612,7 +2638,7 @@
         {:interactive (effect true)
          :change-in-game-state {:silent true :req (req (<= 2 (count (filter ice? (all-installed state :corp)))))}
          :optional
-         {:prompt "Swap 2 pieces of ice?"
+         {:prompt (->msg-map :prompt_swap-pieces-of-ice)
           :waiting-prompt true
           :yes-ability
           {:prompt "Choose 2 pieces of ice"
@@ -2620,8 +2646,9 @@
                                     (ice? target))
                      :max 2
                      :all true}
-           :msg (msg "swap the positions of " (card-str state (first targets))
-                     " and " (card-str state (second targets)))
+           :msg (simple-msg {:effect/type :swap-two-ice-positions
+                             :effect/card-str (first targets)
+                             :effect/card-str2 (second targets)})
            :effect (effect (swap-ice state side (first targets) (second targets)))}
           :no-ability {:effect (effect (system-msg state side (str "declines to use " (:title card))))}}}]
     {:events [(assoc swap-ability :event :agenda-scored)
@@ -2719,45 +2746,33 @@
   {:events [{:event :agenda-stolen
              :async true
              :effect (effect (continue-ability
-                               state side {:prompt "Choose one"
-                                :player :runner
-                                :choices (effect [(when (can-pay? state :runner eid card nil [(->c :credit 2) (->c :click 1)])
-                                                 "Pay [Click] and 2 [Credits]")
-                                               "Suffer 1 core damage"])
-                                :async true
-                                :waiting-prompt true
-                                :msg (msg (if (= target "Pay [Click] and 2 [Credits]")
-                                            (str "force the runner to " (decapitalize target))
-                                            "do 1 core damage"))
-                                :effect (effect (if (= target "Pay [Click] and 2 [Credits]")
-                                               (wait-for (pay state side (make-eid state eid) card [(->c :click 1) (->c :credit 2)])
-                                                         (system-msg state side (:msg async-result))
-                                                         (effect-completed state :runner eid))
-                                               (damage state side eid :brain 1 {:card card})))}
+                               state side
+                               (choose-one-helper
+                                 {:player :runner}
+                                 [{:option "Pay [Click] and 2 [Credits]"
+                                   :req (req (can-pay? state :runner eid card nil [(->c :credit 2) (->c :click 1)]))
+                                   :ability {:msg "force the runner to pay [Click] and 2 [Credits]"
+                                             :async true
+                                             :effect (effect (wait-for (pay state side (make-eid state eid) card [(->c :click 1) (->c :credit 2)])
+                                                                       (system-msg state side (:msg async-result))
+                                                                       (effect-completed state :runner eid)))}}
+                                  {:option {:msg/type :choice_suffer-core-damage
+                                            :msg/count 1}
+                                   :ability {:msg "do 1 core damage"
+                                             :async true
+                                             :effect (effect (damage state side eid :brain 1 {:card card}))}}])
                                card nil))}]})
 
 (defcard "Thunderbolt Armaments: Peace Through Power"
   (let [thunderbolt-sub
-        {:player :runner
-         :async true
-         :label "End the run unless the Runner trashes 1 of their installed cards"
-         :prompt "Choose one"
-         :waiting-prompt true
-         :choices (effect ["End the run"
-                        (when (can-pay? state :runner eid card nil [(->c :trash-installed 1)])
-                          (capitalize (cost->string (->c :trash-installed 1))))])
-         :msg (msg (if (= "End the run" target)
-                     (decapitalize target)
-                     (str "force the runner to " (decapitalize target))))
-         :effect (effect (if (= "End the run" target)
-                        (end-run state :corp eid card)
-                        (wait-for (pay state :runner (make-eid state eid) card (->c :trash-installed 1))
-                                  (when-let [payment-str (:msg async-result)]
-                                    (system-msg state :runner
-                                                (str payment-str
-                                                     " due to " (:title card)
-                                                     " subroutine")))
-                                  (effect-completed state side eid))))}]
+        (choose-one-helper
+          {:player :runner
+           :label "End the run unless the Runner trashes 1 of their installed cards"}
+          [{:option (->msg-map :choice_end-the-run)
+            :ability {:msg "end the run"
+                      :async true
+                      :effect (effect (end-run state :corp eid card))}}
+           (cost-option [(->c :trash-installed 1)] :runner)])]
     {:events [{:event :rez
                :req (req run
                               (ice? (:card context))
@@ -2872,7 +2887,8 @@
              :async true
              :req (req ((complement pos?)
                         (- (get-counters (:card context) :advancement) (:amount context 0))))
-             :msg "gain 2 [Credits]"
+             :msg (simple-msg {:effect/type :gain-credits
+                               :effect/count 2})
              :effect (effect (gain-credits state :corp eid 2))}]})
 
 (defcard "Whizzard: Master Gamer"
@@ -2898,7 +2914,8 @@
               :prompt "Gain 1 [Credits] for each card you accessed?"
               :once :per-turn
               :yes-ability
-              {:msg (msg "gain " (total-cards-accessed context) " [Credits]")
+              {:msg (simple-msg {:effect/type :gain-credits
+                                 :effect/count (total-cards-accessed context)})
                :once :per-turn
                :async true
                :effect (effect (gain-credits state :runner eid (total-cards-accessed context)))}}}]})

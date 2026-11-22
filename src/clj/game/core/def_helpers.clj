@@ -12,7 +12,7 @@
     [game.core.engine :refer [queue-event register-events resolve-ability trigger-event unregister-event-by-uuid]]
     [game.core.effects :refer [any-effects is-disabled-reg?]]
     [game.core.gaining :refer [gain-credits lose-credits]]
-    [jinteki.i18n :refer [simple-msg]]
+    [jinteki.i18n :refer [->msg-map msg-type? simple-msg]]
     [game.core.installing :refer [corp-install]]
     [game.core.moving :refer [move trash]]
     [game.core.play-instants :refer [async-rfg]]
@@ -88,11 +88,11 @@
                    " will be " (enumerate-cards (reverse chosen)) ".")
               (str "The top cards of " (if (= reorder-side :corp) "R&D" "the stack")
                    " will be " (enumerate-cards chosen) "."))
-   :choices ["Done" "Start over"]
+   :choices [(->msg-map :choice_done) (->msg-map :choice_start-over)]
    :async true
    :effect (effect
              (cond
-               (and (= dest "bottom") (= target "Done"))
+               (and (= dest "bottom") (msg-type? target :choice_done))
                (do (swap! state update-in [reorder-side :deck]
                           #(vec (concat (drop (count chosen) %) (reverse chosen))))
                    (when (and (= :corp reorder-side)
@@ -102,7 +102,7 @@
                    (clear-wait-prompt state wait-side)
                    (effect-completed state side eid))
 
-               (= target "Done")
+               (msg-type? target :choice_done)
                (do (swap! state update-in [reorder-side :deck]
                           #(vec (concat chosen (drop (count chosen) %))))
                    (system-msg state side (str "The top cards of "
@@ -136,7 +136,8 @@
   [dmg]
   {:label (str "Do " dmg " net damage")
    :async true
-   :msg (str "do " dmg " net damage")
+   :msg (simple-msg {:effect/type :do-net-damage
+                     :effect/value dmg})
    :effect (effect (damage state side eid :net dmg {:card card}))})
 
 (defn do-meat-damage
@@ -144,7 +145,8 @@
   [dmg]
   {:label (str "Do " dmg " meat damage")
    :async true
-   :msg (str "do " dmg " meat damage")
+   :msg (simple-msg {:effect/type :do-meat-damage
+                     :effect/value dmg})
    :effect (effect (damage state side eid :meat dmg {:card card}))})
 
 (defn do-brain-damage
@@ -152,7 +154,8 @@
   [dmg]
   {:label (str "Do " dmg " core damage")
    :async true
-   :msg (str "do " dmg " core damage")
+   :msg (simple-msg {:effect/type :do-core-damage
+                     :effect/value dmg})
    :effect (effect (damage state side eid :brain dmg {:card card}))})
 
 (defn rfg-on-empty
@@ -214,7 +217,8 @@
   "Basic give runner n tags ability."
   [n]
   {:label (str "Give the Runner " (quantify n "tag"))
-   :msg (str "give the Runner " (quantify n "tag"))
+   :msg (simple-msg {:effect/type :give-tags
+                     :effect/count n})
    :interactive (effect true)
    :async true
    :effect (effect (gain-tags state :corp eid n))})
@@ -241,7 +245,7 @@
   ([] (run-any-server-ability nil))
   ([{:keys [events] :as ab-base}]
    (merge {:async true
-           :prompt "Choose a server"
+           :prompt (->msg-map :prompt_choose-a-server)
            :choices (effect runnable-servers)
            :req (req (seq runnable-servers))
            :label "Run a server"
@@ -258,7 +262,7 @@
 
 (def run-remote-server-ability
   {:async true
-   :prompt "Choose a remote server"
+   :prompt (->msg-map :prompt_choose-a-remote-server)
    :change-in-game-state {:req (req (seq (filter #(can-run-server? state %) remotes)))}
    :choices (effect (filter #(can-run-server? state %) remotes))
    :label "Run a remote server"
@@ -278,7 +282,7 @@
   ([choices] (run-server-from-choices-ability choices nil))
   ([choices {:keys [events] :as ab-base}]
    (merge
-     {:prompt "Choose a server"
+     {:prompt (->msg-map :prompt_choose-a-server)
       :choices (effect (filter #(can-run-server? state %) choices))
       :change-in-game-state {:req (req (seq (filter (set choices) runnable-servers)))}
       :async true
@@ -311,7 +315,8 @@
    (merge
      {:label (str "Take " n " [Credits] from this " t)
       :change-in-game-state {:req (req (pos? (get-counters card :credit))) :silent (effect (not (:action ab-base)))}
-      :msg (msg "gain " (min n (get-counters card :credit)) " [Credits]")
+      :msg (simple-msg {:effect/type :gain-credits
+                        :effect/count (min n (get-counters card :credit))})
       :async true
       :effect (effect (when (:action ab-base) (play-tiered-sfx state side "click-credit" 3 n))
                    (take-credits state side eid card :credit n))}
@@ -392,12 +397,13 @@
 (defn move-card-to-top-or-bottom
   "Ability to move a card to the top or bottom of the deck"
   [target-card acting-side]
-  (let [zone (if (runner? target-card) "the Stack" "R&D")]
+  (let [stack? (runner? target-card)]
     (choose-one-helper
-      {:prompt (str "Move " (:title target-card) " where?")}
-      [{:option (str "Top of " zone)
+      {:prompt {:msg/type :prompt_move-where
+                :msg/title target-card}}
+      [{:option (->msg-map (if stack? :choice_top-of-stack :choice_top-of-rd))
         :ability (move-to-top target-card acting-side)}
-       {:option (str "Bottom of " zone)
+       {:option (->msg-map (if stack? :choice_bottom-of-stack :choice_bottom-of-rd))
         :ability (move-to-bottom target-card acting-side)}])))
 
 (defn trash-or-rfg
@@ -478,7 +484,8 @@
                      (effect-completed state side eid))))}))
 
 (defn gain-credits-ability [x]
-  {:msg (str "gain " x " [Credits]")
+  {:msg (simple-msg {:effect/type :gain-credits
+                     :effect/count x})
    :label (str "gain " x " [Credits]")
    :async true
    :effect (effect (gain-credits state side eid x))})
@@ -514,14 +521,16 @@
   ([] (corp-recur (constantly true)))
   ([pred]
    {:label "add card from Archives to HQ"
-    :prompt "Choose a card to add to HQ"
+    :prompt (->msg-map :prompt_choose-a-card-to-add-to-hq)
     :waiting-prompt true
     :show-discard true
     :choices {:card #(and (corp? %)
                        (in-discard? %)
                        (pred %))}
-    :msg {:public (msg "add " (card-str state target {:visible (faceup? target)}) " to HQ")
-          :corp (msg "add " (card-str state target {:maybe-visible true}) " to HQ")}
+    :msg {:public (simple-msg {:effect/type :add-card-to-hq
+                               :effect/card-str (assoc target :visible (faceup? target))})
+          :corp (simple-msg {:effect/type :add-card-to-hq
+                             :effect/card-str (assoc target :maybe-visible true)})}
     :effect (effect (move state :corp target :hand))}))
 
 (defn tutor-abi
@@ -529,7 +538,7 @@
   ([reveal?] (tutor-abi reveal? nil))
   ([reveal? restriction]
    {:change-in-game-state {:req (req (seq (get-in @state [side :deck])))}
-    :prompt "Choose a card"
+    :prompt (->msg-map :prompt_choose-a-card)
     :label (effect (if (= side :corp)
                   "Search R&D and add 1 card to HQ"
                   "Search the Stack and add 1 card to the Grip"))
@@ -579,7 +588,7 @@
       {:player side
        :waiting-prompt true
        :req (req (seq target-cards))
-       :choices ["OK"]
+       :choices [(->msg-map :choice_ok)]
        :msg {scry-side scry-fn}
        :prompt scry-fn}
       card nil)))
@@ -635,8 +644,12 @@
                                (or (not pred)
                                    (pred target))
                                (or (not advanceable-only) (can-be-advanced? state target)))}
-      :msg {:public (msg "place " (quantify qty "advancement counter") " on " (card-str state target))
-            :corp (msg "place " (quantify qty "advancement counter") " on " (card-str state target {:maybe-visible true}))}
+      :msg {:public (simple-msg {:effect/type :place-n-advancement-counters
+                                 :effect/count qty
+                                 :effect/card-str target})
+            :corp (simple-msg {:effect/type :place-n-advancement-counters
+                               :effect/count qty
+                               :effect/card-str (assoc target :maybe-visible true)})}
       :async true
       :effect (effect (add-prop state side eid target :advance-counter qty {:placed true}))})))
 
@@ -652,9 +665,11 @@
                             :req (req (seq (get-in @state [deck-side :deck])))}
      :effect (effect (resolve-ability
                     state side eid
-                    {:prompt (msg "The top cards of " zone " are (top->bottom): "
-                                 (enumerate-cards (take qty (get-in @state [deck-side :deck]))))
-                     :choices ["OK"]}
+                    {:prompt (effect (let [cards (take qty (get-in @state [deck-side :deck]))]
+                                       {:msg/type (if (= looking-side :corp) :prompt_top-cards-of-rd :prompt_top-cards-of-stack)
+                                        :msg/count (count cards)
+                                        :msg/titles cards}))
+                     :choices [(->msg-map :choice_ok)]}
                     card nil))}))
 
 (defn make-icon

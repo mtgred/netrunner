@@ -1798,7 +1798,7 @@
         (card-ability state :corp (refresh gs-scored) 0)
         (click-card state :corp "Enigma")
         (card-ability state :corp (refresh gs-scored) 1)
-        (is (= "Choose a hosted card" (:msg (get-prompt state :corp))))
+        (is (= "Choose a hosted card" (:msg (prompt-map :corp))))
         (click-card state :corp "Enigma")
         (is (find-card "Enigma" (:hand (get-corp))))))))
 
@@ -2940,6 +2940,19 @@
       (take-credits state :corp)
       (click-prompts state :corp "Yes" "Project Atlas" "Install Project Atlas" "New remote")
       (is (= "Project Atlas" (:title (get-content state :remote2 0)))))))
+
+(deftest off-the-books-operation
+  (do-game
+    (new-game {:corp {:hand ["Off the Books"] :deck ["Measured Response"]}})
+    (core/gain state :corp :click 10 :credit 10)
+    (play-from-hand state :corp "Off the Books" "New remote")
+    (let [pr (get-content state :remote1 0)]
+      (advance state pr 5)
+      (score state :corp (refresh pr)))
+    (take-credits state :corp)
+    ;; there should be no further prompt to install/add it, it just goes to hq automatically.
+    (is (changed? [(count (:hand (get-corp))) 1]
+          (click-prompts state :corp "Yes" "Measured Response")))))
 
 (deftest off-the-books-ignores-cost
   (do-game
@@ -4430,7 +4443,7 @@
        (run-continue state)
        (is (= 0 (:position (get-in @state [:run]))) "Passed Whitespace")
        (is (changed? [(:credit (get-corp)) -1]
-                     (click-prompt state :corp "Pay 1 [Credit]"))
+                     (click-prompt state :corp "Pay 1 [Credits]"))
            "Corp spent 1 Credit")
        (is (= 0 (:position (get-run))) "Run should still be at position 0")
        (is (same-card? ws (core/get-current-ice state))))))

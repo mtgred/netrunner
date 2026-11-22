@@ -21,6 +21,7 @@
     [game.core.update :refer [update!]]
     [game.macros :refer [continue-ability effect req wait-for]]
     [game.utils :refer [quantify same-card?]]
+    [jinteki.i18n :refer [->effect-msg ->msg-map msg-type?]]
     [jinteki.utils :refer [add-cost-to-label]]
     [medley.core :refer [find-first]]))
 
@@ -90,7 +91,8 @@
             can-pay (when trash-cost
                       (can-pay? state :runner trash-eid card nil [(->c :credit trash-cost)]))
             trash-cost-str (when can-pay
-                             [(str "Pay " trash-cost " [Credits] to trash")])
+                             [{:msg/type :choice_pay-to-trash
+                               :msg/count trash-cost}])
             ; Is the runner is forced to trash this card with only credits? (NAT)
             must-trash-with-credits? (and can-pay
                                           (get-in @state [:runner :register :must-trash-with-credits]))
@@ -125,7 +127,7 @@
             ; if it is the only thing we can do
             forced-to-trash? (or must-trash? must-trash-with-credits?)
             no-action-str (when (or (not can-trash) (not forced-to-trash?))
-                            ["No action"])
+                            [(->msg-map :choice_no-action)])
             choices (vec (concat ability-strs (when can-trash trash-cost-str) no-action-str))]
         (continue-ability
           state :runner
@@ -192,7 +194,7 @@
         _ (update-all-agenda-points state)
         c (get-card state c)
         points (get-agenda-points c)]
-    (system-msg state :runner (str "steals " (:title c) " and gains " (quantify points "agenda point")))
+    (system-msg state :runner {:msg/type :msg_steal-agenda :msg/title (:title c) :msg/value points})
     (swap! state update-in [:runner :register :stole-agenda] #(+ (or % 0) (:agendapoints c 0)))
     (play-sfx state side "agenda-steal")
     (when (:breach @state)
@@ -236,10 +238,10 @@
         ;; strs
         steal-str (when (and can-steal can-pay)
                     (if (not (string/blank? cost-strs))
-                      ["Pay to steal"]
-                      ["Steal"]))
-        no-action-str (when-not (= steal-str ["Steal"])
-                        ["No action"])
+                      [(->msg-map :choice_pay-to-steal)]
+                      [(->msg-map :choice_steal)]))
+        no-action-str (when-not (= steal-str [(->msg-map :choice_steal)])
+                        [(->msg-map :choice_no-action)])
         prompt-str (if (not (string/blank? cost-strs))
                      (str " " cost-strs " to steal?")
                      "")
@@ -253,17 +255,17 @@
        :choices choices
        :effect (effect (cond
                       ;; Can't steal or pay, or won't pay additional costs to steal
-                      (= target "No action")
+                      (msg-type? target :choice_no-action)
                       (do (when-not (find-cid (:cid card) (:deck corp))
                             (system-msg state side (str "declines to pay to steal " (:title card))))
                           (access-end state side eid card))
 
                       ;; Steal normally
-                      (= target "Steal")
+                      (msg-type? target :choice_steal)
                       (steal-agenda state side eid card)
 
-                      ;; Pay additiional costs to steal
-                      (= target "Pay to steal")
+                      ;; Pay additional costs to steal
+                      (msg-type? target :choice_pay-to-steal)
                       (wait-for (pay state side
                                      (make-eid state
                                                (assoc eid :additional-costs cost
@@ -318,17 +320,26 @@
 
 (defn msg-handle-access
   "Generate the message from the access"
-  [state side eid {:keys [zone] :as card} title {:keys [cost-msg no-msg]}]
-  (let [cost-str (join-cost-strs cost-msg)]
-    (when-not no-msg
-      (let [public-msg (str (if (seq cost-msg) (str cost-str " to access ") "accesses ")
-                            title (when card (str " from " (name-zone :corp zone))))
-            runner-msg (str (if (seq cost-msg) (str cost-str " to access ") "accesses ")
-                            (:title card) (when card (str " from " (name-zone :corp zone))))]
-        (if (= title "an unseen card")
-          (multi-msg state side {:public public-msg
-                                 :runner runner-msg})
-          (system-msg state side public-msg)))))
+  [state side eid card title {:keys [cost-msg no-msg]}]
+  (when-not no-msg
+    (let [payments (when-not (empty? cost-msg) {:msg/payments (vals cost-msg)})
+          zone (get-zone card)
+          unseen (= title "an unseen card")
+          public-msg-type (if unseen
+                            (if payments :msg_pay-access-card-unseen :msg_access-card-unseen)
+                            (if payments :msg_pay-access-card :msg_access-card))
+          runner-msg-type (if payments :msg_pay-access-card :msg_access-card)
+          public-msg (merge payments
+                            {:msg/type public-msg-type
+                             :msg/server (name-zone :corp zone)})
+          runner-msg (merge payments
+                            {:msg/type runner-msg-type
+                             :msg/title (:title card)
+                             :msg/server (name-zone :corp zone)})]
+      (if unseen
+        (multi-msg state side {:public (->effect-msg public-msg)
+                               :runner (->effect-msg runner-msg)})
+        (system-msg state side (->effect-msg (assoc public-msg :msg/title title))))))
   (if (reveal-access? state side card)
     (do (system-msg state side (str "must reveal they accessed " (:title card)))
         (reveal state :runner eid card))
@@ -346,7 +357,9 @@
   ([cost ability]
    (let [ab (if (pos? cost) (assoc ability :cost [(->c :credit cost)]) ability)
          prompt (if (pos? cost)
-                  (effect (str "Pay " cost " [Credits] to use " (:title card) " ability?"))
+                  (effect {:msg/type :prompt_pay-credits-to-use-ability
+                           :msg/credits cost
+                           :msg/title card})
                   (effect (str "Use " (:title card) " ability?")))]
      (installed-access-trigger cost ab prompt)))
   ([cost ability prompt]
@@ -416,8 +429,8 @@
                      (str cost-str " to access this card?")
                      "You can't pay the cost to access this card.")
         choices (if can-pay
-                  ["Pay to access" "No action"]
-                  ["OK"])]
+                  [(->msg-map :choice_pay-to-access) (->msg-map :choice_no-action)]
+                  [(->msg-map :choice_ok)])]
     (cond
       ;; Did a pre-access-card effect trash the card? (By Any Means)
       (not (get-card state card))
@@ -430,10 +443,10 @@
           {:async true
            :prompt prompt-str
            :choices choices
-           :effect (effect (if (#{"OK" "No action"} target)
+           :effect (effect (if (or (msg-type? target :choice_ok) (msg-type? target :choice_no-action))
                           (refused-access-cost state side eid)
                           (wait-for (pay state side accessed-card cost)
-                                    (if-let [payment-str (:msg async-result)]
+                                    (if-let [payment-str (:cost-paid async-result)]
                                       (access-trigger-events state side eid accessed-card title (assoc args :cost-msg payment-str))
                                       (refused-access-cost state side eid)))))})
         nil nil)
@@ -635,7 +648,7 @@
         deck (access-cards-from-rd state)
         card-to-access (first (drop-while already-accessed-fn deck))
 
-        card-from "Card from deck"
+        card-from (->msg-map :choice_card-from-deck)
         card-from-button (when (and (pos? random-access-limit)
                                     (not (any-effects state :runner :disable-random-accesses true?))
                                     card-to-access)
@@ -645,7 +658,7 @@
                           (->> root
                                (filter rezzed?)
                                (map :title)))
-        unrezzed-card "Unrezzed upgrade"
+        unrezzed-card (->msg-map :choice_unrezzed-upgrade)
         unrezzed-cards-button (when (and (not no-root)
                                          (seq (filter (complement rezzed?) root)))
                                 [unrezzed-card])
@@ -731,7 +744,7 @@
 
         :else
         {:async true
-         :prompt "Choose a card to access"
+         :prompt (->msg-map :prompt_choose-a-card-to-access)
          :choices choices
          :effect (effect (cond
 
@@ -822,7 +835,7 @@
 
         already-accessed-fn (fn [card] (contains? already-accessed (:cid card)))
 
-        card-from "Card from hand"
+        card-from (->msg-map :choice_card-from-hand)
         card-from-button (when (and (pos? random-access-limit)
                                     (seq (remove already-accessed-fn hand)))
                            [card-from])
@@ -831,7 +844,7 @@
                           (->> root
                                (filter rezzed?)
                                (map :title)))
-        unrezzed-card "Unrezzed upgrade"
+        unrezzed-card (->msg-map :choice_unrezzed-upgrade)
         unrezzed-cards-button (when (and (not no-root)
                                          (->> root
                                               (filter (complement rezzed?))
@@ -958,7 +971,7 @@
 
         :else
         {:async true
-         :prompt "Choose a card to access"
+         :prompt (->msg-map :prompt_choose-a-card-to-access)
          :choices choices
          :effect (effect (cond
 
@@ -1088,7 +1101,7 @@
         already-accessed-fn (fn [card] (contains? already-accessed (:cid card)))
 
         faceup-cards-buttons (map :title (faceup-accessible state already-accessed-fn))
-        unrezzed-card "Unrezzed upgrade"
+        unrezzed-card (->msg-map :choice_unrezzed-upgrade)
         root (root-content state :archives already-accessed-fn)
         unrezzed-cards-button (when (and (not no-root)
                                          (some (complement rezzed?) root))
@@ -1097,10 +1110,10 @@
                           (->> root
                                (filter rezzed?)
                                (map :title)))
-        facedown-card "Facedown card in Archives"
+        facedown-card (->msg-map :choice_facedown-card-in-archives)
         facedown-cards-button (when (pos? (count (facedown-cards state already-accessed-fn)))
                                 [facedown-card])
-        everything-else "Everything else"
+        everything-else (->msg-map :choice_everything-else)
         everything-else-button (when (seq (clj-set/difference (set (map :cid (get-archives-inactive state)))
                                                               already-accessed))
                                  [everything-else])
@@ -1152,7 +1165,7 @@
 
         everything-else-fn
         (effect (let [accessed (get-archives-inactive state)]
-               (system-msg state side "accesses everything else in Archives")
+               (system-msg state side {:msg/type :msg_access-archives})
                (wait-for (access-inactive-archives-cards state side accessed access-amount)
                          (let [already-accessed (apply conj already-accessed (keep :cid async-result))
                                access-amount {:total-mod (access-bonus-count state side :total)
@@ -1205,7 +1218,7 @@
         ;; Present the normal options
         :else
         {:async true
-         :prompt (str "Choose a card to access. You must access all cards")
+         :prompt (->msg-map :prompt_choose-a-card-to-access-you-must-access-all-cards)
          :choices choices
          :effect (effect (cond
 
@@ -1377,7 +1390,7 @@
   "Starts the breach routines for the run's server."
   ([state side eid server] (breach-server state side eid server nil))
   ([state side eid server args]
-   (system-msg state side (str "breaches " (zone->name server)))
+   (system-msg state side {:msg/type :msg_breach-server :msg/server (zone->name server)})
    (wait-for (trigger-event-simult state side :breach-server nil {:server (first server)})
              (swap! state assoc :breach {:breach-server (first server) :from-server (first server)})
              (let [args (clean-access-args args)

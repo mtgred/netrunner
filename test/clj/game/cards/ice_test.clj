@@ -783,11 +783,11 @@
             (click-prompt state :runner "Pay 2 [Credits]"))
           "Runner lost 2 credits")
       (is (changed? [(count (:hand (get-runner))) 0]
-            (click-prompt state :runner "Take 1 net damage")
+            (click-prompt state :runner "Suffer 1 net damage")
             (click-prompt state :runner "Caldera"))
           "Runner prevented 1 net damage")
       (is (changed? [(count (:hand (get-runner))) -1]
-            (click-prompt state :runner "Take 1 net damage"))
+            (click-prompt state :runner "Suffer 1 net damage"))
           "Runner got 1 damage"))))
 
 (deftest attini-threat-ability
@@ -1182,13 +1182,13 @@
     (subroutine-test "Biawak" 0 nil {:rig ["Fermenter"] :disable true})
     (click-prompt state :corp "Trash a program")
     (click-card state :corp "Fermenter")
-    (is (= 1 (count (:discard (get-runner)))) (str "Trashed prog")))
+    (is (= 1 (count (:discard (get-runner)))) "Trashed prog"))
   ;; trash hardware or etr
   (do-game
     (subroutine-test "Biawak" 1 nil {:rig ["Kati Jones"] :disable true})
     (click-prompt state :corp "Trash a resource")
     (click-card state :corp "Kati Jones")
-    (is (= 1 (count (:discard (get-runner)))) (str "Trashed kati")))
+    (is (= 1 (count (:discard (get-runner)))) "Trashed kati"))
   ;; etr
   (do-game (etr-sub "Biawak" 2)))
 
@@ -2268,7 +2268,7 @@
 (deftest empiricist-subs-test
   (do-game
     (subroutine-test "Empiricist" 0 {:corp {:hand ["Restructure"] :deck ["IPO" "Hedge Fund"]}})
-    (is (= (+ 1 1) (count (:hand (get-corp)))) (str "drew 1 card"))
+    (is (= (+ 1 1) (count (:hand (get-corp)))) "drew 1 card")
     (click-card state :corp "Restructure")
     (is (= "Restructure" (get-in @state [:corp :deck 0 :title])) "Restructure ontop"))
   (do-game (does-damage-sub "Empiricist" 1 1)
@@ -2431,7 +2431,7 @@
     (do-game
       (subroutine-test "Event Horizon" 0 nil {:rig ["Rezeki"]})
       (case opt
-        :resolve (do (click-prompt state :runner "The Corp trashes a Program")
+        :resolve (do (click-prompt state :runner "The Corp trashes a program")
                      (click-card state :corp "Rezeki")
                      (is (= 1 (count (:discard (get-runner))))))
         :pay (click-prompt state :runner "Pay 3 [Credits]")))
@@ -2539,6 +2539,25 @@
           "Bounce Scrubber to hand")
       (card-subroutine state :corp (refresh f2p) 0)
       (is (no-prompt? state :corp) "F2P doesn't fire if no installed cards"))))
+
+(deftest fairchild
+  (do-game
+    (new-game {:corp {:hand ["Fairchild"] :credits 20}})
+    (play-from-hand state :corp "Fairchild" "HQ")
+    (take-credits state :corp)
+    (let [fairchild (get-ice state :hq 0)]
+      (run-on state :hq)
+      (rez state :corp fairchild)
+      (run-continue state)
+      (card-subroutine state :corp fairchild 0)
+      (is (= ["End the run" "Pay 4 [Credits]"] (prompt-buttons :runner)))
+      (is (changed? [(:credit (get-runner)) -4]
+            (click-prompt state :runner "Pay 4 [Credits]")))
+      (is (last-log-contains? state "Runner pays 4 [Credits] to satisfy Fairchild"))
+      (card-subroutine state :corp fairchild 1)
+      (click-prompt state :runner "End the run")
+      (is (last-log-contains? state "Corp uses Fairchild to end the run"))
+      (is (not (:run @state)) "Run ended"))))
 
 (deftest fairchild-1-0
   ;; Fairchild 1.0
@@ -3367,20 +3386,6 @@
             (card-ability state :runner gh 0)
             (click-prompt state :runner "End the run unless the Runner pays 3 [Credits]"))
           "Get taxed 1c for breaking with Grappling Hook"))))
-
-(deftest grubber-subroutine-test
-  (doseq [sub [0 1]
-          option ["Pay 3 [Credits]" "End the run"]]
-    (do-game
-      (subroutine-test "Grubber" sub)
-      (click-prompt state :runner option)
-      (case option
-        "End the run" (is (not (:run @state)) "Run ended")
-        "Pay 3 [Credits]" (is (changed? [(:credit (get-runner)) -3]
-                                (click-prompt state :runner "Done")
-                                (is (:run @state) "still running")
-                                (is (no-prompt? state :runner) "No prompt"))
-                              "Paid 3 (not using bad pub)")))))
 
 (deftest grubber-subroutine-test
   (doseq [sub [0 1]
@@ -4430,7 +4435,7 @@
       (run-continue state)
       (card-subroutine state :corp kamali 0)
       (is (zero? (:brain-damage (get-runner))) "Runner starts with 0 core damage")
-      (click-prompt state :runner "Take 1 core damage")
+      (click-prompt state :runner "Suffer 1 core damage")
       (is (= 1 (:brain-damage (get-runner))) "Runner took 1 core damage")
       (card-subroutine state :corp kamali 1)
       (is (empty? (:discard (get-runner))) "Runner starts with no discarded cards")
@@ -4459,7 +4464,7 @@
       (dotimes [i 3]
         (card-subroutine state :corp kamali i)
         (is (= 1 (count (:choices (prompt-map :runner)))) "Only 1 choice in prompt")
-        (click-prompt state :runner "Take 1 core damage")))))
+        (click-prompt state :runner "Suffer 1 core damage")))))
 
 (deftest kamali-1-0-fire-all-subs
   (do-game
@@ -4471,7 +4476,7 @@
     (run-continue state :encounter-ice)
     (fire-subs state (get-ice state :hq 0))
     (dotimes [_ 3]
-      (click-prompt state :runner "Take 1 core damage"))
+      (click-prompt state :runner "Suffer 1 core damage"))
     (is (no-prompt? state :runner) "No lingering prompt (runner)")
     (is (no-prompt? state :runner) "No lingering prompt (corp)")))
 
@@ -5035,7 +5040,7 @@
       (click-card state :corp "Kamali 1.0")
       (fire-subs state (get-ice state :hq 1))
       (dotimes [_ 3]
-        (click-prompt state :runner "Take 1 core damage"))
+        (click-prompt state :runner "Suffer 1 core damage"))
       (click-prompt state :runner loki-opt)
       (is (no-prompt? state :runner) "No lingering prompt (runner)")
       (is (no-prompt? state :runner) "No lingering prompt (corp)"))))
@@ -5847,7 +5852,6 @@
     (play-from-hand state :runner "Buzzsaw")
     (let [hq-ice (get-ice state :hq 0)
           arc-ice (get-ice state :archives 0)
-          buzz (get-program state 0)
           sub "Draw 1 card, then shuffle 1 card from HQ into R&D"]
       (rez state :corp hq-ice)
       (run-on state "HQ")
@@ -5858,7 +5862,7 @@
       (is (= [:archives] (:server (get-run))) "Run is redirected to Archives")
       (click-prompt state :runner "No")
       (is (not (rezzed? (refresh hq-ice))) "HQ Ice derezzed")
-      (dotimes [n 10]
+      (dotimes [_ 10]
         (is (= 1 (:position (get-in @state [:run]))) "Outside of miraju")
         (rez state :corp (refresh arc-ice))
         (run-continue state :encounter-ice)
@@ -5885,8 +5889,8 @@
       ;; Subroutine 1
       (card-subroutine state :corp (refresh ml) 0)
       (is (= 10 (count (:hand (get-runner)))) "Runner has 10 cards in hand")
-      (is (= ["Take 1 net damage" "Trash 2 cards from the top of your deck"] (prompt-buttons :runner)))
-      (click-prompt state :runner "Take 1 net damage")
+      (is (= ["Suffer 1 net damage" "Trash 2 cards from the top of your deck"] (prompt-buttons :runner)))
+      (click-prompt state :runner "Suffer 1 net damage")
       (is (= 1 (count (:discard (get-runner)))) "Runner trashes 1 card in hand")
       (is (= 9 (count (:hand (get-runner)))) "Runner trashes 1 card in hand")
       (card-subroutine state :corp (refresh ml) 0)
@@ -5895,8 +5899,8 @@
       (is (= 8 (count (:deck (get-runner)))) "Runner trashes 2 cards in deck")
       ;; Subroutine 2
       (card-subroutine state :corp (refresh ml) 1)
-      (is (= ["Take 2 net damage" "Trash 3 cards from the top of your deck"] (prompt-buttons :runner)))
-      (click-prompt state :runner "Take 2 net damage")
+      (is (= ["Suffer 2 net damage" "Trash 3 cards from the top of your deck"] (prompt-buttons :runner)))
+      (click-prompt state :runner "Suffer 2 net damage")
       (is (= 5 (count (:discard (get-runner)))) "Runner trashes 2 cards in hand")
       (is (= 7 (count (:hand (get-runner)))) "Runner trashes 2 cards in hand")
       (card-subroutine state :corp (refresh ml) 1)
@@ -5905,8 +5909,8 @@
       (is (= 5 (count (:deck (get-runner)))) "Runner trashes 3 cards in deck")
       ;; Subroutine 3
       (card-subroutine state :corp (refresh ml) 2)
-      (is (= ["Take 3 net damage" "Trash 4 cards from the top of your deck"] (prompt-buttons :runner)))
-      (click-prompt state :runner "Take 3 net damage")
+      (is (= ["Suffer 3 net damage" "Trash 4 cards from the top of your deck"] (prompt-buttons :runner)))
+      (click-prompt state :runner "Suffer 3 net damage")
       (is (= 11 (count (:discard (get-runner)))) "Runner trashes 3 cards in hand")
       (is (= 4 (count (:hand (get-runner)))) "Runner trashes 3 cards in hand")
       (card-subroutine state :corp (refresh ml) 2)
@@ -5929,7 +5933,7 @@
       ;; Subroutine 3, 3 net or 4 from stack
       (is (= 1 (count (:hand (get-runner)))) "Runner only has 1 card in hand")
       (card-subroutine state :corp (refresh ml) 2)
-      (is (= ["Take 3 net damage" "Trash 4 cards from the top of your deck"] (prompt-buttons :runner))
+      (is (= ["Suffer 3 net damage" "Trash 4 cards from the top of your deck"] (prompt-buttons :runner))
           "Taking net damage is allowed to be chosen when there aren't enough cards in hand"))))
 
 (deftest mlinzi-not-enough-cards-in-deck
@@ -5947,7 +5951,7 @@
       ;; Subroutine 3, 3 net or 4 from stack
       (is (= 1 (count (:deck (get-runner)))) "Runner only has 1 card in deck")
       (card-subroutine state :corp (refresh ml) 2)
-      (is (= ["Take 3 net damage"] (prompt-buttons :runner))
+      (is (= ["Suffer 3 net damage"] (prompt-buttons :runner))
           "Trashing cards isn't allowed to be chosen when there aren't enough cards in the deck"))))
 
 (deftest mother-goddess
@@ -6969,8 +6973,7 @@
     (play-from-hand state :runner "Sure Gamble")
     (play-from-hand state :runner "Caldera")
     (run-on state "HQ")
-    (let [sai (get-ice state :hq 0)
-          cal (get-resource state 0)]
+    (let [sai (get-ice state :hq 0)]
       (rez state :corp sai)
       (run-continue state)
       (click-prompt state :corp "Event")
@@ -8155,7 +8158,6 @@
     (play-from-hand state :runner "Sure Gamble")
     (play-from-hand state :runner "Inversificator")
     (let [thimble (get-ice state :hq 0)
-          vanilla (get-ice state :remote1 0)
           inv (get-program state 0)]
       (run-on state "HQ")
       (rez state :corp thimble)
@@ -8579,8 +8581,7 @@
     (is (= 2 (:position (get-run))) "Runner position was adjusted")
     (run-continue state)
     (let [enigma (get-ice state :archives 0)
-          trib (get-ice state :archives 1)
-          rime (get-ice state :remote1 1)]
+          trib (get-ice state :archives 1)]
       (is (changed? [(count (:deck (get-corp))) -1
                       (count (:hand (get-corp))) 0
                       (count (get-in @state [:corp :servers :remote1 :ices])) 1]
@@ -8626,7 +8627,12 @@
       (card-subroutine state :corp tsurugi 0)
       (is (not (no-prompt? state :corp)) "Corp is prompted to pay")
       (is (waiting? state :runner)
-          "Runner has prompt to wait for Corp to use Tsurugi"))))
+          "Runner has prompt to wait for Corp to use Tsurugi")
+      (is (= ["End the run" "Pay 1 [Credits]"] (prompt-buttons :corp)))
+      (is (changed? [(:credit (get-corp)) -1]
+            (click-prompt state :corp "Pay 1 [Credits]")))
+      (is (last-log-contains? state "Corp pays 1 [Credits] to satisfy Tsurugi"))
+      (is (:run @state) "Run continues"))))
 
 (deftest turing-strength-boosted-when-protecting-a-remote-server
   ;; Strength boosted when protecting a remote server

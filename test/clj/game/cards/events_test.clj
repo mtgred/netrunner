@@ -3299,7 +3299,7 @@
       (play-from-hand state :runner "Forged Activation Orders")
       (click-card state :runner "Chiyashi")
       (is (= ["Trash ice protecting HQ at position 0"]
-           (mapv :value (:choices (prompt-map :corp)))))))
+           (prompt-buttons :corp)))))
 
 (deftest forked
   ;; Forked
@@ -4279,6 +4279,22 @@
     (click-prompt state :runner "No action")
     (is (find-card "Sure Gamble" (:hand (get-runner))) "Sure Gamble is in hand")))
 
+(deftest khusyuk-uses-set-aside
+  ;; Basic functionality
+  (do-game
+    (new-game {:corp {:deck [(qty "Tomorrow's Headline" 2) "IPO"]
+                      :hand ["IPO"]
+                      :id "NBN: Reality Plus"}
+               :runner {:hand [(qty "Rezeki" 2) "Khusyuk"]
+                        :credits 10}})
+    (take-credits state :corp)
+    (play-cards state :runner "Rezeki" "Rezeki" "Khusyuk")
+    (run-continue-until state :success)
+    (click-prompts state :runner "2 [Credit]: 2 cards" "Tomorrow's Headline" "Steal")
+    (is (changed? [(count (:hand (get-corp))) 1]
+          (click-prompt state :corp "Draw 2 cards"))
+        "Only drew 1 beacuse the cards were set aside")))
+
 (deftest khusyuk-basic-functionality
     ;; Basic functionality
     (do-game
@@ -5224,6 +5240,7 @@
         (run-empty-server state :archives)
         (play-from-hand state :runner "Mutual Favor")
         (click-prompt state :runner "Aumakua")
+        (is (= "Install Aumakua?" (:msg (prompt-map :runner))))
         (click-prompt state :runner "No")
         (is (= 5 (:credit (get-runner))) "Spent 0 credits")
         (is (= 0 (count (get-program state))) "Pulled card was not installed")
@@ -5591,7 +5608,7 @@
     (run-continue state)
     (run-continue state)
     (click-card state :runner "Project Beale")
-    (is (= ["No action"] (mapv :value (:choices (prompt-map :runner)))))))
+    (is (= ["No action"] (prompt-buttons :runner)))))
 
 (deftest planned-assault
   ;; Planned Assault
@@ -7987,7 +8004,7 @@
     (play-run-event state "Vamp" :hq)
     (click-prompt state :runner "Vamp")
     (click-prompt state :runner "8")
-    (is (second-last-log-contains? state "uses Vamp to force the Corp to lose 8 [Credit]"))
+    (is (second-last-log-contains? state "uses Vamp to force the Corp to lose 8 [Credits]"))
     (is (= 1 (count-tags state)) "Took 1 tag")
     (is (= 5 (:credit (get-runner))) "Paid 8 credits")
     (is (zero? (:credit (get-corp))) "Corp lost all 8 credits")))

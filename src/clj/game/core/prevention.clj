@@ -17,6 +17,7 @@
    [game.core.to-string :refer [card-str]]
    [game.utils :refer [dissoc-in enumerate-str quantify]]
    [game.macros :refer [effect msg req wait-for]]
+   [jinteki.i18n :refer [->msg-map]]
    [jinteki.utils :refer [other-side]]
    [taoensso.timbre :as timbre]))
 
@@ -187,7 +188,7 @@
   [state side eid key {:keys [prompt waiting-prompt option data-type] :as args}]
   (let [remainder (get-in @state [:prevent key :remaining])
         prompt  (if (string? prompt)  prompt  (prompt state remainder))
-        option  (if (string? option)  option  (option state remainder))]
+        option  (if (fn? option)  (option state remainder)  option)]
     (if (or (if (= data-type :sequential)
               (not (seq remainder))
               ;; only relevant for damage -> the CR says these numbers can go to (or below) 0 withoutout actually closing the interrupt,
@@ -248,22 +249,27 @@
      :ability {:req (req
                       (seq (relevant state card))
                            (not (:unpreventable context))
-                           (valid-context? context)
-                           (can-pay? state side eid card nil cost))
+                           (valid-context? context))
                :async true
                :fake-cost cost
                :effect (effect
                          (wait-for (resolve-ability
                                      state side
-                                     (if (= 1 (count (relevant state card)))
-                                       {:msg (msg "prevent " (->> (relevant state card) first :title) " from being trashed")
-                                        :cost cost
-                                        :effect (effect (swap! state assoc-in [:prevent :trash :remaining] []))}
-                                       {:prompt (str "Choose a " (enumerate-str (map str/lower-case types) "or") " to save from being trashed")
-                                        :cost cost
-                                        :choices (effect (relevant state card))
-                                        :msg (msg "prevent " (:title target) " from being trashed")
-                                        :effect (effect (swap! state update-in [:prevent :trash :remaining] (fn [s] (filterv #(not (same-card? (:card %) target)) s))))})
+                                     (let [can-pay (can-pay? state side eid card nil cost)]
+                                       (cond
+                                         (and can-pay (= 1 (count (relevant state card))))
+                                         {:msg (msg "prevent " (->> (relevant state card) first :title) " from being trashed")
+                                          :cost cost
+                                          :effect (effect (swap! state assoc-in [:prevent :trash :remaining] []))}
+                                         can-pay
+                                         {:prompt (str "Choose a " (enumerate-str (map str/lower-case types) "or") " to save from being trashed")
+                                          :cost cost
+                                          :choices (effect (relevant state card))
+                                          :msg (msg "prevent " (:title target) " from being trashed")
+                                          :effect (effect (swap! state update-in [:prevent :trash :remaining] (fn [s] (filterv #(not (same-card? (:card %) target)) s))))}
+                                         :else
+                                         {:prompt "You can't prevent this"
+                                          :choices [(->msg-map :choice_ok)]}))
                                      card nil)
                                    (swap! state update-in [:prevent :trash :remaining] (fn [ctx] (filterv #(get-card state (:card %)) ctx)))
                                    (effect-completed state side eid)))}}))
@@ -386,7 +392,7 @@
                  (str "Prevent " (damage-pending state) " " (damage-name state) " damage?")
                  (str "There is " (damage-pending state) " pending " (damage-name state) " damage")))
      :waiting-prompt {:msg/type :waiting-pre-damage-triggers}
-     :option "Pass priority"}))
+     :option (->msg-map :choice_pass-priority)}))
 
 ;; NOTE - PRE-DAMAGE EFFECTS HAPPEN BEFORE DAMAGE EFFECTS, AND ARE THE CONSTANT ABILITIES (IE GURU DAVINDER, MURESH BODYSUIT, THE CLEANERS, ETC)
 ;; AND MAY JUST CLOSE THE WINDOW ALL TOGETHER IF ALL DAMAGE IS PREVENTED
@@ -400,7 +406,7 @@
                  (str "Prevent " (damage-pending state) " " (damage-name state) " damage?")
                  (str "There is " (damage-pending state) " pending " (damage-name state) " damage")))
      :waiting-prompt {:msg/type :waiting-damage-triggers}
-     :option "Pass priority"}))
+     :option (->msg-map :choice_pass-priority)}))
 
 (defn resolve-damage-prevention
   [state side eid type n {:keys [unpreventable unboostable card] :as args}]
@@ -409,7 +415,7 @@
                      :type type :unpreventable unpreventable :unboostable unboostable :uses {}})
   (wait-for (trigger-event-simult state side :pre-damage-flag nil {:card card :type type :count n})
             (wait-for (resolve-prevent-effects-with-priority state (:active-player @state) :pre-damage resolve-pre-damage-for-side)
-                      (swap! state assoc-in [:prevent :damage] async-result)
+                      (push-prevention! state :damage async-result)
                       (swap! state assoc-in [:prevent :damage :priority-passes] 0)
                       (resolve-prevent-effects-with-priority state (:active-player @state) eid :damage resolve-damage-for-side))))
 

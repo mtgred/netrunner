@@ -1527,7 +1527,7 @@
       (play-from-hand state :runner "Corroder")
       (is (last-n-log-contains? state 3 "Runner spends [Click] and pays 0 [Credits] to install Dadiana Chacon."))
       (is (last-n-log-contains? state 2 "Runner uses Dadiana Chacon to suffer 3 meat damage."))
-      (is (second-last-log-contains? state "Runner trashes Corroder, Corroder, and Corroder due to meat damage."))
+      (is (second-last-log-contains? state "Runner trashes Corroder, Corroder, Corroder due to meat damage."))
       (is (last-log-contains? state "Runner spends [Click] and pays 2 [Credits] to install Corroder."))))
 
 (deftest daeg-first-net-cat
@@ -2284,6 +2284,23 @@
       (click-prompt state :corp "Program")
       (click-card state :corp "Cache")
       (is (no-prompt? state :runner) "Dummy Box not prompting to prevent trashing from hand")))
+
+(deftest dummy-box-pretend-even-when-unable
+  ;; when no matching cards, give a prompt anyway to avoid leaking info about hand contents
+  (do-game
+      (new-game {:runner {:deck [(qty "Dummy Box" 1) (qty "Cache" 1)]}})
+      (take-credits state :corp)
+      (play-from-hand state :runner "Dummy Box")
+      (play-from-hand state :runner "Cache")
+      (take-credits state :runner)
+      (core/trash state :corp (core/make-eid state) (get-program state 0))
+      (is (not (no-prompt? state :runner)) "Dummy Box prompting to prevent program trash")
+      (click-prompt state :runner "Dummy Box (Program)")
+      (click-prompt state :runner "OK")
+      (click-prompt state :runner "Continue trashing 1 card")
+      (is (no-prompt? state :runner) "Done prompting")
+      (is (= 0 (count (get-program state))) "Cache trashed")
+      (is (= 1 (count (:discard (get-runner)))) "Cache trashed")))
 
 (deftest earthrise-hotel
   ;; Earthrise Hotel
@@ -4779,6 +4796,8 @@
         (play-from-hand state :corp "SEA Source")
         (click-prompt state :corp "0") ; default trace
         (click-prompt state :runner "0") ; Runner won't match
+        (is (= "Waiting for your opponent to prevent tags."
+               (get-msg-text (:msg (prompt-map :corp)))))
         (click-prompt state :runner "New Angeles City Hall")
         (click-prompt state :runner "Yes")
         (is (zero? (count-tags state)) "Avoided SEA Source tag")
@@ -5340,6 +5359,7 @@
       (take-credits state :runner 3)
       (take-credits state :corp)
       (click-prompt state :runner "Server 1")
+      (is (last-log-contains? state "uses Patron to target Server 1"))
       (is (= 4 (count (:hand (get-runner)))) "Starts with 4 cards")
       (run-empty-server state "Server 1")
       (is (= 6 (count (:hand (get-runner)))) "Drew 2 cards")
@@ -5352,6 +5372,16 @@
       (click-prompt state :runner "Server 1")
       (run-empty-server state "Archives")
       (is (= 5 (count (:hand (get-runner)))) "Did not draw cards when running other server")))
+
+(deftest patron-no-server
+  (do-game
+    (new-game {:runner {:hand ["Patron"]}})
+    (take-credits state :corp)
+    (play-from-hand state :runner "Patron")
+    (take-credits state :runner)
+    (take-credits state :corp)
+    (click-prompt state :runner "No server")
+    (is (last-log-contains? state "uses Patron to choose no server"))))
 
 (deftest patron-manually-selecting-during-step-1-2-does-not-show-a-second-prompt-at-start-of-turn-issue-1744
     ;; Manually selecting during Step 1.2 does not show a second prompt at start of turn. Issue #1744.
@@ -6538,7 +6568,7 @@
         (is (= "The Class Act" (:title (get-resource state 0))) "The Class Act was installed on Corp's turn")
         (take-credits state :corp)
         (is (not (no-prompt? state :runner)) "Runner should have The Class Act prompt")
-        (is (= "Choose 1 card to add to the bottom of the stack" (-> (prompt-map :runner) :msg))
+        (is (= "Choose a card to add to the bottom of the stack" (-> (prompt-map :runner) :msg))
             "Runner gets The Class Act's power on Corp's turn")
         (click-card state :runner (find-card "Diesel" (:set-aside (get-runner))))
         (play-from-hand state :runner "Diesel")

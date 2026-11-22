@@ -23,7 +23,7 @@
 -heap = the heap
 -stack = the stack
 
--credit = [Credit]
+-credit = [Credits]
 -click = [Click]
 -bad-publicity = bad publicity
 -tag = tag
@@ -54,6 +54,15 @@
 -upgrade = upgrade
 -upgrade-plural = upgrades
 
+## damage types
+
+damage-name = {$damage ->
+    [meat] meat damage
+    [net] net damage
+    [core] core damage
+    *[other] unknown damage
+}
+
 ## locations
 
 server-name = {$server ->
@@ -65,9 +74,11 @@ server-name = {$server ->
 
 ## Logical templates
 
-use-card = {$username} uses {$title} to {$do-ability}.
-pay-use-card = {$username} {$payment} to use {$title} to {$do-ability}.
-satisfy-card = {$username} {$payment} to satisfy {$title}.
+msg_play-card = {$username} plays {$title}.
+msg_pay-play-card = {$username} {$payment} to play {$title}.
+msg_use-card = {$username} uses {$title} to {$do-ability}.
+msg_pay-use-card = {$username} {$payment} to use {$title} to {$do-ability}.
+msg_satisfy-card = {$username} {$payment} to satisfy {$title}.
 
 # join ability framents together naturally
 # for example, "$player uses $card to do x and do y and do z" will use [join-with-and]
@@ -100,6 +111,17 @@ trash-cards = trash {$count ->
     [one] 1 card ({$card-strs})
     *[other] {$count} cards ({$card-strs})
 }
+trash-n-cards-from-hq = trash {$count ->
+    [zero] no cards from {-hq}
+    [one] 1 card from {-hq}
+    *[other] {$count} cards from {-hq}
+}
+trash-cards-from-hq = trash {$count ->
+    [zero] no cards from {-hq}
+    [one] 1 card ({$card-strs}) from {-hq}
+    *[other] {$count} cards ({$card-strs}) from {-hq}
+}
+
 trash-accessed-card = trash the accessed card ({$title})
 trash-all-cards-in-grip = trash all cards in {-grip}
 trash-all-agendas-by-type = trash all {-agenda-plural}
@@ -141,6 +163,10 @@ lose-clicks = lose {$count ->
 # tags
 
 avoid-tags = avoid {$count ->
+    [one] 1 tag
+    *[other] {$count} tags
+}
+give-tags = give {-runner(case: "nominative")} {$count ->
     [one] 1 tag
     *[other] {$count} tags
 }
@@ -266,6 +292,7 @@ swap-two-ice-positions = swap the positions of {$card-str} and {$card-str2}
 
 # advancement counters
 
+advance = advance {$card-str}
 place-n-advancement-counters = place {$count ->
     [zero] no advancement counters on {$card-str}
     [one] 1 advancement counter on {$card-str}
@@ -283,7 +310,9 @@ place-virus-counters = place {$count ->
     *[other] {$count} virus counters on {$title}
 }
 
-charge-card = trash {$card-str} {$count ->
+purge-virus-counters = purge all virus counters
+
+charge-card = charge {$card-str} {$count ->
     [one] 1 time
     *[other] {$count} times
 }
@@ -340,6 +369,8 @@ force-runner-draw-cards = force {-runner(case: "nominative")} to draw {$count ->
 
 force-runner-gain-credits = force {-runner(case: "nominative")} to gain {$credits} {-credit}
 
+force-runner-lose-credits = force {-runner(case: "nominative")} to lose {$credits} {-credit}
+
 each-player-draws-cards = make each player draw {$count ->
     [one] 1 card
     *[other] {$count} cards
@@ -375,6 +406,8 @@ derez-cards = derez {$card-strs}
 
 make-a-run = make a run
 make-a-run-on = make a run on {$server}
+target-server = target {$server}
+target-no-server = choose no server
 make-a-run-on-preventing-all-damage = make a run on {$server}, preventing all damage
 run-on-with-no-rezzed-ice = make a run on {$server} during which no ice can be rezzed
 rfg-to-make-a-run-on = remove {$title} from the game to make a run on {$server}
@@ -384,6 +417,10 @@ rfg-to-make-a-run-on = remove {$title} from the game to make a run on {$server}
 redirect-run-to-archives = change the attacked server to {-archives}
 redirect-run-to-hq = change the attacked server to {-hq}
 redirect-run-to-rd = change the attacked server to {-rd}
+
+# end run
+
+end-run = end the run
 
 # icebreaker strength
 
@@ -413,6 +450,11 @@ prevent-net-damage = suffer {$count} net damage
 prevent-corp-advancing-cards-next-turn = prevent {-corp(case: "nominative")} from advancing cards during [their] next turn
 
 # Damage
+
+do-meat-damage = do {$value} meat damage
+do-net-damage = do {$value} net damage
+do-brain-damage = do {$value} core damage
+do-core-damage = do {$value} core damage
 
 suffer-meat-damage = suffer {$value} meat damage
 suffer-net-damage = suffer {$value} net damage
@@ -453,9 +495,12 @@ turn-all-installed-runner-facedown = turn all installed { -runner(case: "genitiv
 
 change-identity = change identity to {$title}
 
-## Payments 
+## Payments
 
-payment-click = spends {$value} {-click}
+payment-click = spends {$value ->
+    [one] {-click}
+    *[other] {$value} {-click}
+}
 payment-credit = pays {$value} {-credit}
 payment-x-credit = pays {$value} {-credit}
 payment-credit-pool = pays {$value} {-credit} from [their] {-credit-pool}
@@ -482,6 +527,11 @@ payment-tag = removes {$count ->
     [one] 1 tag
     *[other] {$count} tags
 }
+payment-x-tags = removes {$count ->
+    [zero] no tags
+    [one] 1 tag
+    *[other] {$count} tags
+}
 payment-gain-bad-publicity = gains {$count} bad publicity
 payment-return-to-grip = returns {$title} to {-grip}
 payment-return-to-hq = returns {$title} to {-hq}
@@ -496,6 +546,11 @@ payment-trash-installed = trashes {$count ->
     [zero] no installed cards
     [one] 1 installed card ({$titles})
     *[other] {$count} installed cards ({$titles})
+}
+payment-trash-other-installed = {$count ->
+    [zero] trashes no installed cards
+    [one] trashes 1 installed card ({$titles})
+    *[other] trashes {$count} installed cards ({$titles})
 }
 payment-trash-hardware = trashes {$count ->
     [zero] no installed pieces of hardwares
@@ -650,6 +705,14 @@ payment-virus-counter = spends {$count ->
     [one] 1 hosted virus counter from {$title}
     *[one] {$count} hosted virus counters from {$title}
 }
+payment-any-agenda-counter = {$count ->
+    [one] spends 1 hosted agenda counter from {$title}
+    *[other] spends {$count} hosted agenda counters from {$title}
+}
+payment-any-virus-counter = {$count ->
+    [one] spends 1 hosted virus counter from {$title}
+    *[other] spends {$count} hosted virus counters from {$title}
+}
 
 payment-derez-harmonic = derezzes {$count} Harmonic {-ice-type} ({$titles})
 
@@ -657,6 +720,9 @@ payment-derez-harmonic = derezzes {$count} Harmonic {-ice-type} ({$titles})
 
 # it's one thing to say "uses Corroder", it's another to say "this specific Ice
 # Wall on the table".
+
+# "Argus"
+card-str-identity = {$title}
 
 # "Corroder"
 card-str-runner-seen = {$title}
@@ -759,88 +825,128 @@ card-str-corp-installed-ice-unknown = {-ice-type} protecting {$server ->
 
 ## Game End
 
-tie = The game has ended in a tie.
-win = {$username} wins the game.
-concede = {$username} concedes.
-win-decked = {$username} is decked.
-win-flatline = {$username} is flatlined.
-clear-win = {$username} cleared the win condition.
+msg_tie = The game has ended in a tie.
+msg_win = {$username} wins the game.
+msg_concede = {$username} concedes.
+msg_win-decked = {$username} is decked.
+msg_win-flatline = {$username} is flatlined.
+msg_clear-win = {$username} cleared the win condition.
 
 ## Mulligan
 
-mulligan-take = {$username} takes a mulligan.
-mulligan-keep = {$username} keeps [their] hand.
+msg_mulligan-take = {$username} takes a mulligan.
+msg_mulligan-keep = {$username} keeps [their] hand.
 
 ## Moving
 
-msg-draw-cards = {$username} draws {$count ->
+msg_draw-cards = {$username} draws {$count ->
     [zero] no cards.
     [one] 1 card.
     *[other] {$count} cards.
 }
 
-msg-forfeit-agenda = {$username} forfeits {$title}.
+msg_forfeit-agenda = {$username} forfeits {$title}.
 
-msg-trash-card = {$username} trashes {$card-str}.
+msg_trash-card = {$username} trashes {$card-str}.
 
-msg-trash-cards = {$username} trashes {$count ->
+msg_trash-cards = {$username} trashes {$count ->
     [zero] no cards.
     [one] 1 card ({$titles}).
     *[other] {$count} cards ({$titles}).
 }
 
-msg-derez-card = {$username} derezzes {$card-str}.
+msg_derez-card = {$username} derezzes {$card-str}.
+msg_derez-cards = {$username} derezzes {$card-strs}.
 
-msg-rfg-n-cards-from-stack = {$username} removes {$count ->
+msg_rfg-n-cards-from-stack = {$username} removes {$count ->
     [one] the top 1 card of {-stack} from the game.
     *[other] the top {$count} cards of {-stack} from the game.
 }
 
+## Runs
+
+# TODO payment may be empty, not sure what conditional is correct to check that. needed for make/makes wording choice
+msg_make-a-run-on = {$username} {$payment} to make a run on {$server}.
+msg_make-a-run-on-ignoring-costs = {$username} {$payment} to make a run on {$server}, ignoring all costs.
+msg_bypass-ice = {$username} bypasses {$title}.
+msg_approach-ice = {$username} approaches {$card-str}.
+msg_encounter-ice = {$username} encounters {$card-str}.
+msg_pass-ice = {$username} passes {$card-str}.
+msg_continue = {$username} will continue the run.
+msg_jack-out = {$username} jacks out.
+msg_approach-server = {$username} approaches {$server}.
+msg_breach-server = {$username} breaches {$server}.
+
+## Accesses
+
+msg_access-card = {$username} accesses {$title} from {$server}.
+msg_access-card-unseen = {$username} accesses an unseen card from {$server}.
+msg_pay-access-card = {$username} {$payment} to access {$title} from {$server}.
+msg_pay-access-card-unseen = {$username} {$payment} to access an unseen card from {$server}.
+msg_access-archives = {$username} accesses everything else in {-archives}.
+msg_steal-agenda = {$username} steals {$title} and gains {$value ->
+    [one] 1 agenda point.
+    *[other] {$value} agenda points.
+}
+
+## Scoring
+
+msg_advance = {$username} {$payment} to advance {$card-str}.
+msg_score-agenda = {$username} scores {$title} and gains {$value ->
+    [one] 1 agenda point.
+    *[other] {$value} agenda points.
+}
+msg_pay-score-agenda = {$username} {$payment} to score {$title}.
+
+## Damage
+
+msg_trash-damage = {$username} trashes {$titles} due to {$damage}.
+
 ## Traces
 
-increase-trace-strength = {$username} {$payment} to increase trace strength to {$value}.
+msg_increase-trace-strength = {$username} {$payment} to increase trace strength to {$value}.
 
 ## Turn messages
 
-corp-start-of-turn = {$username} started [their] turn {$turn} with {$credits} {-credit} and {$cards ->
+msg_corp-start-of-turn = {$username} started [their] turn {$turn} with {$credits} {-credit} and {$cards ->
     [one] 1 card in { -hq }.
     *[other] {$cards} cards in { -hq }.
 }
-corp-end-of-turn = {$username} is ending [their] turn {$turn} with {$credits} {-credit} and {$cards ->
+msg_corp-end-of-turn = {$username} is ending [their] turn {$turn} with {$credits} {-credit} and {$cards ->
     [one] 1 card in { -hq }.
     *[other] {$cards} cards in { -hq }.
 }
 
-runner-start-of-turn = {$username} started [their] turn {$turn} with {$credits} {-credit} and {$cards ->
+msg_runner-start-of-turn = {$username} started [their] turn {$turn} with {$credits} {-credit} and {$cards ->
     [one] 1 card in { -grip }.
     *[other] {$cards} cards in { -grip }.
 }
-runner-end-of-turn = {$username} is ending [their] turn {$turn} with {$credits} {-credit} and {$cards ->
+msg_runner-end-of-turn = {$username} is ending [their] turn {$turn} with {$credits} {-credit} and {$cards ->
     [one] 1 card in { -grip }.
     *[other] {$cards} cards in { -grip }.
 }
 
-mandatory-start-of-turn-draw = {$username} makes [their] mandatory start of turn draw.
+msg_mandatory-start-of-turn-draw = {$username} makes [their] mandatory start of turn draw.
 
-no-further-actions = {$username} has no further actions.
+msg_no-further-actions = {$username} has no further action.
 
-skip-discard-step = {$username} skips [their] discard step this turn.
+msg_skip-discard-step = {$username} skips [their] discard step this turn.
 
-corp-discard-cards-from-hand-eot = {$username} discards {$cards ->
+msg_corp-discard-cards-from-hand-eot = {$username} discards {$cards ->
     [one] 1 card from { -hq } at end of turn.
     *[other] {$cards} from { -hq } at end of turn.
 }
-runner-discard-cards-from-hand-eot = {$username} discards {$cards} from {-stack} at end of turn.
+msg_runner-discard-cards-from-hand-eot = {$username} discards {$cards} from {-stack} at end of turn.
 
-extra-turns-remaining = {$username} will have {$turns ->
+msg_extra-turns-remaining = {$username} will have {$turns ->
     [one] 1 extra turn remaining.
     *[other] {$turns} extra turns remaning.
 }
 
 ## Waiting Prompts
 
-waiting-corp-default = Waiting for {-corp} to make a decision.
-waiting-runner-default = Waiting for {-runner} to make a decision.
+waiting-corp-default = Waiting for {-corp(case: "nominative")} to make a decision.
+waiting-runner-default = Waiting for {-runner(case: "nominative")} to make a decision.
 waiting-trash-prevention-triggers = Waiting for your opponent to resolve trash prevention triggers.
 waiting-pre-damage-triggers = Waiting for your opponent to resolve pre-damage triggers.
 waiting-damage-triggers = Waiting for your opponent to resolve damage triggers.
@@ -850,3 +956,387 @@ waiting-prevent-jacking-out = Waiting for your opponent to prevent you from jack
 waiting-prevent-expose = Waiting for your opponent to prevent an expose.
 waiting-prevent-bad-publicity = Waiting for your opponent to prevent {-bad-publicity}.
 waiting-prevent-tags = Waiting for your opponent to prevent tags.
+
+## Prompts
+
+prompt_access-additional-card = Access 1 additional card?
+
+prompt_choose-a-card = Choose a card
+
+prompt_choose-a-card-in-archives = Choose a card in {-archives}
+
+prompt_choose-a-card-in-grip = Choose a card in {-grip}
+
+prompt_choose-a-card-in-heap = Choose a card in {-heap}
+
+prompt_choose-a-card-in-hq = Choose a card in {-hq}
+
+prompt_choose-a-card-in-hq-to-add-to-the-bottom-of-rd = Choose a card in {-hq} to add to the bottom of {-rd}
+
+prompt_choose-a-card-in-hq-to-add-to-the-top-of-rd = Choose a card in {-hq} to add to the top of {-rd}
+
+prompt_choose-a-card-in-hq-to-install = Choose a card in {-hq} to install
+
+prompt_choose-a-card-in-hq-to-trash = Choose a card in {-hq} to trash
+
+prompt_choose-a-card-in-this-server = Choose a card in this server
+
+prompt_choose-a-card-that-can-be-advanced = Choose a card that can be advanced
+
+prompt_choose-a-card-that-can-be-advanced-to-place-advancement-counter-on = Choose a card that can be advanced to place 1 advancement counter on
+
+prompt_choose-a-card-to-access = Choose a card to access
+
+prompt_choose-a-card-to-access-you-must-access-all-cards = Choose a card to access. You must access all cards
+
+prompt_choose-a-card-to-add-to-grip = Choose a card to add to {-grip}
+
+prompt_choose-a-card-to-add-to-hq = Choose a card to add to {-hq}
+
+prompt_choose-a-card-to-add-to-the-bottom-of-stack = Choose a card to add to the bottom of {-stack}
+
+prompt_choose-a-card-to-add-to-the-top-of-rd = Choose a card to add to the top of {-rd}
+
+prompt_choose-a-card-to-derez = Choose a card to derez
+
+prompt_choose-a-card-to-install = Choose a card to install
+
+prompt_choose-a-card-to-install-facedown = Choose a card to install facedown
+
+prompt_choose-a-card-to-install-from-archives = Choose a card to install from {-archives}
+
+prompt_choose-a-card-to-install-from-hq = Choose a card to install from {-hq}
+
+prompt_choose-a-card-to-move-next-onto-rd = Choose a card to move next onto {-rd}
+
+prompt_choose-a-card-to-trash = Choose a card to trash
+
+prompt_choose-a-card-type = Choose a card type
+
+prompt_choose-a-faceup-card = Choose a faceup card
+
+prompt_choose-a-hosted-card = Choose a hosted card
+
+prompt_choose-a-location-to-install = Choose a location to install {$title}
+
+prompt_choose-a-piece-of-hardware = Choose a piece of hardware
+
+prompt_choose-a-piece-of-hardware-to-trash = Choose a piece of hardware to trash
+
+prompt_choose-a-piece-of-ice = Choose a piece of ice
+
+prompt_choose-a-piece-of-ice-protecting-this-server = Choose a piece of ice protecting this server
+
+prompt_choose-a-piece-of-ice-to-install = Choose a piece of ice to install
+
+prompt_choose-a-piece-of-ice-to-install-from-hq = Choose a piece of ice to install from {-hq}
+
+prompt_choose-a-piece-of-ice-to-place-advancement-counter-on = Choose a piece of ice to place 1 advancement counter on
+
+prompt_choose-a-piece-of-ice-to-trash = Choose a piece of ice to trash
+
+prompt_choose-a-program-or-piece-of-hardware-to-install = Choose a program or piece of hardware to install
+
+prompt_choose-a-program-to-host = Choose a program to host
+
+prompt_choose-a-program-to-install = Choose a program to install
+
+prompt_choose-a-program-to-trash = Choose a program to trash
+
+prompt_choose-a-remote-server = Choose a remote server
+
+prompt_choose-a-remote-server-to-run = Choose a remote server to run
+
+prompt_choose-a-resource-to-trash = Choose a resource to trash
+
+prompt_choose-a-server = Choose a server
+
+prompt_choose-a-server-to-install-on = Choose a server to install {$title} on
+
+prompt_choose-a-subroutine-to-resolve = Choose a subroutine to resolve
+
+prompt_choose-a-trigger-to-resolve = Choose a trigger to resolve
+
+prompt_choose-an-ability-to-resolve = Choose an ability to resolve
+
+prompt_choose-an-ability-to-resolve-remaining = Choose an ability to resolve ({$count} remaining)
+
+prompt_choose-an-agenda = Choose an agenda
+
+prompt_choose-an-agenda-to-add-to-the-bottom-of-rd = Choose an agenda to add to the bottom of {-rd}
+
+prompt_choose-an-agenda-to-forfeit = Choose an agenda to forfeit
+
+prompt_choose-an-event-to-play = Choose an event to play
+
+prompt_choose-an-ice-subtype = Choose an ice subtype
+
+prompt_choose-an-icebreaker = Choose an icebreaker
+
+prompt_choose-an-iced-server = Choose an iced server
+
+prompt_choose-an-installed-card = Choose an installed card
+
+prompt_choose-an-installed-card-to-place-advancement-counters-on-remaining = Choose an installed card to place advancement counters on ({$count} remaining)
+
+prompt_choose-an-installed-card-to-trash = Choose an installed card to trash
+
+prompt_choose-another-server-and-redirect-the-run = Choose another server and redirect the run to its outermost position
+
+prompt_choose-any-number-of-cards-in-hq-to-trash = Choose any number of cards in {-hq} to trash
+
+prompt_choose-any-number-of-rezzed-cards-to-trash = Choose any number of rezzed cards to trash
+
+prompt_choose-installed-card-to-trash = Choose {$count ->
+    [one] {$count} installed card
+    *[other] {$count} installed cards
+} to trash
+
+prompt_choose-installed-runner-cards = {$count ->
+    [one] Choose an installed {-runner(case: "genitive")} card
+    *[other] Choose {$count} installed {-runner(case: "genitive")} cards
+}
+
+prompt_choose-one = Choose one
+
+prompt_choose-one-choice-of = Choose one. Choice {$current} of {$total}
+
+prompt_choose-one-remaining = Choose one ({$count} remaining)
+
+prompt_choose-pieces-of-ice-to-swap = Choose 2 pieces of ice to swap
+
+prompt_choose-target = Choose a target for {$title}
+
+prompt_choose-targets-at-least = {$count ->
+    [one] Choose at least {$count} target for {$title}
+    *[other] Choose at least {$count} targets for {$title}
+}
+
+prompt_choose-targets-between = Choose at least {$min} and up to {$max} targets for {$title}
+
+prompt_choose-targets-exactly = {$count ->
+    [one] Choose {$count} target for {$title}
+    *[other] Choose {$count} targets for {$title}
+}
+
+prompt_choose-targets-up-to = {$count ->
+    [one] Choose up to {$count} target for {$title}
+    *[other] Choose up to {$count} targets for {$title}
+}
+
+prompt_choose-up-to-cards-in-hq-to-trash = Choose up to {$count} {$count ->
+    [one] card
+    *[other] cards
+} in {-hq} to trash
+
+prompt_do-core-damage = Do {$count} core damage?
+
+prompt_do-meat-damage = Do {$count} meat damage?
+
+prompt_draw-cards = Draw {$count ->
+    [one] {$count} card?
+    *[other] {$count} cards?
+}
+
+prompt_gain-click = Gain [Click]?
+
+prompt_gain-credits = Gain {$credits} [Credits]?
+
+prompt_give-the-runner-tag = Give {-runner(case: "accusative")} 1 tag?
+
+prompt_how-many-advancement-counters-do-you-want-to-move = How many advancement counters do you want to move?
+
+prompt_how-many-advancement-counters-do-you-want-to-place = How many advancement counters do you want to place?
+
+prompt_how-many-cards-do-you-want-to-draw = How many cards do you want to draw?
+
+prompt_how-many-copies-do-you-want-to-reveal = How many copies of {$title} do you want to reveal?
+
+prompt_how-many-credits-do-you-want-to-move = How many credits do you want to move?
+
+prompt_how-many-credits-do-you-want-to-pay = How many credits do you want to pay?
+
+prompt_how-many-credits-do-you-want-to-spend = How many credits do you want to spend?
+
+prompt_how-many-credits-do-you-want-to-store = How many credits do you want to store?
+
+prompt_how-many-hosted-credits-do-you-want-to-take = How many hosted credits do you want to take?
+
+prompt_how-many-power-counters-do-you-want-to-place = How many power counters do you want to place?
+
+prompt_install = Install {$title}?
+
+prompt_install-a-program = Install a program?
+
+prompt_install-another-copy = Install another copy of {$title}?
+
+prompt_let-the-runner-gain-credits = Let {-runner(case: "accusative")} gain 2 [Credits]?
+
+prompt_look-at-the-top-cards-of-rd = {$count ->
+    [one] Look at the top card of {-rd}?
+    *[other] Look at the top {$count} cards of {-rd}?
+}
+
+prompt_make-another-run-on-rd = Make another run on {-rd}?
+
+prompt_move-to-the-bottom-of-rd = Move {$title} to the bottom of {-rd}?
+
+prompt_move-where = Move {$title} where?
+
+prompt_name-a-runner-card = Name a {-runner(case: "genitive")} card
+
+prompt_pay-credits-to-access-additional-card = Pay {$credits} [Credits] to access 1 additional card?
+
+prompt_pay-credits-to-gain-click = Pay {$credits} [Credits] to gain [Click]?
+
+prompt_pay-credits-to-use-ability = Pay {$credits} [Credits] to use {$title} ability?
+
+prompt_place-power-counter-on = Place 1 power counter on {$title}?
+
+prompt_place-virus-counter = Place 1 virus counter?
+
+prompt_place-virus-counter-on = Place 1 virus counter on {$title}?
+
+prompt_purge-virus-counters = Purge virus counters?
+
+prompt_remove-how-many-tags = Remove how many tags?
+
+prompt_search-for-a-card = Search for a card?
+
+prompt_search-rd-for-a-piece-of-ice = Search {-rd} for a piece of ice?
+
+prompt_search-rd-for-ice-to-install-protecting-a-remote-server = Search {-rd} for a piece of ice to install protecting a remote server?
+
+prompt_shuffle-a-copy-back-into-stack = Shuffle a copy of {$title} back into {-stack}?
+
+prompt_spend-hosted-power-counter-to-access-additional-card = Spend 1 hosted power counter to access 1 additional card?
+
+prompt_swap-pieces-of-ice = Swap 2 pieces of ice?
+
+prompt_swap-with-another-ice = Swap {$card} with another ice?
+
+prompt_take-bad-publicity = Take {$count} {-bad-publicity}?
+
+prompt_the-top-card-of-rd-is = The top card of {-rd} is {$title}
+
+prompt_the-top-card-of-the-stack-is = The top card of {-stack} is {$title}
+
+prompt_top-cards-of-rd = {$count ->
+    [one] The top card of {-rd} is {$titles}
+    *[other] The top cards of {-rd} are (top->bottom): {$titles}
+}
+
+prompt_top-cards-of-stack = {$count ->
+    [one] The top card of {-stack} is {$titles}
+    *[other] The top cards of {-stack} are (top->bottom): {$titles}
+}
+
+prompt_trash = Trash {$title}?
+
+prompt_trash-to-force-the-corp-to-trace = Trash {$title} to force {-corp(case: "accusative")} to trace
+
+prompt_trash-to-reduce-the-base-trace-strength = Trash {$title} to reduce the base trace strength to 0?
+
+prompt_which-position-to-install-in = Which position to install in? (0 is innermost)
+
+prompt_you-have-no-ice-in-rd = You have no ice in {-rd}
+
+## Prompt Choices
+
+choice_add-to-score-area = Add {$title} to score area
+
+choice_bottom-of-rd = Bottom of {-rd}
+
+choice_bottom-of-stack = Bottom of {-stack}
+
+choice_cancel = Cancel
+
+choice_card-from-deck = Card from deck
+
+choice_card-from-hand = Card from hand
+
+choice_carry-on = Carry on!
+
+choice_done = Done
+
+choice_draw-cards = Draw {$count ->
+    [one] {$count} card
+    *[other] {$count} cards
+}
+
+choice_end-the-run = End the run
+
+choice_everything-else = Everything else
+
+choice_facedown-card-in-archives = Facedown card in {-archives}
+
+choice_gain-credits = Gain {$credits} [Credits]
+
+choice_gain-credits-and-draw-cards = Gain {$credits} [Credits] and draw {$count ->
+    [one] {$count} card
+    *[other] {$count} cards
+}
+
+choice_i-want-to-start-over = I want to start over
+
+choice_install = Install {$title}
+
+choice_jack-out = Jack out
+
+choice_no = No
+
+choice_no-action = No action
+
+choice_no-server = No server
+
+choice_none = None
+
+choice_ok = OK
+
+choice_pass-priority = Pass priority
+
+choice_pay-credits = Pay {$credits} [Credits]
+
+choice_pay-to-access = Pay to access
+
+choice_pay-to-steal = Pay to steal
+
+choice_pay-to-trash = Pay {$count} [Credits] to trash
+
+choice_remove-tags = {$count ->
+    [one] Remove 1 tag
+    *[other] Remove {$count} tags
+}
+
+choice_roll-d6 = Roll a d6
+
+choice_spend-click = Spend [Click]
+
+choice_start-over = Start over
+
+choice_steal = Steal
+
+choice_suffer-core-damage = Suffer {$count} core damage
+
+choice_suffer-meat-damage = Suffer {$count} meat damage
+
+choice_suffer-net-damage = Suffer {$count} net damage
+
+choice_take-tags = Take {$count ->
+    [one] {$count} tag
+    *[other] {$count} tags
+}
+
+choice_the-corp-trashes-a-program = The Corp trashes a program
+
+choice_top-of-rd = Top of {-rd}
+
+choice_top-of-stack = Top of {-stack}
+
+choice_trash = Trash {$card}
+
+choice_trash-an-installed-card = Trash an installed card
+
+choice_unrezzed-upgrade = Unrezzed upgrade
+
+choice_yes = Yes
