@@ -45,6 +45,11 @@
 
 (declare stacked-card-view show-distinct-cards)
 
+(defn card-side
+  "The side of a card is \"Corp\" or \"Runner\", the side of a player is :corp or :runner."
+  [card]
+  (some-> (:side card) lower-case keyword))
+
 (defonce board-dom (atom {}))
 (defonce card-menu (r/atom {}))
 
@@ -93,8 +98,9 @@
 
 (defn- image-url
   ([card] (image-url card nil))
-  ([{:keys [side code] :as card} {:keys [zoom?] :as opts}]
-   (let [lang (get-in @app-state [:options :card-language] "en")
+  ([{:keys [code] :as card} {:keys [zoom?] :as opts}]
+   (let [side (card-side card)
+         lang (get-in @app-state [:options :card-language] "en")
          res (get-in @app-state [:options :card-resolution] "default")
          special-user (get-in @game-state [side :user :special])
          special-wants-art (get-in @game-state [side :user :options :show-alt-art])
@@ -166,7 +172,7 @@
   [side {:keys [abilities corp-abilities runner-abilities subroutines facedown] :as card}]
   (let [actions (action-list card)
         c (+ (count actions) (count abilities))
-        card-side (keyword (lower-case (:side card)))]
+        card-side (card-side card)]
     (swap! card-menu dissoc :keep-menu-open)
     (when-not (and (= card-side :runner) facedown)
       (cond
@@ -241,7 +247,7 @@
 
         ;; Card is an identity of player's side
         (and (identity? card)
-             (= side (:side card)))
+             (= side (card-side card)))
         (handle-abilities side card)
 
         ;; Runner clicking on a runner card
@@ -736,7 +742,7 @@
            subtype-target corp-abilities flashback-fake-in-hand flashback-playable cid]
     :as card} flipped disable-click]
   (let [title (get-title card)]
-    (r/with-let [gs-prompt-state (r/cursor game-state [side :prompt-state])
+    (r/with-let [gs-prompt-state (r/cursor game-state [(card-side card) :prompt-state])
                  gs-encounter-ice (r/cursor game-state [:encounters :ice])
                  as-button (r/cursor app-state [:button])
                  gs-side (r/cursor game-state [:side])
@@ -765,7 +771,7 @@
                             :on-drag-end #(-> % .-target js/$ (.removeClass "dragged"))
                             :on-mouse-enter #(when (or (not (or (not code) flipped facedown))
                                                        (spectator-view-hidden?)
-                                                       (= @gs-side side))
+                                                       (= @gs-side (card-side card)))
                                                (put-game-card-in-channel card zoom-channel))
                             :on-mouse-leave #(put! zoom-channel false)
                             :on-click #(when (not disable-click)
@@ -779,9 +785,9 @@
       (if (and side (or (not code) flipped facedown))
         (let [facedown-but-known (or (not (or (not code) flipped facedown))
                                      (spectator-view-hidden?)
-                                     (= @gs-side side))
+                                     (= @gs-side (card-side card)))
               alt-str (when facedown-but-known (str "Facedown " title))]
-          [facedown-card side ["bg"] alt-str])
+          [facedown-card (card-side card) ["bg"] alt-str])
         (when-let [url (image-url card)]
           [:div
            [:img.card.bg {:src url :alt title
@@ -837,7 +843,7 @@
             (pos? (count corp-abilities)))
        [corp-abs card corp-abilities]
        ;; regular card abilities
-       (= side @gs-side)
+       (= (card-side card) @gs-side)
        [card-abilities card abilities subroutines])
 
      ;; hosted card
@@ -937,13 +943,13 @@
                 :style {:left (when (< 1 size) (* (/ 320 (dec size)) i)) :z-index i}}
           (cond
             hide-cards?
-            [facedown-card (:side card)]
+            [facedown-card (card-side card)]
             (spectator-view-hidden?)
             [card-view (dissoc card :new :selected)]
             (:cid card)
             [card-view card]
             :else
-            [facedown-card (:side card)])])
+            [facedown-card (card-side card)])])
        hand))])
 
 (defn hand-view []
@@ -1034,7 +1040,7 @@
                                                (-> (menu-ref @board-dom) js/$ .toggle)
                                                (close-popup % (content-ref @board-dom) "stops looking at their deck" false true))))}
         (when (pos? deck-count-number)
-          [facedown-card (:side @identity) ["bg"] nil])
+          [facedown-card (card-side @identity) ["bg"] nil])
         [melies-marker identity "R&D"]
         ;; todo - again, can we pass the server count into the tr?
         [:div.header {:class "darkbg server-label"}
@@ -1088,7 +1094,7 @@
                          (if (or (= player-side :corp)
                                  (spectator-view-hidden?))
                            [:div.unseen [card-view %1 nil %2]]
-                           [facedown-card "corp"]))]
+                           [facedown-card :corp]))]
         [:div.discard-container (drop-area "Archives" {})
          [:div.blue-shade.discard {:on-click #(-> (:popup @s) js/$ .fadeToggle)}
           (when-not (empty? @discard)
@@ -1161,7 +1167,7 @@
                            (if (or (:seen card)
                                    (this-user? @user))
                              [card-view card]
-                             [facedown-card (:side card)])])
+                             [facedown-card (card-side card)])])
                         @cards))
          [label @cards {:tr-vec tr-vec}]]))))
 
@@ -1525,7 +1531,7 @@
                                                   :key (str (:cid card) "-" i "-" @mulliganed)}
                            [:div.flipper
                             [:div.card-back
-                             [:img.start-card {:src (facedown-card-url (:side @my-ident))}]]
+                             [:img.start-card {:src (facedown-card-url (card-side @my-ident))}]]
                             [:div.card-front
                              (when-let [url (image-url card)]
                                [:div {:on-mouse-enter #(put-game-card-in-channel card zoom-channel)
