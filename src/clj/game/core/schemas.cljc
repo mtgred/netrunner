@@ -2,10 +2,10 @@
   "this must not pull in any game.core namespaces, it's gotta be standalone"
   (:refer-clojure :exclude [assert])
   (:require
-   #?(:clj [clojure.string :as str])
-   #?(:clj [malli.error :as me])
+   [clojure.string :as str]
    [clojure.test.check.generators :as gen]
    [malli.core :as m]
+   [malli.error :as me]
    [malli.registry :as mr]
    [malli.util :as mu])
   #?(:cljs (:require-macros [game.core.schemas])))
@@ -24,6 +24,7 @@
         (if (m/validate schema# value#)
           value#
           (let [msg# (->> (me/humanize (m/explain schema# value#))
+                          (map pr-str)
                           (str/join \newline))]
             (throw (ex-info msg# {:schema '~(if (:ns &env) schema (symbol (resolve schema)))
                                   :value value#})))))))
