@@ -852,7 +852,7 @@
      (when (pos? (count hosted))
        [:div.hosted
         (if (and (not (or (ice? card)
-                          (= "ices" (last (:zone card)))))
+                          (= :ices (last (:zone card)))))
                  @as-stacked-cards)
         ; stacked mode
           (let [distinct-hosted (vals (group-by get-title hosted))]
@@ -1500,7 +1500,7 @@
           [:div.win.centered.blue-shade.start-game
            [:div.box
             [:div.start-game.ident.column
-             {:class (case @my-keep "mulligan" "mulligan-me" "keep" "keep-me" "")}
+             {:class (case @my-keep :mulligan "mulligan-me" :keep "keep-me" "")}
              (when-let [url (image-url @my-ident)]
                [:img {:src     url :alt (get-title @my-ident) :onLoad #(-> % .-target js/$ .show)
                       :class   (when @visible-quote "selected")
@@ -1514,7 +1514,7 @@
                 (str "\"" @me-quote "\"")
                 (str "\"" @op-quote "\""))]]
             [:div.start-game.ident.column
-             {:class (case @op-keep "mulligan" "mulligan-op" "keep" "keep-op" "")}
+             {:class (case @op-keep :mulligan "mulligan-op" :keep "keep-op" "")}
              (when-let [url (image-url @op-ident)]
                [:img {:src url
                       :alt (get-title @op-ident)
@@ -1662,13 +1662,13 @@
        (cond
          @encounters
          ;;Encounter continue button
-         (let [pass-ice? (and (= "encounter-ice" @phase)
+         (let [pass-ice? (and (= :encounter-ice @phase)
                               (= 1 (:encounter-count @encounters)))]
            [cond-button
             (if pass-ice?
               [tr-span [:game_continue-to "Continue to"] {:phase (phase->next-phase-title run)}]
               [tr-span [:game_continue "Continue"]])
-            (not= "corp" (:no-action @encounters))
+            (not= :corp (:no-action @encounters))
             #(send-command "continue")])
 
          ;; initiation
@@ -1679,7 +1679,7 @@
            {:phase (if (zero? (:position @run))
                      (tr [:game_approach-server "Approach server"])
                      (tr [:game_approach-ice "Approach ice"]))}]
-          (not= "corp" (:no-action @run))
+          (not= :corp (:no-action @run))
           #(send-command "continue")]
 
          ;;Non-encounter continue button
