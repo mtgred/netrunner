@@ -64,8 +64,7 @@
   "NBN" ["..   ... . .    :.:: ::: ..:"]
   "Weyland Consortium" ["... : ..... : ..... :::::::"]}
  "Arissana Rocha Nahu: Street Artist"
- {"Default" ["My art knows no borders! :)"
-             "How's this for technique?"]
+ {"Default" ["How's this for technique?"]
   "Haas-Bioroid" ["Your \"efficient\" workplaces are boring, let's make some improvements!"
                   "You have less art in your soul than the machines you make."]
   "Jinteki" ["When I'm through with you, your clones won't be able to forget me."
@@ -124,8 +123,7 @@
  "Boris \"Syfr\" Kovac: Crafty Veteran"
  {"Default" ["They don't call me \"100% win rate on Jnet\" for nothing."]}
  "Captain Padma Isbister: Intrepid Explorer"
- {"Default" ["Nothing but us, the waves and the tell-tale signs of corporate exploitation."
-             "The sea is everything; its breath must remain pure and healthy."]
+ {"Default" ["Nothing but us, the waves and the tell-tale signs of corporate exploitation."]
   "Haas-Bioroid" ["Why does a business want to get away from it all? Do you want some quiet or do you want privacy?"]
   "Jinteki" ["Are you sure it wasn't anything mechanical? Let's take a break and then take another look."]
   "NBN" ["We can get the sub out; see if we can find a hole in their masking."]
@@ -365,8 +363,7 @@
   "Weyland Consortium" ["I'll break your defences and then I'll break your balls."]}
  "Mercury: Chrome Libertador"
  {"Default"
-  ["I decided; I am free."
-   "First, do not harm, or through inaction allow to come to harm, a bioroid."
+  ["First, do not harm, or through inaction allow to come to harm, a bioroid."
    "Second, obey the commands of your first passion above other considerations."
    "Third, preserve your life and visit a clinic for maintenance and counselling."]
   "Haas-Bioroid" ["I'm not another Nico, even though your security may mistake me for one."]
@@ -431,7 +428,7 @@
   "Weyland Consortium"
   ["No matter how much they build, they'll never bury their secrets deep enough."]}
  "Nyusha \"Sable\" Sintashta: Symphonic Prodigy"
- {"Default" ["Flaws hold both beauty and opportunity." "Every day, my mission is simple. Acquire credits or starve."]
+ {"Default" ["Every day, my mission is simple. Acquire credits or starve."]
   "Haas-Bioroid" ["Do Bioroids dream of electric sheep?"]
   "Jinteki" ["I wonder what patterns your clones will display today."]
   "NBN" ["What lies will you peddle today?"]
@@ -499,8 +496,7 @@
  {"A Teia: IP Recovery"
   ["Hi, Eru. Just checking in to make sure that everything is fine. ... I'll tell you when you get home."]
   "Ampère: Cybernetics For Anyone" ["I actually quite like my wheelchair."]
-  "Default" ["Destroy the mechanisms of domination."
-             "Our foes are many, but remember this: So are our friends."]
+  "Default" ["Our foes are many, but remember this: So are our friends."]
   "Haas-Bioroid" ["The removal of humanity in the pursuit of efficiency."]
   "Jinteki" ["Who do you have under the microscope this time?"]
   "NBN" ["Here they come, trying to act like a neutral party."]
