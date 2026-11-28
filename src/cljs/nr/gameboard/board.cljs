@@ -1331,7 +1331,7 @@
                            :run (when
                                   (some #(= run-target (str "remote" %)) (map #(remote->num (first %)) all-servers))
                                   @run)}
-             {:opts {:name (remote->name server-name)}}])))
+             {:opts {:name (remote->str-name server-name)}}])))
       [server-view {:key "hq"
                     :server (:hq @servers)
                     :central-view [identity-view :corp identity hand-count-number]
