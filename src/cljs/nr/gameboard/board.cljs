@@ -1329,7 +1329,7 @@
                            :server content
                            :similar-servers similar-servers
                            :run (when
-                                  (some #(= run-target (str "remote" %)) (map #(remote->num (first %)) all-servers))
+                                  (some #(= run-target (first %)) all-servers)
                                   @run)}
              {:opts {:name (remote->str-name server-name)}}])))
       [server-view {:key "hq"
