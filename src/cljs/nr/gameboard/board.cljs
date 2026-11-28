@@ -149,10 +149,12 @@
       (or (ice? card) (program? card))
       (cons "trash")
       ;; rez
-      (or (asset? card) (ice? card) (upgrade? card) (not (rezzed? card)))
+      (and (or (asset? card) (ice? card) (upgrade? card))
+           (not (rezzed? card)))
       (cons "rez")
       ;; derez
-      (or (asset? card) (ice? card) (upgrade? card) (rezzed? card))
+      (and (or (asset? card) (ice? card) (upgrade? card))
+           (rezzed? card))
       (cons "derez"))))
 
 (def click-card-keys
