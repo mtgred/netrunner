@@ -72,7 +72,7 @@
            [:li [tr-span [:lang_ko "Korean"]] ": Seojun Park"]
            [:li [tr-span [:lang_la-pig "Pig-Latin"]] ": " [linked-person "jwarwick" "https://github.com/jwarwick"]]
            [:li [tr-span [:lang_pl "Polish"]] ": " [linked-person "vesperius" "https://vesper.cyberpunk.me/"]]
-           [:li [tr-span [:lang_pt "Portuguese"]] ": Vacilotto"]
+           [:li [tr-span [:lang_pt "Portuguese"]] ": Vacilotto, " [linked-person "otaviokr" "https://github.com/otaviokr"]]
            [:li [tr-span [:lang_ru "Russian"]] ": " [linked-person "xiaat" "https://github.com/xiaat"]]]
 
           [tr-element :h4 [:about_tech-stack "Tech Stack"]]
