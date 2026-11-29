@@ -29,8 +29,8 @@
         (fn? obj) (str obj)
         :else obj))
 
-(defn game-diff-json
-  "Converts the appropriate diff to json"
+(defn game-diff-edn
+  "Converts the appropriate diff to edn"
   [uid gameid side corp-spectators runner-spectators {:keys [runner-diff corp-diff spect-diff corp-spect-diff runner-spect-diff]}]
   (let [diff (cond
                (= side "Corp")
@@ -52,7 +52,7 @@
   [{:keys [gameid players spectators corp-spectators runner-spectators]} diffs]
   (doseq [{:keys [uid side]} (concat players spectators)
           :when (some? uid)]
-    (ws/chsk-send! uid [:game/diff (game-diff-json uid gameid side corp-spectators runner-spectators diffs)])))
+    (ws/chsk-send! uid [:game/diff (game-diff-edn uid gameid side corp-spectators runner-spectators diffs)])))
 
 (defn update-and-send-diffs!
   "Updates the old-states atom with the new game state, then sends a :game/diff
