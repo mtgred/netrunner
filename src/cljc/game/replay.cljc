@@ -17,6 +17,35 @@
              :replay true)
       (assoc-in [:options :spectatorhands] true)))
 
+(defn drop-replaced-removals
+  "Drop diff removals at paths where alterations put a scalar.
+  The alteration replaces the value anyway, so these removals do nothing but throw."
+  [removals alterations]
+  (let [scalar? #(and (some? %) (not (coll? %)))]
+    (cond
+      (and (map? removals) (map? alterations))
+      (reduce-kv (fn [m k r]
+                   (let [a (get alterations k)]
+                     (if (scalar? a) (dissoc m k) (assoc m k (drop-replaced-removals r a)))))
+                 removals removals)
+
+      (and (vector? removals) (seq removals) (vector? alterations))
+      (let [alts (into {} (map vec) (partition 2 alterations))]
+        (into [(first removals)]
+              (mapcat (fn [[i r]]
+                        (let [a (get alts i)]
+                          (if (scalar? a) [] [i (drop-replaced-removals r a)]))))
+              (partition 2 (rest removals))))
+
+      :else removals)))
+
+(defn patch
+  "differ/patch with https://github.com/robinheghan/differ/issues/3 fixed.
+  On the JVM it threw a ClassCastException when the collection holds a vector whose first item
+  is not a number, in JS the same arithmetic gives NaN but didn't throw."
+  [state [alterations removals]]
+  (differ/patch state [alterations (drop-replaced-removals removals alterations)]))
+
 (defn replay-init-state-from-history
   [{:keys [history replay-shared]} gameid]
   (let [init-state (first history)
@@ -39,8 +68,8 @@
     (and (zero? n) (zero? d))))
 
 (defn replay-apply-patch!
-  [{:keys [game-state last-state replay-side]} patch]
-  (reset! game-state (replay-prepare-state (differ/patch @last-state patch) @replay-side))
+  [{:keys [game-state last-state replay-side]} diff]
+  (reset! game-state (replay-prepare-state (patch @last-state diff) @replay-side))
   (reset! last-state @game-state))
 
 (defn replay-jump!
@@ -144,7 +173,7 @@
                (do
                  (reset! replay-timeline (conj (pop @replay-timeline) (assoc (last @replay-timeline) :diffs inter-diffs)))
                  (swap! replay-timeline conj {:type :end-of-game :state old-state}))
-               (let [new-state (differ/patch old-state (first diffs))
+               (let [new-state (patch old-state (first diffs))
                      inter-diffs (conj inter-diffs (first diffs))
                      diffs (rest diffs)
                      old-side (keyword (:active-player old-state))
