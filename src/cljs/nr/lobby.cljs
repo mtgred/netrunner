@@ -79,10 +79,9 @@
                      init-state (game-replay/replay-init-state-from-history replay gameid)]
                  (ws/event-msg-handler-wrapper
                    {:id :game/start
-                    :?data (.stringify js/JSON (clj->js
-                                                 (if jump-to
-                                                   (assoc init-state :replay-jump-to jump-to)
-                                                   init-state)))}))
+                    :?data (if jump-to
+                             (assoc init-state :replay-jump-to jump-to)
+                             init-state)}))
                404
                (tr-non-game-toast [:lobby_replay-link-error "Replay link invalid."] "error" {:time-out 0 :close-button true}))))))))
 
