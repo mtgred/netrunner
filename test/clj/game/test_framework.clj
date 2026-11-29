@@ -1,9 +1,11 @@
 (ns game.test-framework
   (:require
+   [cheshire.core :as json]
    [clojure.edn :as edn]
    [clojure.java.io :as io]
    [clojure.string :as str]
    [clojure.test :refer :all]
+   [clojure.walk :refer [postwalk]]
    [game.core :as core]
    [game.core.board :refer [server-list]]
    [game.core.card :refer [active? get-card get-counters get-title installed?
@@ -15,13 +17,14 @@
    [game.core.ice :refer [active-ice?]]
    [game.core.threat :refer [threat-level]]
    [game.main :as main]
+   [game.replay :as replay]
    [game.test-framework.asserts]
    [game.utils :as utils]
    [game.utils-test :refer [error-wrapper is']]
    [jinteki.cards :refer [all-cards]]
    [jinteki.i18n :refer [build-msg load-dictionary!]]
    [jinteki.utils :as jutils]
-   [web.game :refer [handle-message-and-send-diffs! update-and-send-diffs!]])
+   [web.game :refer [handle-message-and-send-diffs! serialize-edn update-and-send-diffs!]])
   (:import
    (java.util.regex Pattern)))
 
@@ -1154,6 +1157,34 @@
   (prn (log-str state))
   (newline))
 
+(defn- replay-timeline
+  [replay]
+  (let [deps {:game-state (atom (replay/replay-init-state-from-history replay "local-replay"))
+              :replay-status (atom {})
+              :replay-timeline (atom [])
+              :replay-side (atom :spectator)}]
+    (replay/populate-replay-timeline! deps @(:game-state deps))
+    @(:replay-timeline deps)))
+
+(defn- drift
+  ([a b] (drift nil a b))
+  ([k a b]
+   (cond
+     (= a b) nil
+     (and (map? a) (map? b)) (mapcat #(drift % (get a %) (get b %)) (distinct (concat (keys a) (keys b))))
+     (and (sequential? a) (sequential? b) (= (count a) (count b))) (mapcat #(drift k %1 %2) a b)
+     :else [[k a b]])))
+
+(defn check-replay
+  "With REPLAY_CHECK set, do-game checks that the replay stored as JSON is the replay of the
+  history the clients get."
+  [state]
+  (when-let [history (seq (:history @state))]
+    (let [edn (replay-timeline {:history (postwalk serialize-edn (vec history))})
+          json (replay-timeline (json/parse-string (json/generate-string {:history history}) true))
+          d (take 5 (drift edn json))]
+      (is (empty? d) "replay drift as [key edn json]"))))
+
 (defmacro do-game [s & body]
   `(let [~'state ~s
          ~'get-corp (fn [] (:corp @~'state))
@@ -1192,6 +1223,8 @@
                            (println (~'prompt-fmt :runner)))]
      (let [ret# (do ~@body)]
        (log-str ~'state)
+       (when (System/getenv "REPLAY_CHECK")
+         (check-replay ~'state))
        ret#)))
 
 (defmacro before-each
