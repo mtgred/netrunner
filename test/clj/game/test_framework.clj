@@ -456,28 +456,31 @@
          (click-prompt state :runner "Keep"))
        (when-not dont-start-turn (core/start-turn state :corp nil)))
      ;; Gotta move cards where they need to go
-     (starting-score-areas state (:score-area corp) (:score-area runner))
-     (doseq [side [:corp :runner]]
-       (let [side-map (if (= :corp side) corp runner)]
-         (when-let [hand (:hand side-map)]
-           (starting-hand state side hand))
-         (when (seq (:discard side-map))
-           (doseq [ctitle (:discard side-map)]
-             (core/move state side
-                        (or (find-card ctitle (get-in @state [side :deck]))
-                            ;; This is necessary as a :discard card will only end up in
-                            ;; the hand when we're not already using (starting-hand)
-                            (when (empty? (:hand side-map))
-                              (find-card ctitle (get-in @state [side :hand]))))
-                        :discard)))
-         (when (:credits side-map)
-           (swap! state assoc-in [side :credit] (:credits side-map))))
-       (core/clear-win state side))
-     ;; These are side independent so they happen ouside the loop
-     (when-let [bad-pub (:bad-pub corp)]
-       (swap! state assoc-in [:corp :bad-publicity :base] bad-pub))
-     (when-let [tags (:tags runner)]
-       (swap! state assoc-in [:runner :tag :base] tags))
+     (update-and-send-diffs!
+       (fn [state]
+         (starting-score-areas state (:score-area corp) (:score-area runner))
+         (doseq [side [:corp :runner]]
+           (let [side-map (if (= :corp side) corp runner)]
+             (when-let [hand (:hand side-map)]
+               (starting-hand state side hand))
+             (when (seq (:discard side-map))
+               (doseq [ctitle (:discard side-map)]
+                 (core/move state side
+                            (or (find-card ctitle (get-in @state [side :deck]))
+                                ;; This is necessary as a :discard card will only end up in
+                                ;; the hand when we're not already using (starting-hand)
+                                (when (empty? (:hand side-map))
+                                  (find-card ctitle (get-in @state [side :hand]))))
+                            :discard)))
+             (when (:credits side-map)
+               (swap! state assoc-in [side :credit] (:credits side-map))))
+           (core/clear-win state side))
+         ;; These are side independent so they happen ouside the loop
+         (when-let [bad-pub (:bad-pub corp)]
+           (swap! state assoc-in [:corp :bad-publicity :base] bad-pub))
+         (when-let [tags (:tags runner)]
+           (swap! state assoc-in [:runner :tag :base] tags)))
+       {:state state})
      (when (= start-as :runner) (take-credits state :corp))
      (core/fake-checkpoint state)
      state)))
