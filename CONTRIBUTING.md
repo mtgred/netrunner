@@ -1,6 +1,18 @@
 # Contributing 
 
-All contributions to the project (bug/feature reports, pull requests) are very welcome and appreciated! To make sure your work will be as useful as possible, make sure you follow these guidelines:
+All contributions to the project (bug/feature reports, pull requests) are very welcome and appreciated! To make sure your work will be as useful as possible, make sure you follow these guidelines.
+
+## AI/LLM stance
+
+This is important so it must go up front.
+
+Jinteki.net is built by humans for humans. We volunteer our time and our energy to jnet first and foremost because we enjoy it, because the work is the work. We're not interested in drive-by PRs, thousand-word issues, or slop of any kind. If you are willing and interested to put in the work to learn the code base, to share and be shared with, and to benefit the wider netrunner community, we welcome you. If you only wish to pad your stats or to use llms without review or consideration, then we are not interested in your contributions.
+
+Regardless of the moral or ethical considerations for llms or similar tools, they must be held to the same or higher standards than human-crafted contributions. If you wish to use such tools to craft a change, then we ask that you limit it to what is necessary, not what is possible. No matter what tools you use or how you accomplish it, you own the code you submit and will be responsible for it; you should understand the changes the tools make and to be able to discuss with the team. Given that, there's little-to-no interest in accepting unsolicited llm-based changes from unknown devs.
+
+We don't accept llm-based/ai-based translations of any kind. It's important that the text says exactly what it's supposed to, matching existing community norms and standards for a given language. Even though machine translation is quite powerful, this is a niche game with _very_ specific terminology and it's imperative that the text maintains that.
+
+We want this project to be a venue for human exchange and growth. For that purpose, we require that you hand-write all of your text communications on github and in the dev slack (if you join it). Regardless of intent or value, this is a hard rule.
 
 ## Issues - Bug Reports & Feature Requests
 
