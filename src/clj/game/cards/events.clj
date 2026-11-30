@@ -3652,8 +3652,9 @@
     {:on-play
      {:req (req (some valid-target? (all-installed state :runner)))
       :async true
+      ;; install-cost is nil when nothing was picked up (Done)
       :effect (effect (wait-for [install-cost (resolve-ability state side pick-up card nil)]
-                        (continue-ability state side (put-down install-cost) card nil)))}}))
+                        (continue-ability state side (put-down (or install-cost 0)) card nil)))}}))
 
 (defcard "Reprise"
   (letfn [(opt-run []
