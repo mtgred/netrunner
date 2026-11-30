@@ -1892,6 +1892,19 @@
         (rez state :corp iw {:expect-rez false})
         (is (not (rezzed? (refresh iw))) "Corp can't rez ice this run"))))
 
+(deftest cyber-threat-no-ice-the-corp-can-rez
+    ;; No ice the Corp can rez: the run starts with no prompt and no error
+    ;; (the play threw on a misspelt message key, :effec/type)
+    (do-game
+      (new-game {:corp {:deck [(qty "Hedge Fund" 5)]}
+                 :runner {:hand ["Cyber Threat"]}})
+      (take-credits state :corp)
+      (play-from-hand state :runner "Cyber Threat")
+      (click-prompt state :runner "HQ")
+      (is (no-prompt? state :corp) "Corp gets no rez prompt")
+      (is (:run @state) "Run has been initiated")
+      (is (= :hq (first (get-in @state [:run :server]))) "Run on HQ")))
+
 (deftest data-breach
   ;; Data Breach
   (do-game
