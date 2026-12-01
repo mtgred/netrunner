@@ -1,5 +1,6 @@
 (ns nr.replay-game
   (:require
+    [game.replay :as game-replay]
     [nr.auth :refer [authenticated]]
     [nr.ws :as ws]
     [jinteki.i18n :refer [tr-span]]
@@ -7,15 +8,10 @@
 
 (defn on-load [onload-ev]
   (let [replay (-> onload-ev .-target .-result)
-        replay (js->clj (.parse js/JSON replay) :keywordize-keys true)
-        history (:history replay)
-        init-state (first history)
-        init-state (assoc-in init-state [:options :spectatorhands] true)
-        diffs (rest history)
-        init-state (assoc init-state :replay-diffs diffs :gameid "local-replay")]
+        replay (js->clj (.parse js/JSON replay) :keywordize-keys true)]
     (ws/event-msg-handler-wrapper
       {:id :game/start
-       :?data (.stringify js/JSON (clj->js init-state))})))
+       :?data (game-replay/replay-init-state-from-history replay "local-replay")})))
 
 (defn start-replay [replay-file]
   (let [reader (js/FileReader.)]

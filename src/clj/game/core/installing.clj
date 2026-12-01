@@ -320,11 +320,12 @@
 
 (defn corp-install-cost
   [state side card server
-   {:keys [base-cost ignore-install-cost ignore-all-cost cost-bonus cached-costs ignore-ice-cost] :as args}]
+   {:keys [base-cost ignore-install-cost ignore-all-cost cost-bonus cached-costs ignore-ice-cost host-card] :as args}]
   (or cached-costs
       (let [slot (get-slot state card server args)
             dest-zone (get-in @state (cons :corp slot))
             ice-cost (if (and (ice? card)
+                              (not host-card)
                               (not ignore-install-cost)
                               (not ignore-all-cost)
                               (not ignore-ice-cost)
@@ -360,6 +361,7 @@
         args (if discount (assoc args :cost-bonus (- appldisc discount)) args)
         costs (conj costs (->c :credit (- 0 appldisc)))
         corp-wants-to-trash? (and (get-in @state [:corp :properties :trash-like-cards])
+                                  (not (:host-card args))
                                   (seq (get-in @state (concat [:corp] slot)))
                                   (not resolved-optional-trash))]
     (if (and (not corp-wants-to-trash?) (corp-can-pay-and-install? state side eid card server (assoc args :cached-costs costs)))

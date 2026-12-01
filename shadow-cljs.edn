@@ -1,5 +1,5 @@
 {:lein true
- :nrepl {:port 39039}
+ :nrepl {:port 39039 :host #shadow/env ["SHADOW_NREPL_HOST" "127.0.0.1"]}
  :builds
  {:app {:target :browser
         :output-dir "resources/public/js"

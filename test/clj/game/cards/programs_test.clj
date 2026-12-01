@@ -5516,7 +5516,7 @@
                     (click-prompt state :runner "Done"))
           "No power counter gained for non-fully breaking a code gate")
       (is (changed? [(get-counters (refresh lob) :power) 1]
-                    (core/play-dynamic-ability state :runner {:dynamic "auto-pump-and-break" :card (refresh lob)}))
+                    (core/play-dynamic-ability state :runner {:dynamic :auto-pump-and-break :card (refresh lob)}))
           "1 power counter gained for fully breaking a code gate")
       (core/continue state :corp nil)
       (run-jack-out state)
@@ -7411,7 +7411,7 @@
       (rez state :corp (get-ice state :archives 0))
       (run-continue state)
       (is (changed? [(:credit (get-runner)) -4]
-                    (core/play-dynamic-ability state :runner {:dynamic "auto-pump-and-break" :card (refresh ps)}))
+                    (core/play-dynamic-ability state :runner {:dynamic :auto-pump-and-break :card (refresh ps)}))
           "Runner spent 4 credits to fully break Eli 1.0")
       (core/continue state :corp nil)
       (run-jack-out state)

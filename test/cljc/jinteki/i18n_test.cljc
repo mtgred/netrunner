@@ -42,3 +42,7 @@
         (catch #?(:clj Throwable :cljs :default) t
           (prn t)
           nil)))))
+
+(deftest i18n-keys-test
+  (is (= {:data-i18n-param-side "corp" :data-i18n-param-turn "3"}
+         (#'sut/i18n-keys {:side :corp :turn 3}))))

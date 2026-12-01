@@ -1,6 +1,7 @@
 (ns game.replay
   (:require
     [clojure.string :refer [ends-with? join]]
+    [clojure.walk :as walk]
     [differ.core :as differ]))
 
 (defn typing-log?
@@ -17,9 +18,122 @@
              :replay true)
       (assoc-in [:options :spectatorhands] true)))
 
+(def ^:private keyword-keys
+  #{:active-player :advanceable :auto-fire :auto-place-counter :automatic :cost/type :counter
+    :display-side :dynamic :effect/type :event :face :heap-breaker-break :heap-breaker-pump
+    :installed :keep :keep-menu-open :mark :msg/damage :msg/type :next-phase :no-action :once
+    :paid/side :paid/type :phase :player :prompt-type :rezzed :scored-side :source-type :visible
+    :winner})
+
+(defn- server-key?
+  [s]
+  (or (#{"archives" "hq" "rd"} s) (re-matches #"remote\d+" s)))
+
+(def ^:private maybe-keyword-keys
+  "These keys can hold both strings and keywords, so we need a predicate to know if it's a keyword."
+  {:choices #{"credit"}
+   :effect/server server-key?
+   :implementation #{"full"}
+   :msg #{"cost"}
+   :msg/server server-key?
+   :server server-key?
+   :side #{"corp" "runner"}
+   :source #{"printed"}})
+
+(def ^:private keyword-vector-keys
+  #{:previous-zone :server :zone})
+
+(def ^:private uuid-keys
+  #{:id :source :uuid})
+
+(def ^:private set-keys
+  #{:breaks})
+
+(def ^:private string-key-maps
+  #{:named-faces})
+
+(defn- coerce-map-entry
+  [[k v :as entry]]
+  (cond
+    (string? v) (cond
+                  (or (keyword-keys k)
+                      (when-let [kw? (maybe-keyword-keys k)]
+                        (kw? v)))
+                  [k (keyword v)]
+
+                  (uuid-keys k)
+                  [k (or (parse-uuid v) v)]
+
+                  :else
+                  entry)
+    (vector? v) (cond
+                  (keyword-vector-keys k)
+                  [k (mapv #(cond-> % (string? %) keyword) v)]
+
+                  (set-keys k)
+                  [k (set v)]
+
+                  :else
+                  entry)
+    (and (map? v)
+         (string-key-maps k))
+    [k (update-keys v name)]
+
+    :else
+    entry))
+
+(defn- coerce-append-markers
+  "differ diffs a vector as [index value ...], with :+ as the index of an appended value."
+  [v]
+  (let [indexes (take-nth 2 v)
+        values (take-nth 2 (rest v))]
+    (if (and (even? (count v)) (every? #(or (int? %) (= "+" %)) indexes))
+      (vec (interleave (replace {"+" :+} indexes) values))
+      v)))
+
+(defn coerce-history
+  "Replays are stored as JSON, which turns keywords and uuids into strings, sets into vectors
+  and string map keys into keywords. Using custom coercion because game.core.schemas isn't enough
+  to coerce history since most is diffs: partial maps with no type to match on."
+  [history]
+  (walk/postwalk #(cond (map-entry? %) (coerce-map-entry %)
+                        (vector? %) (coerce-append-markers %)
+                        :else %)
+                 history))
+
+(defn drop-replaced-removals
+  "Drop diff removals at paths where alterations put a scalar.
+  The alteration replaces the value anyway, so these removals do nothing but throw."
+  [removals alterations]
+  (let [scalar? #(and (some? %) (not (coll? %)))]
+    (cond
+      (and (map? removals) (map? alterations))
+      (reduce-kv (fn [m k r]
+                   (let [a (get alterations k)]
+                     (if (scalar? a) (dissoc m k) (assoc m k (drop-replaced-removals r a)))))
+                 removals removals)
+
+      (and (vector? removals) (seq removals) (vector? alterations))
+      (let [alts (into {} (map vec) (partition 2 alterations))]
+        (into [(first removals)]
+              (mapcat (fn [[i r]]
+                        (let [a (get alts i)]
+                          (if (scalar? a) [] [i (drop-replaced-removals r a)]))))
+              (partition 2 (rest removals))))
+
+      :else removals)))
+
+(defn patch
+  "differ/patch with https://github.com/robinheghan/differ/issues/3 fixed.
+  On the JVM it threw a ClassCastException when the collection holds a vector whose first item
+  is not a number, in JS the same arithmetic gives NaN but didn't throw."
+  [state [alterations removals]]
+  (differ/patch state [alterations (drop-replaced-removals removals alterations)]))
+
 (defn replay-init-state-from-history
   [{:keys [history replay-shared]} gameid]
-  (let [init-state (first history)
+  (let [history (coerce-history history)
+        init-state (first history)
         init-state (assoc init-state :gameid gameid :replay-shared replay-shared)
         init-state (assoc-in init-state [:options :spectatorhands] true)
         diffs (rest history)]
@@ -39,8 +153,8 @@
     (and (zero? n) (zero? d))))
 
 (defn replay-apply-patch!
-  [{:keys [game-state last-state replay-side]} patch]
-  (reset! game-state (replay-prepare-state (differ/patch @last-state patch) @replay-side))
+  [{:keys [game-state last-state replay-side]} diff]
+  (reset! game-state (replay-prepare-state (patch @last-state diff) @replay-side))
   (reset! last-state @game-state))
 
 (defn replay-jump!
@@ -144,7 +258,7 @@
                (do
                  (reset! replay-timeline (conj (pop @replay-timeline) (assoc (last @replay-timeline) :diffs inter-diffs)))
                  (swap! replay-timeline conj {:type :end-of-game :state old-state}))
-               (let [new-state (differ/patch old-state (first diffs))
+               (let [new-state (patch old-state (first diffs))
                      inter-diffs (conj inter-diffs (first diffs))
                      diffs (rest diffs)
                      old-side (keyword (:active-player old-state))

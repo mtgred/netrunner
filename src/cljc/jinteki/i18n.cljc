@@ -114,7 +114,7 @@
 (defn- i18n-keys
   "put params into tr-element as data if needed"
   [params]
-  (into {} (map (fn [[k v]] [(keyword (str "data-i18n-param-" (name k))) (str v)])) params))
+  (into {} (map (fn [[k v]] [(keyword (str "data-i18n-param-" (name k))) (if (keyword? v) (name v) (str v))])) params))
 
 (defn- embed-content
   [translation content]

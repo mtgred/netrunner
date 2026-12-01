@@ -19,6 +19,7 @@ services:
       - "./test:/usr/src/app/test"
       - "./tests.edn:/usr/src/app/tests.edn"
       - "./docker/docker-prod.edn:/usr/src/app/resources/prod.edn" # Override server configs
+      - "~/.m2:/root/.m2"
     depends_on:
       - database
     links:
@@ -38,6 +39,8 @@ services:
 
   cljs:
     entrypoint: npm run cljs:watch
+    environment:
+      - SHADOW_NREPL_HOST=0.0.0.0 # reachable through the port mapping below
     volumes:
       - "./data:/usr/src/app/data"
       - "./docs:/usr/src/app/docs"
@@ -46,6 +49,7 @@ services:
       - "./test:/usr/src/app/test"
       - "./shadow-cljs.edn:/usr/src/app/shadow-cljs.edn"
       - "./project.clj:/usr/src/app/project.clj"
+      - "~/.m2:/root/.m2"
     ports:
       - 127.0.0.1:9630:9630
       - 127.0.0.1:39039:39039

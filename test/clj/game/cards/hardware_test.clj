@@ -658,7 +658,7 @@
       (rez state :corp icew)
       (run-continue state)
       (is (= 0 (count (:discard (get-runner)))) "Heap is empty")
-      (core/play-dynamic-ability state :runner {:dynamic "auto-pump-and-break" :card (refresh boom)})
+      (core/play-dynamic-ability state :runner {:dynamic :auto-pump-and-break :card (refresh boom)})
       (is (= 1 (count (:discard (get-runner)))) "Boomerang in heap")
       (run-continue-until state :success)
       (click-prompt state :runner "No action")

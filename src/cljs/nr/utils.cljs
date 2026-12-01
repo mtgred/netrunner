@@ -503,7 +503,7 @@
 (defn image-or-face [card]
   (cond
     (:images card) (:images card)
-    (:face card) (get-in card [:faces (keyword (str (:face card))) :images])
+    (:face card) (get-in card [:faces (:face card) :images])
     :else (get-in card [:faces :front :images])))
 
 (defn time-span-string [delta]

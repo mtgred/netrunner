@@ -345,7 +345,7 @@
                        (s/join " - " (tr-data :subtypes card)))
                      (tr-data :subtype card))
         impl (when (and (:implementation card)
-                        (not= (:implementation card) "full"))
+                        (not (#{:full "full"} (:implementation card))))
                (:implementation card))]
     [:div
      [:h4 uniq title icon
