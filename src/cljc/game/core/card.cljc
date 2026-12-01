@@ -155,12 +155,9 @@
   (let [zone-vec (get-zone card)]
     (when (sequential? zone-vec)
       (let [[servers zone kind] zone-vec]
-        #?(:clj (and (= :servers servers)
-                  (= :ices kind)
-                  (not (#{:archives :rd :hq} zone)))
-           :cljs (and (= "servers" servers)
-                  (= "ices" kind)
-                  (not (#{"archives" "rd" "hq"} zone))))))))
+        (and (= :servers servers)
+             (= :ices kind)
+             (not (#{:archives :rd :hq} zone)))))))
 
 
 (defn in-play-area?
