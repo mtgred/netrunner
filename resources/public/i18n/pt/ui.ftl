@@ -46,7 +46,7 @@ about_translated-images = Processamento/manuseio de imagens de cartas traduzidas
 
 about_netrunner-trademark = Netrunner é marca registrada da Fantasy Flight Publishing, Inc. e/ou Wizards of the Coast LLC.
 
-about_ui-translators = Tradutores da Interrface do Usuário
+about_ui-translators = Tradutores da Interface do Usuário
 
 about_unaffiliated = Este site não é afiliado à Fantasy Flight Games nem à Wizards of the Coast.
 
