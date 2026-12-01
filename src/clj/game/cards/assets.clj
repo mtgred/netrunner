@@ -1875,9 +1875,9 @@
                                 " bad publicity")
                       :async true
                       :effect (effect
-                                (gain-bad-publicity
-                                     state side eid
-                                     (get-counters (:old-card context) :bad-publicity)))}
+                                (when-let [new-card (:new-card context)]
+                                  (swap! new-card assoc :counter (dissoc (:counter @new-card) :bad-publicity)))
+                                (gain-bad-publicity state side eid (get-counters (:old-card context) :bad-publicity)))}
                      card targets))
    :events [{:event :corp-turn-begins
              :interactive (effect true)
