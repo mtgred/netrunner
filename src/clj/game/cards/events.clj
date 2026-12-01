@@ -1105,7 +1105,7 @@
                                               true)))
                                         (make-run state side eid serv card))
                         :msg (simple-msg
-                              {:effec/type :run-on-with-no-rezzed-ice
+                              {:effect/type :run-on-with-no-rezzed-ice
                                :effect/server serv})})
                      card nil)))}})
 
