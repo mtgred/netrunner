@@ -40,10 +40,10 @@
        (take (value cost))
        (apply str)))
 (defmethod payable? :click
-  [cost state side _ _]
+  [state side _ _ cost]
   (<= 0 (- (get-in @state [side :click]) (value cost))))
 (defmethod handler :click
-  [cost state side eid _card]
+  [state side eid _card cost]
   (let [a (:action eid)
         idx (get-in eid [:source-info :ability-idx])
         source-abilities (get-in eid [:source :abilities])
@@ -79,10 +79,10 @@
 (defmethod label :lose-click [cost]
   (str "Lose " (lose-click-label cost)))
 (defmethod payable? :lose-click
-  [cost state side _ _]
+  [state side _ _ cost]
   (<= 0 (- (get-in @state [side :click]) (value cost))))
 (defmethod handler :lose-click
-  [cost state side eid _card]
+  [state side eid _card cost]
   (swap! state update-in [:stats side :lose :click] (fnil + 0) (value cost))
   (deduct state side [:click (value cost)])
   (queue-event state (if (= side :corp) :corp-spent-click :runner-spent-click) {:value (value cost)})
@@ -186,23 +186,23 @@
                                             :else 0)))
 (defmethod label :credit [cost] (str (value cost) " [Credits]"))
 (defmethod payable? :credit
-  [cost state side eid card]
+  [state side eid card cost]
   (and (<= 0 (- (total-available-stealth-credits state side eid card) (stealth-value cost)))
        (<= 0 (- (value cost) (stealth-value cost)))
        (or (when-not (any-effects state side :cannot-pay-credits-from-pool) (<= 0 (- (get-in @state [side :credit]) (value cost))))
            (<= 0 (- (total-available-credits state side eid card) (value cost))))))
 (defmethod handler :credit
-  [cost state side eid card]
+  [state side eid card cost]
   (let [reducer-func #(eligible-reduce-credit-cards state side eid card)
         provider-func #(eligible-pay-credit-cards state side eid card)]
     (wait-for
-      (resolve-ability state side (pick-credit-reducers reducer-func eid (value cost) (stealth-value cost)) card nil)
+      (resolve-ability state side (make-eid state eid) (pick-credit-reducers reducer-func eid (value cost) (stealth-value cost)) card nil)
       (let [updated-cost (max 0 (- (value cost) (or (:reduction async-result) 0)))]
         (cond
           (and (pos? updated-cost)
                (or (pos? (count (provider-func)))
                    (pos? (bad-publicity-available state side))))
-          (wait-for (resolve-ability state side (pick-credit-providing-cards provider-func eid updated-cost (stealth-value cost) (hash-map) nil {} (bad-publicity-available state side)) card nil)
+          (wait-for (resolve-ability state side (make-eid state eid) (pick-credit-providing-cards provider-func eid updated-cost (stealth-value cost) (hash-map) nil {} (bad-publicity-available state side)) card nil)
                    (let [pay-async-result async-result]
                      (queue-event state (if (= side :corp) :corp-spent-credits :runner-spent-credits) {:value updated-cost})
                      (swap! state update-in [:stats side :spent :credit] (fnil + 0) updated-cost)
@@ -231,11 +231,11 @@
 (defmethod stealth-value :x-credits [cost] (or (:cost/stealth cost) 0))
 (defmethod label :x-credits [_] "X [Credits]")
 (defmethod payable? :x-credits
-  [cost state side eid card]
+  [state side eid card cost]
   (and (>= (total-available-credits state side eid card) (or (->> cost :cost/offset) 0))
        (<= (stealth-value cost) (total-available-stealth-credits state side eid card))))
 (defmethod handler :x-credits
-  [cost state side eid card]
+  [state side eid card cost]
   (let [offset (or (->> cost :cost/offset) 0)]
     (continue-ability
       state side
@@ -259,7 +259,7 @@
            (cond
              (and (pos? cost)
                   (pos? (count (provider-func))))
-             (wait-for (resolve-ability state side (pick-credit-providing-cards provider-func eid cost stealth-value) card nil)
+             (wait-for (resolve-ability state side (make-eid state eid) (pick-credit-providing-cards provider-func eid cost stealth-value) card nil)
                        (swap! state update-in [:stats side :spent :credit] (fnil + 0) cost)
                        (complete-payment state side eid
                                          {:paid/msg (str "pays " (:msg async-result))
@@ -289,10 +289,10 @@
 (defmethod value :expend [cost] 1)
 (defmethod label :expend [cost] "reveal from HQ and trash itself")
 (defmethod payable? :expend
-  [cost state side eid card]
+  [state side eid card cost]
   (in-hand? (get-card state card)))
 (defmethod handler :expend
-  [cost state side eid card]
+  [state side eid card cost]
   (reveal-and-queue-event state side [card])
   (wait-for (trash state :corp (make-eid state eid)
                    (assoc (get-card state card) :seen true) {:cause :ability-cost
@@ -308,12 +308,12 @@
 (defmethod value :trash-can [cost] (:cost/amount cost))
 (defmethod label :trash-can [cost] "[trash]")
 (defmethod payable? :trash-can
-  [cost state side eid card]
+  [state side eid card cost]
   (and (installed? (get-card state card))
        (= 1 (value cost))))
 (defmethod handler :trash-can
-  [cost state side eid card]
-  (wait-for (trash state side card {:cause :ability-cost
+  [state side eid card cost]
+  (wait-for (trash state side (make-eid state eid) card {:cause :ability-cost
                                     :unpreventable true
                                     :suppress-checkpoint true})
             (complete-payment state side eid
@@ -326,12 +326,12 @@
 (defmethod value :trash-self [cost] (:cost/amount cost))
 (defmethod label :trash-self [cost] "trash itself")
 (defmethod payable? :trash-self
-  [cost state side eid card]
+  [state side eid card cost]
   (and (installed? (get-card state card))
        (= 1 (value cost))))
 (defmethod handler :trash-self
-  [cost state side eid card]
-  (wait-for (trash state side card {:cause :ability-cost
+  [state side eid card cost]
+  (wait-for (trash state side (make-eid state eid) card {:cause :ability-cost
                                     :unpreventable true
                                     :suppress-checkpoint true})
             (complete-payment state side eid
@@ -344,10 +344,10 @@
 (defmethod value :forfeit [cost] (:cost/amount cost))
 (defmethod label :forfeit [cost] (str "forfeit " (quantify (value cost) "Agenda")))
 (defmethod payable? :forfeit
-  [cost state side _eid _card]
+  [state side _eid _card cost]
   (<= 0 (- (count (filter can-forfeit? (get-in @state [side :scored]))) (value cost))))
 (defmethod handler :forfeit
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "Agenda") " to forfeit")
@@ -376,10 +376,10 @@
 (defmethod value :forfeit-self [_cost] 1)
 (defmethod label :forfeit-self [_cost] "forfeit this Agenda")
 (defmethod payable? :forfeit-self
-  [_cost state side _eid card]
+  [state side _eid card _cost]
   (is-scored? state side (get-card state card)))
 (defmethod handler :forfeit-self
-  [_cost state side eid card]
+  [state side eid card _cost]
   (wait-for (forfeit state side (make-eid state eid) card {:msg false
                                                            :suppress-checkpoint true})
             (complete-payment
@@ -393,11 +393,11 @@
 (defmethod value :forfeit-or-trash-x-from-hand [cost] (:cost/amount cost))
 (defmethod label :forfeit-or-trash-x-from-hand [cost] (str "forfeit an agenda or reveal and trash " (quantify (value cost) "card") " from hand"))
 (defmethod payable? :forfeit-or-trash-x-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (or (<= 0 (- (count (get-in @state [side :hand])) (value cost)))
       (pos? (count (filter can-forfeit? (get-in @state [side :scored]))))))
 (defmethod handler :forfeit-or-trash-x-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (let [hand (if (= :corp side) "HQ" "the grip")
         select-fn #(and ((if (= :corp side) corp? runner?) %) (in-hand? %))
         trash-x-cards {:prompt (str "Choose " (quantify (value cost) "card") " to reveal and trash")
@@ -406,9 +406,9 @@
                                  :card select-fn}
                        :async true
                        :effect (effect (wait-for
-                                         (reveal state side targets)
+                                         (reveal state side (make-eid state eid) targets)
                                          (wait-for
-                                           [trashed-cards (trash-cards state side (mapv #(assoc % :seen true) targets)
+                                           [trashed-cards (trash-cards state side (make-eid state eid) (mapv #(assoc % :seen true) targets)
                                                                        {:unpreventable true
                                                                         :cause :ability-cost
                                                                         :suppress-checkpoint true})]
@@ -460,8 +460,8 @@
   [_ _ _ _ _]
   true)
 (defmethod handler :gain-tag
-  [cost state side eid card]
-  (wait-for (gain-tags state side (value cost) {:suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (gain-tags state side (make-eid state eid) (value cost) {:suppress-checkpoint true})
             (complete-payment state side eid
                               {:paid/msg (str "takes " (quantify (value cost) "tag"))
                                :paid/type :gain-tag
@@ -471,11 +471,11 @@
 (defmethod value :tag [cost] (:cost/amount cost))
 (defmethod label :tag [cost] (str "remove " (quantify (value cost) "tag")))
 (defmethod payable? :tag
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (get-in @state [:runner :tag :base] 0) (value cost))))
 (defmethod handler :tag
-  [cost state side eid card]
-  (wait-for (lose-tags state side (value cost) {:suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (lose-tags state side (make-eid state eid) (value cost) {:suppress-checkpoint true})
             (complete-payment state side eid
                               {:paid/msg (str "removes " (quantify (value cost) "tag"))
                                :paid/type :tag
@@ -486,10 +486,10 @@
 (defmethod label :x-tags [_] "remove X tags")
 ;; it is allowed to pay 0 tags
 (defmethod payable? :x-tags
-  [cost state side eid card]
+  [state side eid card cost]
   true)
 (defmethod handler :x-tags
-  [cost state side eid card]
+  [state side eid card cost]
   (if (<= (get-in @state [:runner :tag :base] 0) 0)
     (complete-payment
       state side eid
@@ -520,10 +520,10 @@
 (defmethod value :tag-or-bad-pub [cost] (:cost/amount cost))
 (defmethod label :tag-or-bad-pub [cost] (str "remove " (quantify (value cost) "tag") " or take " (value cost) " bad publicity"))
 (defmethod payable? :tag-or-bad-pub
-  [cost state side eid card]
+  [state side eid card cost]
   true)
 (defmethod handler :tag-or-bad-pub
-  [cost state side eid card]
+  [state side eid card cost]
   (if-not (<= 0 (- (get-in @state [:runner :tag :base] 0) (value cost)))
     (wait-for (gain-bad-publicity state side (make-eid state eid) (value cost) {:suppress-checkpoint true})
               (complete-payment state side eid
@@ -543,7 +543,7 @@
                                                   {:paid/msg (str "gains " (value cost) " bad publicity")
                                                    :paid/type :bad-publicity
                                                    :paid/value (value cost)}))
-                      (wait-for (lose-tags state side (value cost) {:suppress-checkpoint true})
+                      (wait-for (lose-tags state side (make-eid state eid) (value cost) {:suppress-checkpoint true})
                                 (complete-payment state side eid
                                                   {:paid/msg (str "removes " (quantify (value cost) "tag"))
                                                    :paid/type :tag
@@ -554,10 +554,10 @@
 (defmethod value :return-to-hand [cost] 1)
 (defmethod label :return-to-hand [cost] "return this card to your hand")
 (defmethod payable? :return-to-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (active? (get-card state card)))
 (defmethod handler :return-to-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (move state side card :hand)
   (complete-payment
     state side eid
@@ -571,10 +571,10 @@
 (defmethod value :remove-from-game [cost] 1)
 (defmethod label :remove-from-game [cost] "remove this card from the game")
 (defmethod payable? :remove-from-game
-  [cost state side eid card]
+  [state side eid card cost]
   (active? (get-card state card)))
 (defmethod handler :remove-from-game
-  [cost state side eid card]
+  [state side eid card cost]
   (let [c (move state side card :rfg)]
     (complete-payment
       state side eid
@@ -589,10 +589,10 @@
   (str "remove " (quantify (value cost) "installed program")
        " from the game"))
 (defmethod payable? :rfg-program
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (all-installed-runner-type state :program)) (value cost))))
 (defmethod handler :rfg-program
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "program")
@@ -618,10 +618,10 @@
 (defmethod label :trash-other-installed [cost]
   (str "trash " (quantify (value cost) "installed card")))
 (defmethod payable? :trash-other-installed
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (filter #(not (same-card? card %)) (all-installed state side))) (value cost))))
 (defmethod handler :trash-other-installed
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt {:msg/type :prompt_choose-installed-card-to-trash
@@ -634,7 +634,7 @@
                              (runner? %)
                              (corp? %)))}
      :async true
-     :effect (effect (wait-for (trash-cards state side targets {:cause :ability-cost
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:cause :ability-cost
                                                              :suppress-checkpoint true
                                                              :unpreventable true})
                             (complete-payment
@@ -651,10 +651,10 @@
 (defmethod label :trash-installed [cost]
   (str "trash " (quantify (value cost) "installed card")))
 (defmethod payable? :trash-installed
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (all-installed state side)) (value cost))))
 (defmethod handler :trash-installed
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt {:msg/type :prompt_choose-installed-card-to-trash
@@ -666,7 +666,7 @@
                              (runner? %)
                              (corp? %)))}
      :async true
-     :effect (effect (wait-for (trash-cards state side targets {:cause :ability-cost
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:cause :ability-cost
                                                              :suppress-checkpoint true
                                                              :unpreventable true})
                             (complete-payment
@@ -683,10 +683,10 @@
 (defmethod label :hardware [cost]
   (str "trash " (quantify (value cost) "installed piece") " of hardware"))
 (defmethod payable? :hardware
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (all-installed-runner-type state :hardware)) (value cost))))
 (defmethod handler :hardware
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "installed piece") " of hardware to trash")
@@ -694,7 +694,7 @@
                :max (value cost)
                :card (every-pred installed? hardware? (complement facedown?))}
      :async true
-     :effect (effect (wait-for (trash-cards state side targets {:cause :ability-cost
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:cause :ability-cost
                                                              :suppress-checkpoint true
                                                              :unpreventable true})
                             (complete-payment
@@ -712,10 +712,10 @@
 (defmethod label :program [cost]
   (str "trash " (quantify (value cost) "installed program")))
 (defmethod payable? :program
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (all-installed-runner-type state :program)) (value cost))))
 (defmethod handler :program
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "installed program") " to trash")
@@ -723,7 +723,7 @@
                :max (value cost)
                :card (every-pred installed? program? (complement facedown?))}
      :async true
-     :effect (effect (wait-for (trash-cards state side targets {:cause :ability-cost
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:cause :ability-cost
                                                              :suppress-checkpoint true
                                                              :unpreventable true})
                             (complete-payment
@@ -740,10 +740,10 @@
 (defmethod label :resource [cost]
   (str "trash " (quantify (value cost) "installed resource")))
 (defmethod payable? :resource
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (all-installed-runner-type state :resource)) (value cost))))
 (defmethod handler :resource
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "installed resource") " to trash")
@@ -751,7 +751,7 @@
                :max (value cost)
                :card (every-pred installed? resource? (complement facedown?))}
      :async true
-     :effect (effect (wait-for (trash-cards state side targets {:cause :ability-cost
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:cause :ability-cost
                                                              :suppress-checkpoint true
                                                              :unpreventable true})
                             (complete-payment
@@ -768,10 +768,10 @@
 (defmethod label :connection [cost]
   (str "trash " (quantify (value cost) "installed connection resource")))
 (defmethod payable? :connection
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (filter #(has-subtype? % "Connection") (all-active-installed state :runner))) (value cost))))
 (defmethod handler :connection
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "installed connection resource") " to trash")
@@ -782,7 +782,7 @@
                                  #(has-subtype? % "Connection")
                                  (complement facedown?))}
      :async true
-     :effect (effect (wait-for (trash-cards state side targets {:cause :ability-cost
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:cause :ability-cost
                                                              :suppress-checkpoint true
                                                              :unpreventable true})
                             (complete-payment
@@ -799,10 +799,10 @@
 (defmethod label :ice [cost]
   (str "trash " (quantify (value cost) "installed rezzed ice" "")))
 (defmethod payable? :ice
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (filter (every-pred installed? rezzed? ice?) (all-installed state :corp))) (value cost))))
 (defmethod handler :ice
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "installed rezzed ice" "") " to trash")
@@ -810,7 +810,7 @@
                :max (value cost)
                :card (every-pred installed? rezzed? ice?)}
      :async true
-     :effect (effect (wait-for (trash-cards state side targets {:cause :ability-cost
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:cause :ability-cost
                                                              :suppress-checkpoint true
                                                              :unpreventable true})
                             (complete-payment
@@ -826,14 +826,14 @@
 (defmethod label :bioroid-run-server [cost]
   (str "trash " (quantify (value cost) "rezzed Bioroid")))
 (defmethod payable? :bioroid-run-server
-  [cost state side eid card]
+  [state side eid card cost]
   (and (:run @state)
        (<= 0 (- (count (filter (every-pred installed? rezzed?
                                            (fn [x] (has-subtype? x "Bioroid"))
                                            (fn [x] (= (second (get-zone x)) (first (:server (:run @state))))))
                                (all-installed state :corp))) (value cost)))))
 (defmethod handler :bioroid-run-server
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) " rezzed Bioroid" "") " to trash")
@@ -844,7 +844,7 @@
                               (has-subtype? target "Bioroid")
                               (= (second (get-zone target)) (first (:server (:run @state)))))}
      :async true
-     :effect (effect (wait-for (trash-cards state side targets {:cause :ability-cost
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:cause :ability-cost
                                                              :unpreventable true})
                             (complete-payment
                               state side eid
@@ -860,11 +860,11 @@
 (defmethod label :trash-from-deck [cost]
   (str "trash " (quantify (value cost) "card") " from the top of your deck"))
 (defmethod payable? :trash-from-deck
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (get-in @state [side :deck])) (value cost))))
 (defmethod handler :trash-from-deck
-  [cost state side eid card]
-  (wait-for (mill state side side (value cost) {:suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (mill state side (make-eid state eid) side (value cost) {:suppress-checkpoint true})
             (complete-payment
               state side eid
               {:paid/msg (str "trashes " (quantify (count async-result) "card")
@@ -879,10 +879,10 @@
 (defmethod label :trash-from-hand [cost]
   (str "trash " (quantify (value cost) "card") " from your hand"))
 (defmethod payable? :trash-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (get-in @state [side :hand])) (value cost))))
 (defmethod handler :trash-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (let [select-fn #(and ((if (= :corp side) corp? runner?) %)
                         (in-hand? %))
         hand (if (= :corp side) "HQ" "the grip")]
@@ -893,7 +893,7 @@
                  :max (value cost)
                  :card select-fn}
        :async true
-       :effect (effect (wait-for (trash-cards state side targets {:unpreventable true :seen false :cause :ability-cost :suppress-checkpoint true})
+       :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:unpreventable true :seen false :cause :ability-cost :suppress-checkpoint true})
                               (complete-payment
                                 state side eid
                                 {:paid/msg (str "trashes " (quantify (count async-result) "card")
@@ -911,11 +911,11 @@
 (defmethod label :randomly-trash-from-hand [cost]
   (str "trash " (quantify (value cost) "card") " randomly from your hand"))
 (defmethod payable? :randomly-trash-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (get-in @state [side :hand])) (value cost))))
 (defmethod handler :randomly-trash-from-hand
-  [cost state side eid card]
-  (wait-for (discard-from-hand state side side (value cost) {:suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (discard-from-hand state side (make-eid state eid) side (value cost) {:suppress-checkpoint true})
             (complete-payment
               state side eid
               {:paid/msg (str "trashes " (quantify (count async-result) "card")
@@ -932,14 +932,14 @@
 (defmethod label :reveal-and-randomly-trash-from-hand [cost]
   (str "trash " (quantify (value cost) "card") " randomly from your hand"))
 (defmethod payable? :reveal-and-randomly-trash-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (get-in @state [side :hand])) (value cost))))
 (defmethod handler :reveal-and-randomly-trash-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (let [to-trash (map #(assoc % :seen true) (take (value cost) (shuffle (get-in @state [side :hand]))))
         hand (if (= :corp side) "HQ" "the grip")]
-    (wait-for (reveal state side to-trash)
-              (wait-for (trash-cards state side to-trash
+    (wait-for (reveal state side (make-eid state eid) to-trash)
+              (wait-for (trash-cards state side (make-eid state eid) to-trash
                                      {:unpreventable true :cause :ability-cost})
                         (complete-payment
                           state side eid
@@ -954,11 +954,11 @@
 (defmethod value :trash-entire-hand [cost] 1)
 (defmethod label :trash-entire-hand [cost] "trash all cards in your hand")
 (defmethod payable? :trash-entire-hand
-  [cost state side eid card] true)
+  [state side eid card cost] true)
 (defmethod handler :trash-entire-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (let [cards (get-in @state [side :hand])]
-    (wait-for (trash-cards state side cards {:unpreventable true :suppress-checkpoint true :cause :ability-cost})
+    (wait-for (trash-cards state side (make-eid state eid) cards {:unpreventable true :suppress-checkpoint true :cause :ability-cost})
               (complete-payment
                 state side eid
                 {:paid/msg (str "trashes all (" (count async-result) ") cards in "
@@ -975,10 +975,10 @@
 (defmethod label :trash-hardware-from-hand [cost]
   (str "trash " (quantify (value cost) "piece") " of hardware in the grip"))
 (defmethod payable? :trash-hardware-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (filter hardware? (get-in @state [:runner :hand]))) (value cost))))
 (defmethod handler :trash-hardware-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "piece") " of hardware to trash")
@@ -986,7 +986,7 @@
      :choices {:all true
                :max (value cost)
                :card (every-pred hardware? in-hand?)}
-     :effect (effect (wait-for (trash-cards state side targets {:unpreventable true :suppress-checkpoint true :cause :ability-cost})
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:unpreventable true :suppress-checkpoint true :cause :ability-cost})
                             (complete-payment
                               state side eid
                               {:paid/msg (str "trashes " (quantify (count async-result) "piece")
@@ -1003,10 +1003,10 @@
 (defmethod label :trash-program-from-hand [cost]
   (str "trash " (quantify (value cost) "program") " in the grip"))
 (defmethod payable? :trash-program-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (filter program? (get-in @state [:runner :hand]))) (value cost))))
 (defmethod handler :trash-program-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "program") " to trash")
@@ -1014,7 +1014,7 @@
      :choices {:all true
                :max (value cost)
                :card (every-pred program? in-hand?)}
-     :effect (effect (wait-for (trash-cards state side targets {:unpreventable true :cause :ability-cost :suppress-checkpoint true})
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:unpreventable true :cause :ability-cost :suppress-checkpoint true})
                             (complete-payment
                               state side eid
                               {:paid/msg (str "trashes " (quantify (count async-result) "program")
@@ -1030,10 +1030,10 @@
 (defmethod label :trash-resource-from-hand [cost]
   (str "trash " (quantify (value cost) "resource") " in the grip"))
 (defmethod payable? :trash-resource-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (filter resource? (get-in @state [:runner :hand]))) (value cost))))
 (defmethod handler :trash-resource-from-hand
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "resource") " to trash")
@@ -1041,7 +1041,7 @@
      :choices {:all true
                :max (value cost)
                :card (every-pred resource? in-hand?)}
-     :effect (effect (wait-for (trash-cards state side targets {:unpreventable true :cause :ability-cost :suppress-checkpoint true})
+     :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:unpreventable true :cause :ability-cost :suppress-checkpoint true})
                             (complete-payment
                               state side eid
                               {:paid/msg (str "trashes " (quantify (count async-result) "resource")
@@ -1056,11 +1056,11 @@
 (defmethod value :net [cost] (:cost/amount cost))
 (defmethod label :net [cost] (str "suffer " (value cost) " net damage"))
 (defmethod payable? :net
-  [cost state side eid card]
+  [state side eid card cost]
   (<= (value cost) (count (get-in @state [:runner :hand]))))
 (defmethod handler :net
-  [cost state side eid card]
-  (wait-for (damage state side :net (value cost) {:unpreventable true :card card :suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (damage state side (make-eid state eid) :net (value cost) {:unpreventable true :card card :suppress-checkpoint true})
             (complete-payment
               state side eid
               {:paid/msg (str "suffers " (count async-result) " net damage")
@@ -1072,11 +1072,11 @@
 (defmethod value :meat [cost] (:cost/amount cost))
 (defmethod label :meat [cost] (str "suffer " (value cost) " meat damage"))
 (defmethod payable? :meat
-  [cost state side eid card]
+  [state side eid card cost]
   (<= (value cost) (count (get-in @state [:runner :hand]))))
 (defmethod handler :meat
-  [cost state side eid card]
-  (wait-for (damage state side :meat (value cost) {:unpreventable true :card card :suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (damage state side (make-eid state eid) :meat (value cost) {:unpreventable true :card card :suppress-checkpoint true})
             (complete-payment
               state side eid
               {:paid/msg (str "suffers " (count async-result) " meat damage")
@@ -1088,11 +1088,11 @@
 (defmethod value :brain [cost] (:cost/amount cost))
 (defmethod label :brain [cost] (str "suffer " (value cost) " core damage"))
 (defmethod payable? :brain
-  [cost state side eid card]
+  [state side eid card cost]
   (<= (value cost) (count (get-in @state [:runner :hand]))))
 (defmethod handler :brain
-  [cost state side eid card]
-  (wait-for (damage state side :brain (value cost) {:unpreventable true :card card :suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (damage state side (make-eid state eid) :brain (value cost) {:unpreventable true :card card :suppress-checkpoint true})
             (complete-payment
               state side eid
               {:paid/msg (str "suffers " (count async-result) " core damage")
@@ -1105,10 +1105,10 @@
 (defmethod label :shuffle-installed-to-stack [cost]
   (str "shuffle " (quantify (value cost) "installed card") " into your deck"))
 (defmethod payable? :shuffle-installed-to-stack
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (all-installed state side)) (value cost))))
 (defmethod handler :shuffle-installed-to-stack
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state :runner
     {:prompt (str "Choose " (quantify (value cost) "installed card")
@@ -1135,10 +1135,10 @@
 (defmethod label :add-installed-to-bottom-of-deck [cost]
   (str "add " (quantify (value cost) "installed card") " to the bottom of your deck"))
 (defmethod payable? :add-installed-to-bottom-of-deck
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (all-installed state side)) (value cost))))
 (defmethod handler :add-installed-to-bottom-of-deck
-  [cost state side eid card]
+  [state side eid card cost]
   (let [deck (if (= :corp side) "R&D" "the stack")]
     (continue-ability
       state side
@@ -1165,12 +1165,12 @@
 (defmethod label :turn-hosted-matryoshka-facedown [cost]
   (str "turn " (quantify (value cost) "hosted cop" "y" "ies") " of Matryoshka facedown"))
 (defmethod payable? :turn-hosted-matryoshka-facedown
-  [cost state side eid card]
+  [state side eid card cost]
   (<= (value cost)
       (count (filter #(and (not (facedown? %)) (= (:title %) "Matryoshka"))
                      (:hosted (get-card state card))))))
 (defmethod handler :turn-hosted-matryoshka-facedown
-  [cost state side eid card]
+  [state side eid card cost]
   (let [pred #(and (not (facedown? %)) (= (:title %) "Matryoshka"))
         selected (take (value cost) (filter pred (:hosted (get-card state card))))]
     (doseq [c selected]
@@ -1188,10 +1188,10 @@
 (defmethod label :add-random-from-hand-to-bottom-of-deck [cost]
   (str "add " (quantify (value cost) "random card") " to the bottom of your deck"))
 (defmethod payable? :add-random-from-hand-to-bottom-of-deck
-  [cost state side eid card]
+  [state side eid card cost]
   (<= (value cost) (count (get-in @state [side :hand]))))
 (defmethod handler :add-random-from-hand-to-bottom-of-deck
-  [cost state side eid card]
+  [state side eid card cost]
   (let [deck (if (= :corp side) "R&D" "the stack")
         hand (get-in @state [side :hand])
         chosen (take (value cost) (shuffle hand))]
@@ -1210,10 +1210,10 @@
 (defmethod label :hosted-to-hq [cost]
   (str "add " (quantify (value cost) "hosted card") " to HQ"))
 (defmethod payable? :hosted-to-hq
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (filter corp? (:hosted (get-card state card)))) (value cost))))
 (defmethod handler :hosted-to-hq
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (quantify (value cost) "card") " hosted on " (:title card)
@@ -1237,10 +1237,10 @@
 (defmethod value :any-agenda-counter [cost] (:cost/amount cost))
 (defmethod label :any-agenda-counter [cost] "any agenda counter")
 (defmethod payable? :any-agenda-counter
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (reduce + (map #(get-counters % :agenda) (get-in @state [:corp :scored]))) (value cost))))
 (defmethod handler :any-agenda-counter
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt "Choose an agenda with a counter"
@@ -1248,7 +1248,7 @@
                            (is-scored? state side %)
                            (pos? (get-counters % :agenda)))}
      :async true
-     :effect (effect (wait-for (add-counter state side target :agenda (- (value cost)) {:suppress-checkpoint true})
+     :effect (effect (wait-for (add-counter state side (make-eid state eid) target :agenda (- (value cost)) {:suppress-checkpoint true})
                             (queue-event state :agenda-counter-spent {:value (value cost)})
                             (complete-payment
                               state side eid
@@ -1265,11 +1265,11 @@
 (defmethod label :any-virus-counter [cost]
   (str "any " (quantify (value cost) "virus counter")))
 (defmethod payable? :any-virus-counter
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (number-of-virus-counters state) (value cost))))
 (defmethod handler :any-virus-counter
-  [cost state side eid card]
-  (wait-for [{:keys [msg number targets]} (resolve-ability state side (pick-virus-counters-to-spend (value cost)) card nil)]
+  [state side eid card cost]
+  (wait-for [{:keys [msg number targets]} (resolve-ability state side (make-eid state eid) (pick-virus-counters-to-spend (value cost)) card nil)]
     (complete-payment
       state side eid
       {:paid/msg (str "spends " msg)
@@ -1284,11 +1284,11 @@
     (quantify (value cost) "hosted advancement counter")
     "hosted advancement counter"))
 (defmethod payable? :advancement
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (get-counters card :advancement) (value cost))))
 (defmethod handler :advancement
-  [cost state side eid card]
-  (wait-for (add-prop state side card :advance-counter (- (value cost)) {:placed true :suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (add-prop state side (make-eid state eid) card :advance-counter (- (value cost)) {:placed true :suppress-checkpoint true})
             (complete-payment
               state side eid
               {:paid/msg (str "spends "
@@ -1305,11 +1305,11 @@
     (quantify (value cost) "hosted agenda counter")
     "hosted agenda counter"))
 (defmethod payable? :agenda
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (get-counters card :agenda) (value cost))))
 (defmethod handler :agenda
-  [cost state side eid card]
-  (wait-for (add-counter state side card :agenda (- (value cost)) {:suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (add-counter state side (make-eid state eid) card :agenda (- (value cost)) {:suppress-checkpoint true})
             (queue-event state :agenda-counter-spent {:value (value cost)})
             (complete-payment
               state side eid
@@ -1327,11 +1327,11 @@
     (quantify (value cost) "hosted power counter")
     "hosted power counter"))
 (defmethod payable? :power
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (get-counters card :power) (value cost))))
 (defmethod handler :power
-  [cost state side eid card]
-  (wait-for (add-counter state side card :power (- (value cost)) {:suppress-checkpoint true})
+  [state side eid card cost]
+  (wait-for (add-counter state side (make-eid state eid) card :power (- (value cost)) {:suppress-checkpoint true})
             (complete-payment
               state side eid
               {:paid/msg (str "spends "
@@ -1345,10 +1345,10 @@
 (defmethod value :x-power-counter [_] 0)
 (defmethod label :x-power-counter [_] "X hosted power counters")
 (defmethod payable? :x-power-counter
-  [cost state side eid card]
+  [state side eid card cost]
   (pos? (get-counters card :power)))
 (defmethod handler :x-power-counter
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:async true
@@ -1356,7 +1356,7 @@
      :choices {:number (effect (get-counters card :power))}
      :effect
      (effect (let [cost target]
-            (wait-for (add-counter state side card :power (- cost) {:suppress-checkpoint true})
+            (wait-for (add-counter state side (make-eid state eid) card :power (- cost) {:suppress-checkpoint true})
                       (complete-payment
                         state side eid
                         {:paid/msg (str "spends "
@@ -1374,7 +1374,7 @@
     (quantify (value cost) "hosted virus counter")
     "hosted virus counter"))
 (defmethod payable? :virus
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (+ (get-counters card :virus)
               (->> (all-active-installed state :runner)
                    (filter #(= "Hivemind" (:title %)))
@@ -1382,12 +1382,12 @@
                    (reduce +)))
            (value cost))))
 (defmethod handler :virus
-  [cost state side eid card]
+  [state side eid card cost]
   (if (pos? (->> (all-active-installed state :runner)
                  (filter #(= "Hivemind" (:title %)))
                  (keep #(get-counters % :virus))
                  (reduce +)))
-    (wait-for [{:keys [msg number targets]} (resolve-ability state side (pick-virus-counters-to-spend card (value cost)) card nil)]
+    (wait-for [{:keys [msg number targets]} (resolve-ability state side (make-eid state eid) (pick-virus-counters-to-spend card (value cost)) card nil)]
       (complete-payment
         state side eid
         {:paid/msg (str "spends " msg)
@@ -1395,7 +1395,7 @@
          :paid/value number
          :paid/targets targets}))
     (let [title (:title card)]
-      (wait-for (add-counter state side card :virus (- (value cost)) {:suppress-checkpoint true})
+      (wait-for (add-counter state side (make-eid state eid) card :virus (- (value cost)) {:suppress-checkpoint true})
                 (complete-payment
                   state side eid
                   {:paid/msg (str "spends "
@@ -1410,13 +1410,13 @@
 (defmethod label :derez-other-harmonic [cost]
   (str "derez " (value cost) " Harmonic ice"))
 (defmethod payable? :derez-other-harmonic
-  [cost state side eid card]
+  [state side eid card cost]
   (<= 0 (- (count (filter #(and (rezzed? %)
                                 (has-subtype? % "Harmonic")
                                 (not (same-card? card %)))
                           (all-active-installed state :corp))) (value cost))))
 (defmethod handler :derez-other-harmonic
-  [cost state side eid card]
+  [state side eid card cost]
   (continue-ability
     state side
     {:prompt (str "Choose " (value cost) " Harmonic ice to derez")
@@ -1428,7 +1428,7 @@
      :async true
      ;; TODO - once derez is async, fix this
      :effect (effect (wait-for
-                    (derez state side targets {:suppress-checkpoint true :no-msg true})
+                    (derez state side (make-eid state eid) targets {:suppress-checkpoint true :no-msg true})
                     (complete-payment
                       state side eid
                       {:paid/msg (str "derezzes " (count targets)

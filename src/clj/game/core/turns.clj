@@ -44,7 +44,7 @@
   ([state side eid _]
    (when (if (= side :corp) (:corp-phase-12 @state) (:runner-phase-12 @state))
      (turn-message state side true)
-     (wait-for (trigger-event-simult state side (if (= side :corp) :corp-turn-begins :runner-turn-begins) nil nil)
+     (wait-for (trigger-event-simult state side (make-eid state eid) (if (= side :corp) :corp-turn-begins :runner-turn-begins) nil nil)
                (resolve-durations state side :start-of-turn (if (= side :corp) :until-corp-turn-begins :until-runner-turn-begins))
                (if (= side :corp)
                  (do (update-lingering-effect-durations state side :until-next-corp-turn-begins :until-corp-turn-begins)
@@ -53,11 +53,11 @@
                      (update-floating-event-durations state side :until-next-runner-turn-begins :until-runner-turn-begins)))
                (if (= side :corp)
                  (do (system-msg state side {:msg/type :msg_mandatory-start-of-turn-draw})
-                     (wait-for (draw state side 1 nil)
+                     (wait-for (draw state side (make-eid state eid) 1 nil)
                                (trigger-event-simult state side eid :corp-mandatory-draw nil nil)))
                  (effect-completed state nil eid))
                (swap! state dissoc (if (= side :corp) :corp-phase-12 :runner-phase-12))
-               (wait-for (trigger-event-simult state side (if (= side :corp) :post-corp-turn-begins :post-runner-turn-begins) nil nil)
+               (wait-for (trigger-event-simult state side (make-eid state eid) (if (= side :corp) :post-corp-turn-begins :post-runner-turn-begins) nil nil)
                          (when (= side :corp)
                            (update-all-advancement-requirements state))
                          (effect-completed state side eid))))))
@@ -182,7 +182,7 @@
    (when (if (= :corp side) (:corp-post-discard @state) (:runner-post-discard @state))
      (swap! state dissoc :corp-post-discard :runner-post-discard)
      (turn-message state side false)
-     (wait-for (trigger-event-simult state side (if (= side :runner) :runner-turn-ends :corp-turn-ends) nil nil)
+     (wait-for (trigger-event-simult state side (make-eid state eid) (if (= side :runner) :runner-turn-ends :corp-turn-ends) nil nil)
                (trigger-event state side (if (= side :runner) :post-runner-turn-ends :post-corp-turn-ends))
                (swap! state assoc-in [side :register-last-turn] (-> @state side :register))
                (resolve-durations state side :end-of-turn :end-of-next-run :end-of-run :end-of-encounter (if (= side :runner) :until-runner-turn-ends :until-corp-turn-ends))
@@ -246,10 +246,10 @@
   ([state side _] (end-turn state side (make-eid state) nil))
   ([state side eid _]
    (wait-for
-     (trigger-event-simult state side (if (= side :runner) :runner-action-phase-ends :corp-action-phase-ends) nil nil)
+     (trigger-event-simult state side (make-eid state eid) (if (= side :runner) :runner-action-phase-ends :corp-action-phase-ends) nil nil)
      (swap! state dissoc :paid-ability-state)
      (wait-for
-       (handle-end-of-turn-discard state side nil)
+       (handle-end-of-turn-discard state side (make-eid state eid) nil)
        (let [phase (if (= side :corp) :corp-post-discard :runner-post-discard)]
          (swap! state assoc phase {:active true})
          (cond

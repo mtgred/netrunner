@@ -2,7 +2,7 @@
   (:require
     [game.core.card :refer [get-card]]
     [game.core.eid :refer [effect-completed make-eid]]
-    [game.core.engine :refer [can-trigger? register-ability-type register-once resolve-ability]]
+    [game.core.engine :refer [can-trigger? register-ability-type resolve-ability]]
     [game.core.payment :refer [can-pay?]]
     [game.core.prompts :refer [show-prompt]]
     [game.core.toasts :refer [toast]]

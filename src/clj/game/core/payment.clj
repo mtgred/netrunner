@@ -24,10 +24,14 @@
 (defmulti stealth-value :cost/type)
 (defmethod stealth-value :default [_] 0)
 (defmulti label :cost/type)
-(defn- payable-dispatch [cost _state _side _eid _card] (:cost/type cost))
-(defmulti payable? #'payable-dispatch)
-(defn- handler-dispatch [cost _state _side _eid _card] (:cost/type cost))
-(defmulti handler #'handler-dispatch)
+(defn- payable-dispatch [_state _side _eid _card cost] (:cost/type cost))
+(defmulti payable?
+  {:argslist '([state side eid card cost])}
+  #'payable-dispatch)
+(defn- handler-dispatch [_state _side _eid _card cost] (:cost/type cost))
+(defmulti handler
+  {:argslist '([state side eid card cost])}
+  #'handler-dispatch)
 
 (defn group-costs
   [costs]
@@ -125,7 +129,7 @@
                           costs)
                  costs)]
      (if (every? #(and (not (any-effect-stops-pay? state side %))
-                       (payable? % state side eid card))
+                       (payable? state side eid card %))
                  costs)
        costs
        (do (when title (toast state side (str "Unable to pay for " title ".")))

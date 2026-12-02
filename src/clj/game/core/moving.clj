@@ -393,12 +393,12 @@
   ([state side eid cards {:keys [accessed cause cause-card keep-server-alive game-trash suppress-checkpoint during-installation] :as args}]
    (if (empty? (filter identity cards))
      (effect-completed state side eid)
-     (wait-for (resolve-trash-prevention state side cards args)
+     (wait-for (resolve-trash-prevention state side (make-eid state eid) cards args)
                (let [trashlist (:remaining async-result)
                      trashed-cards (not-empty (mapv :card trashlist))
                      _ (update-current-ice-to-trash state trashed-cards)]
                  (wait-for
-                   (trigger-event-sync state side :pre-trash-interrupt {:trashed-cards trashed-cards})
+                   (trigger-event-sync state side (make-eid state eid) :pre-trash-interrupt {:trashed-cards trashed-cards})
                    (let [trash-event (get-trash-event side game-trash)
                          ;; No card should end up in the opponent's discard pile, so instead
                          ;; of using `side`, we use the card's `:side`.

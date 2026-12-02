@@ -35,7 +35,7 @@
   ([ab-x ab-y]
    {:label (str (:label ab-x) ". " (:label ab-y))
     :async true
-    :effect (effect (wait-for (resolve-ability state side ab-x card nil)
+    :effect (effect (wait-for (resolve-ability state side (make-eid state eid) ab-x card nil)
                            (continue-ability state side ab-y card nil)))})
   ([ab-x ab-y & ab-more]
    (reduce combine-abilities (combine-abilities ab-x ab-y) ab-more)))
@@ -302,7 +302,7 @@
      (let [n (if (= :all n) (get-counters card type) n)
            n (min n (get-counters card type))]
        (if (pos? n)
-         (wait-for (add-counter state side card type (- n) {:placed true :suppress-checkpoint true})
+         (wait-for (add-counter state side (make-eid state eid) card type (- n) {:placed true :suppress-checkpoint true})
                    ;; (queue-event state side :spent-credits-from-card card)
                    (gain-credits state side eid n args))
          (effect-completed state side eid)))
@@ -357,7 +357,7 @@
      (let [n (if (= :all n) (get-counters card type) n)
            n (min n (get-counters card type))]
        (if (pos? n)
-         (wait-for (add-counter state side card type (- n) {:placed true :suppress-checkpoint true})
+         (wait-for (add-counter state side (make-eid state eid) card type (- n) {:placed true :suppress-checkpoint true})
                    (queue-event state :spent-credits-from-card {:card card})
                    (gain-credits state side eid n args))
          (effect-completed state side eid)))
@@ -478,7 +478,7 @@
     :choices {:card (every-pred corp? in-hand? (complement operation?))}
     :async true
     :effect (effect (wait-for
-                   (corp-install state side target nil (merge {:msg-keys {:install-source card}} args))
+                   (corp-install state side (make-eid state eid) target nil (merge {:msg-keys {:install-source card}} args))
                    (if (> n 1)
                      (continue-ability state side (corp-install-up-to-n-cards (dec n)) card nil)
                      (effect-completed state side eid))))}))
@@ -511,10 +511,10 @@
       :effect (effect (let [c-drain (to-drain state)
                          c-gain (to-gain state)]
                      (if (zero? tags-to-gain)
-                       (wait-for (lose-credits state victim-side c-drain {:suppress-checkpoint true})
+                       (wait-for (lose-credits state victim-side (make-eid state eid) c-drain {:suppress-checkpoint true})
                                  (gain-credits state draining-side eid c-gain))
-                       (wait-for (gain-tags state :draining-side tags-to-gain)
-                                 (wait-for (lose-credits state victim-side c-drain {:suppress-checkpoint true})
+                       (wait-for (gain-tags state :draining-side (make-eid state eid) tags-to-gain)
+                                 (wait-for (lose-credits state victim-side (make-eid state eid) c-drain {:suppress-checkpoint true})
                                            (gain-credits state draining-side eid c-gain))))))})))
 
 (defn corp-recur
@@ -557,7 +557,7 @@
     :effect (effect (when (= side :runner)
                    (trigger-event state side :searched-stack))
                  (if reveal?
-                   (wait-for (reveal state side target)
+                   (wait-for (reveal state side (make-eid state eid) target)
                              (move state side target :hand)
                              (shuffle! state side :deck)
                              (effect-completed state side eid))
@@ -621,11 +621,11 @@
                (reveal-loud state (or event-side side) eid card inner-args (get-in @state [target-side :hand]))))]
      {:async true
       :effect (effect (wait-for
-                     (maybe-reveal state side card target-side args)
+                     (maybe-reveal state side (make-eid state eid) card target-side args)
                      (let [was-open? (get-in @state [target-side :openhand])
                            unregister-ev-callback (maybe-register-ev state side card was-open?)]
                        (when-not was-open? (reveal-hand state target-side))
-                       (wait-for (resolve-ability state side abi card targets)
+                       (wait-for (resolve-ability state side (make-eid state eid) abi card targets)
                                  (when-not was-open? (conceal-hand state target-side))
                                  (unregister-ev-callback)
                                  (effect-completed state side eid)))))})))

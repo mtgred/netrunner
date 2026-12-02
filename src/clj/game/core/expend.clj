@@ -2,6 +2,7 @@
   (:require
    [game.core.card-defs :refer [card-def]]
    [game.core.effects :refer [is-disabled-reg?]]
+   [game.core.eid :refer [make-eid]]
    [game.core.engine :refer [checkpoint queue-event resolve-ability]]
    [game.core.payment :refer [can-pay? merge-costs ->c]]
    [game.macros :refer [effect req wait-for]]))
@@ -27,6 +28,6 @@
      :action true
      :effect (effect
                (wait-for
-                 (resolve-ability state :corp (assoc ex :cost merged-cost) card nil)
+                 (resolve-ability state :corp (make-eid state eid) (assoc ex :cost merged-cost) card nil)
                  (queue-event state :expend-resolved {:card card})
                  (checkpoint state nil eid nil)))}))

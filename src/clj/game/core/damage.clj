@@ -62,7 +62,7 @@
   [state side eid dmg-type n {:keys [card cause suppress-checkpoint]}]
   (swap! state dissoc-in [:damage :chosen-damage])
   (damage-choice-priority state)
-  (wait-for (trigger-event-simult state side :pre-resolve-damage nil {:damage-type dmg-type :amount n})
+  (wait-for (trigger-event-simult state side (make-eid state eid) :pre-resolve-damage nil {:damage-type dmg-type :amount n})
             (if (not (pos? n))
               (do ;; shouldn't be possible, should be handled before getting here
                 (timbre/error (str "attempted to resolve 0 damage: \n" (n-last-logs state 5) "\n"))
@@ -86,7 +86,7 @@
                     (do (flatline state)
                         (trigger-event state side :win {:winner :corp})
                         (trash-cards state side eid cards-trashed {:unpreventable true}))
-                    (wait-for (trash-cards state side cards-trashed {:unpreventable true
+                    (wait-for (trash-cards state side (make-eid state eid) cards-trashed {:unpreventable true
                                                                      :cause dmg-type
                                                                      :suppress-checkpoint true
                                                                      :suppress-event true})
@@ -108,7 +108,7 @@
   prevention/boosting process and eventually resolves the damage."
   ([state side eid type n] (damage state side eid type n nil))
   ([state side eid type n {:keys [unpreventable card suppress-checkpoint] :as args}]
-   (wait-for (resolve-damage-prevention state side type n args)
+   (wait-for (resolve-damage-prevention state side (make-eid state eid) type n args)
              (let [{:keys [remaining type source-card]} async-result]
                (if (pos? remaining)
                  (resolve-damage state side eid type remaining (assoc args :card source-card))

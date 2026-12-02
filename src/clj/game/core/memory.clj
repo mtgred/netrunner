@@ -1,10 +1,10 @@
 (ns game.core.memory
   (:require
    [com.noahbogart.cond-plus :refer [cond+]]
-   [game.core.card :refer [has-subtype? virus-program? program?]]
+   [game.core.card :refer [has-subtype? program? virus-program?]]
    [game.core.card-defs :refer [card-def]]
-   [game.core.eid :refer [make-eid]]
-   [game.core.effects :refer [get-effect-maps get-effect-value get-effects is-disabled-reg? register-lingering-effect]]
+   [game.core.effects :refer [get-effect-maps get-effect-value get-effects
+                              register-lingering-effect]]
    [game.core.toasts :refer [toast]]))
 
 (defn mu+
