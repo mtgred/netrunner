@@ -80,7 +80,7 @@
   (when bundle
     #?(:clj (fluent/format bundle id params)
        :cljs (try (fluent/format bundle id params)
-                  (catch js/ReferenceError ex
+                  (catch :default ex
                     (js/console.log "get-translation id: " id ", params: " params)
                     (js/console.log ex)
                     nil)))))
