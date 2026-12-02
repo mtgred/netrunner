@@ -247,9 +247,11 @@
           (-> (swap! damage-names assoc-in [lang damage] tr)
               (get-in [lang damage]))))))
 
+(declare format-msg-args)
+
 (defn format-payment-msg
   [m]
-  (tr (:payment/type m) (update-keys m name)))
+  (tr (:payment/type m) (format-msg-args m)))
 
 (defn build-pay-msg
   [ms]
