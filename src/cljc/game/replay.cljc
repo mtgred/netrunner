@@ -11,6 +11,14 @@
   (and (= "__system__" (:user msg))
        (= "typing" (:text msg))))
 
+(defn msg-text
+  [msg]
+  (let [text (:text msg)]
+    (cond
+      (string? text) text
+      (and (map? text) (:raw-text text)) (:raw-text text)
+      :else "")))
+
 (defn replay-prepare-state
   [state replay-side]
   (-> state
@@ -190,7 +198,7 @@
 (defn replay-jump-to-next-bug!
   [replay-deps]
   (replay-forward! replay-deps)
-  (while (not (or (ends-with? (-> @(:game-state replay-deps) :log last :text) "uses a command: /bug")
+  (while (not (or (ends-with? (-> @(:game-state replay-deps) :log last msg-text) "uses a command: /bug")
                   (replay-reached-end? @(:replay-status replay-deps) @(:replay-timeline replay-deps))))
     (replay-forward! replay-deps)))
 

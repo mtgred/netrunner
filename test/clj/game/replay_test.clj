@@ -285,3 +285,19 @@
       (testing "the replay viewer gets the coerced history"
         (is (= (rest replay)
                (:replay-diffs (sut/replay-init-state-from-history (stored {:history history}) 1))))))))
+
+(deftest replay-jump-to-next-bug
+  (let [s0 {:log []}
+        s1 {:log [{:user "__system__" :text {:username "bob" :side :runner :raw-text "[!]bob uses a command: /bug"}}]}
+        s2 (update s1 :log conj {:user "__system__" :text {:msg/type :msg_win :msg/username "bob"}})
+        diffs [(differ/diff s0 s1) (differ/diff s1 s2)]
+        deps {:app-state (atom {})
+              :game-state (atom s0)
+              :last-state (atom s0)
+              :replay-side (atom :spectator)
+              :replay-status (atom {:n 0 :diffs diffs})
+              :replay-timeline (atom [{:state s0 :diffs diffs}
+                                     {:state s2 :diffs []}])
+              :load-notes (constantly nil)}]
+    (sut/replay-jump-to-next-bug! deps)
+    (is (= 1 (count (:log @(:game-state deps)))) "stops at the /bug line")))

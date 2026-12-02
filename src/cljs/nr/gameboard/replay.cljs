@@ -98,7 +98,7 @@
 (defn ignore-diff? []
   (let [log (-> @game-state :log last)]
     (or (replay/typing-log? log)
-        (s/includes? (:text log) "joined the game"))))
+        (s/includes? (replay/msg-text log) "joined the game"))))
 
 (defn start-replay-game []
   (let [lobby-state (atom {:room "casual"})
@@ -131,7 +131,7 @@
         (while (and (ignore-diff?) (not (replay/replay-reached-end? @replay-status @replay-timeline)))
           (run-replay-step! replay/replay-forward!))
         (run-replay-step! replay/replay-forward!)
-        (if (s/includes? (-> @game-state :log last :text) "ending their turn")
+        (if (s/includes? (-> @game-state :log last replay/msg-text) "ending their turn")
           (<! (timeout (* 2 (:speed @replay-status))))
           (<! (timeout (:speed @replay-status))))))
 
