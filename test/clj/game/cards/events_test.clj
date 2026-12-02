@@ -6369,6 +6369,21 @@
       (is (= 1 (count (:hand (get-runner)))))
       (is (= 6 (:credit (get-runner)))) "Discounted install from Rejig + Az, Box-E only costs 2"))
 
+(deftest rejig-nothing-picked-up
+    ;; Done without picking a card up: no discount, and no exception
+    ;; (the install cost of nothing was nil, and the discount threw)
+    (do-game
+      (new-game {:options {:start-as :runner}
+                 :runner {:hand ["Rejig" "Box-E" "Clone Chip"]}})
+      (play-from-hand state :runner "Clone Chip")
+      (play-from-hand state :runner "Rejig")
+      (click-prompt state :runner "Done")
+      (is (= "Clone Chip" (:title (get-hardware state 0))) "Clone Chip stays installed")
+      (is (changed? [(:credit (get-runner)) -4]
+                    (click-card state :runner "Box-E"))
+          "Box-E at full cost")
+      (is (= "Box-E" (:title (get-hardware state 1))) "Box-E installed")))
+
 (deftest rejig-with-kabonesa-wu-issue-4105
     ;; with Kabonesa Wu. Issue #4105
     (do-game
