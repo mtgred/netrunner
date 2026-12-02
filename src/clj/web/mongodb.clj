@@ -10,6 +10,7 @@
                               from-db-object to-db-object]]
    [monger.cursor])
   (:import
+   clojure.lang.Keyword
    (java.time
      Instant
      LocalDate
@@ -19,6 +20,10 @@
    org.bson.types.ObjectId))
 
 (extend-protocol ConvertToDBObject
+  ;; monger's own writes :msg/type as "type"
+  Keyword
+  (to-db-object [^Keyword input]
+    (str (symbol input)))
   Instant
   (to-db-object [^Instant input]
     (to-db-object (Date/from input)))
