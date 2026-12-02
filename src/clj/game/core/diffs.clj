@@ -1,6 +1,5 @@
 (ns game.core.diffs
   (:require
-   [clojure.walk :refer [postwalk]]
    [com.noahbogart.cond-plus :refer [cond+]]
    [differ.core :as differ]
    [game.core.board :refer [installable-servers]]
@@ -582,36 +581,10 @@
          :runner-spect-state (when runner-spectators?
                                (or runner-spect-state (strip-for-runner-spect hist-state runner-state)))))
 
-(defn select-msg-card-keys [card side]
-  (cond
-    (not (card? card)) card
-    (is-public? card side) (select-non-nil-keys card card-keys)
-    :else (private-card card)))
-
-(defn trim-card-in-msg [obj side k]
-  (if-let [v (obj k)]
-    (let [new-v (if (sequential? v)
-                  (mapv #(select-msg-card-keys % side) v)
-                  (select-msg-card-keys v side))]
-      (assoc obj k new-v))
-    obj))
-
-(defn trim-all-cards [coll side]
-  (postwalk
-    (fn [obj]
-      (if (map? obj)
-        (cond-> obj
-          (:msg/card-str obj) (trim-card-in-msg side :msg/card-str)
-          (:msg/card-strs obj) (trim-card-in-msg side :msg/card-strs)
-          (:effect/card-str obj) (trim-card-in-msg side :effect/card-str)
-          (:effect/card-strs obj) (trim-card-in-msg side :effect/card-strs))
-        obj))
-    coll))
-
-(defn- fake-log-diff [old new side]
+(defn- fake-log-diff [old new]
   (let [changes (take-last (- (count new) (count old)) new)]
     (if (seq changes)
-      [{:log (mapcat (fn [change] [:+ change]) (trim-all-cards changes side))} {}]
+      [{:log (mapcat (fn [change] [:+ change]) changes)} {}]
       [{} {}])))
 
 (defn filter-messages [side log]
@@ -620,7 +593,7 @@
 (defn- get-message-diff [old-state new-state side]
   (let [old-messages (filter-messages side (:log old-state))
         new-messages (filter-messages side (:log @new-state))]
-    (fake-log-diff old-messages new-messages side)))
+    (fake-log-diff old-messages new-messages)))
 
 (defn- diff-and-patch-log [old-state new-state message-diff]
   (let [base-diff (differ/diff (dissoc old-state :log) (dissoc new-state :log))]

@@ -5,12 +5,12 @@
    [clojure.test :refer :all]
    [clojure.walk :refer [postwalk]]
    [differ.core :as differ]
-   [game.core.diffs :refer [public-states trim-all-cards]]
+   [game.core.diffs :refer [public-states]]
    [game.replay :as sut]
    [game.test-framework :refer :all]
    [web.game :refer [serialize-edn]]))
 
-(defn- wire [x] (trim-all-cards (postwalk serialize-edn x) :public))
+(defn- wire [x] (postwalk serialize-edn x))
 (defn- stored [x] (json/parse-string (json/generate-string x) true))
 
 (deftest coerce-history-test
