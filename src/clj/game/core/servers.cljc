@@ -93,7 +93,7 @@
     (#{:archives :rd :hq} zone)
     (some #{:archives :rd :hq} zone)))
 
-(defn is-central-installed?
+(defn is-central-root?
   "Returns true if the zone is root a central server"
   [zone]
   (and (is-central? (second zone))

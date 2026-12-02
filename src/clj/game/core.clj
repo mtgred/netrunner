@@ -728,7 +728,7 @@
    get-server-type
    in-same-server?
    is-central?
-   is-central-installed?
+   is-central-root?
    is-remote?
    name-zone
    protecting-same-server?

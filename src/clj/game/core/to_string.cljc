@@ -10,7 +10,7 @@
                            protecting-a-remote?
                            rezzed?]]
    [game.core.servers :refer [#?(:clj auxiliary->name)
-                              is-auxiliary? is-central-installed? zone->name]]))
+                              is-auxiliary? is-central-root? zone->name]]))
 
 #?(:clj (defn card-str
           "Gets a string description of an installed card, reflecting whether it is rezzed,
@@ -28,7 +28,7 @@
                          (when-not (or host (identity? card))
                            (str (cond
                                   installed-ice " protecting "
-                                  (is-central-installed? zone) " in the root of "
+                                  (is-central-root? zone) " in the root of "
                                   :else " in ")
                                 (zone->name (or (second zone) zone)) ;; handles [:hand] as well as [:servers :hq]
                                 (when installed-ice
@@ -60,7 +60,7 @@
                      host :host
                      (or (protecting-a-central? card)
                        (protecting-a-remote? card)) :ice
-                     (is-central-installed? zone) :central-installed
+                     (is-central-root? zone) :central-root
                      (is-auxiliary? zone) :auxiliary
                      (#{:hand :deck :discard} (first zone)) :central
                      (remote-num (or (second zone) zone)) :remote
@@ -130,16 +130,16 @@
         #{:central :unknown} {:card/str :card-str-corp-central-unknown
                               :server server-name}
         ;; "Prisec in root of HQ"
-        #{:central-installed :seen} {:card/str :card-str-corp-installed-central-seen
-                                     :title title
-                                     :server server-name}
+        #{:central-root :seen} {:card/str :card-str-corp-installed-central-seen
+                                :title title
+                                :server server-name}
         ;; "facedown Ryon Knight in root of R&D"
-        #{:central-installed :known} {:card/str :card-str-corp-installed-central-known
-                                      :title title
-                                      :server server-name}
+        #{:central-root :known} {:card/str :card-str-corp-installed-central-known
+                                 :title title
+                                 :server server-name}
         ;; "a card in root of Archives"
-        #{:central-installed :unknown} {:card/str :card-str-corp-installed-central-unknown
-                                        :server server-name}
+        #{:central-root :unknown} {:card/str :card-str-corp-installed-central-unknown
+                                   :server server-name}
         ;; "Ice Wall protecting HQ at position 1"
         #{:ice :seen} {:card/str :card-str-corp-installed-ice-seen
                        :title title
