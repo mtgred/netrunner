@@ -21,18 +21,18 @@
   (i18n/load-dictionary! "public/i18n")
   (testing "simple"
     (are [text card] (= text (description card))
-      "a card in HQ"                    (corp-card [:hand])
-      "a card in R&D"                   (corp-card [:deck])
-      "facedown Offworld Office in R&D" (corp-card [:deck] :maybe-visible true)
-      "Offworld Office in Archives"     (corp-card [:discard] :seen true)
-      "a card"                          (corp-card [:set-aside])
-      "Offworld Office"                 (corp-card [:set-aside] :seen true)
-      "hosted card in Server 1"         (corp-card [:onhost] :host (corp-card [:servers :remote1 :content]))
-      "hosted card"                     (corp-card [:onhost] :host (runner-card [:rig :resource]))
-      "an installed Corroder"           (runner-card [:rig :program] :installed true)
-      "a facedown card"                 (runner-card [:rig :facedown] :installed true :facedown true)
-      "hosted facedown card"            (runner-card [:onhost] :installed true :facedown true
-                                                     :host (runner-card [:rig :program]))))
+      "a card in HQ"                         (corp-card [:hand])
+      "a card in R&D"                        (corp-card [:deck])
+      "facedown Offworld Office in Archives" (corp-card [:discard] :maybe-visible true)
+      "Offworld Office in Archives"          (corp-card [:discard] :seen true)
+      "a card"                               (corp-card [:set-aside])
+      "Offworld Office"                      (corp-card [:set-aside] :seen true)
+      "hosted card in Server 1"              (corp-card [:onhost] :host (corp-card [:servers :remote1 :content]))
+      "hosted card"                          (corp-card [:onhost] :host (runner-card [:rig :resource]))
+      "an installed Corroder"                (runner-card [:rig :program] :installed true)
+      "a facedown card"                      (runner-card [:rig :facedown] :installed true :facedown true)
+      "hosted facedown card"                 (runner-card [:onhost] :installed true :facedown true
+                                                          :host (runner-card [:rig :program]))))
   (testing "every card has a description, and none is a key's default, \"unknown central (...)\""
     (let [zones [[:hand] [:deck] [:discard] [:set-aside] [:current] [:play-area] [:rfg] [:scored] [:destroyed] nil
                  [:servers :hq :content] [:servers :remote1 :content] [:servers :rd :ices]

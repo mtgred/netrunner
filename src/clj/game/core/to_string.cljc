@@ -122,7 +122,7 @@
         #{:central :seen} {:card/str :card-str-corp-central-seen
                            :title title
                            :server server-name}
-        ;; "facedown Hedge Fund in R&D"
+        ;; "facedown Hedge Fund in Archives"
         #{:central :known} {:card/str :card-str-corp-central-known
                             :title title
                             :server server-name}
