@@ -505,6 +505,11 @@
    :winning-user
    :winner])
 
+(defn last-revealed-summary
+  [state]
+  (when-let [cards (:last-revealed @state)]
+    (mapv #(select-non-nil-keys % card-keys) cards)))
+
 (defn strip-state
   [state]
   (-> @state
@@ -513,6 +518,7 @@
       (assoc :stats (when (:winner @state) (:stats @state)))
       (assoc :run (run-summary state))
       (assoc :encounters (encounters-summary state))
+      (assoc :last-revealed (last-revealed-summary state))
       (select-non-nil-keys state-keys)))
 
 (defn state-summary

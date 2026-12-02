@@ -36,7 +36,6 @@
    :implementation #{"full"}
    :msg #{"cost"}
    :msg/server server-key?
-   :server server-key?
    :side #{"corp" "runner"}
    :source #{"printed"}})
 
