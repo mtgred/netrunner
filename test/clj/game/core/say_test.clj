@@ -406,3 +406,29 @@
           (is (zero? (count (:hand (get-runner)))) "Both cards have been installed")
           (is (= 2 (count (get-resource state))))
           (is (every? #(= "Wireless Net Pavilion" (:title %)) (get-resource state))))))))
+
+(deftest log-holds-no-cards
+  (do-game
+    (new-game {:corp {:hand ["Offworld Office" "Ice Wall" "Archived Memories"]
+                      :deck [(qty "Hedge Fund" 3)]
+                      :discard ["Hostile Takeover"]}
+               :runner {:hand ["Tinkering"] :deck [(qty "Sure Gamble" 3)]}})
+    (play-from-hand state :corp "Archived Memories")
+    (click-card state :corp "Hostile Takeover")
+    (is (last-log-contains? state "add a card in Archives to HQ"))
+    (is (last-log-contains? state "add facedown Hostile Takeover in Archives to HQ" :corp))
+    (play-from-hand state :corp "Ice Wall" "HQ")
+    (play-from-hand state :corp "Offworld Office" "New remote")
+    (core/gain state :corp :click 1)
+    (click-advance state :corp (get-content state :remote1 0))
+    (is (last-log-contains? state "advance a card in Server 1"))
+    (take-credits state :corp)
+    (play-from-hand state :runner "Tinkering")
+    (click-card state :runner (get-ice state :hq 0))
+    (is (last-log-contains? state "ICE protecting HQ at position 0 gains"))
+    (run-on state :hq)
+    (is (last-log-contains? state "approaches ICE protecting HQ at position 0"))
+    (rez state :corp (get-ice state :hq 0))
+    (is (last-log-contains? state "rez Ice Wall protecting HQ at position 0"))
+    (is (not-any? #(and (map? %) (card? %)) (tree-seq coll? seq (:log @state))))
+    (is (not-any? fn? (tree-seq coll? seq (:log @state))) "web.stats can save the log")))

@@ -583,9 +583,10 @@
                                (or runner-spect-state (strip-for-runner-spect hist-state runner-state)))))
 
 (defn select-msg-card-keys [card side]
-  (if (is-public? card side)
-    (select-non-nil-keys card card-keys)
-    (private-card card)))
+  (cond
+    (not (card? card)) card
+    (is-public? card side) (select-non-nil-keys card card-keys)
+    :else (private-card card)))
 
 (defn trim-card-in-msg [obj side k]
   (if-let [v (obj k)]

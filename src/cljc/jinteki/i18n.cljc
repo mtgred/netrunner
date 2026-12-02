@@ -7,7 +7,8 @@
    #?(:cljs [cljs.core.async :refer [take!] :refer-macros [go]])
    #?(:cljs [nr.ajax :refer [GET]])
    [clojure.string :as str]
-   [game.core.card :refer [get-title]]
+   [clojure.walk :as walk]
+   [game.core.card :refer [card? get-title]]
    [game.core.schemas :as schemas :refer [EffectMsg MsgMap Paid Payment]]
    [game.core.to-string :refer [card-str-edn]]
    [malli.core :as m]
@@ -228,7 +229,7 @@
 
 (defn format-card-str
   [card]
-  (let [m (card-str-edn card)]
+  (let [m (if (:card/str card) card (card-str-edn card))]
     (tr (:card/str m) m)))
 
 (defonce damage-names (atom {}))
@@ -367,6 +368,19 @@
     (cond-> {:msg/effect-msgs effect-msgs}
       payments (assoc :msg/payments payments)
       (not-empty args) (merge args))))
+
+(defn msg-map->log
+  "Replace cards with descriptions/titles in logs."
+  [m]
+  (let [describe #(if (and (map? %) (card? %)) (card-str-edn %) %)]
+    (walk/prewalk
+     (fn [x]
+       (if (and (map-entry? x)
+                (#{:msg/card-str :msg/card-str2 :msg/card-strs
+                   :effect/card-str :effect/card-str2 :effect/card-strs} (key x)))
+         [(key x) (let [v (val x)] (if (sequential? v) (mapv describe v) (describe v)))]
+         (get-card-title x)))
+     m)))
 
 (defn msg-map->effect-msg [m]
   (when m

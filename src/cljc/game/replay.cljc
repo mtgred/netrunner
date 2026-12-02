@@ -19,7 +19,7 @@
       (assoc-in [:options :spectatorhands] true)))
 
 (def ^:private keyword-keys
-  #{:active-player :advanceable :auto-fire :auto-place-counter :automatic :cost/type :counter
+  #{:active-player :advanceable :auto-fire :auto-place-counter :automatic :card/str :cost/type :counter
     :display-side :dynamic :effect/type :event :face :heap-breaker-break :heap-breaker-pump
     :installed :keep :keep-menu-open :mark :msg/damage :msg/type :next-phase :no-action :once
     :paid/side :paid/type :phase :player :prompt-type :rezzed :scored-side :source-type :visible
