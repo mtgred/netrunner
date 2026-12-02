@@ -128,12 +128,13 @@
   (go (while true
         (while (not (:autoplay @replay-status))
           (<! (timeout 100)))
-        (while (and (ignore-diff?) (not (replay/replay-reached-end? @replay-status @replay-timeline)))
-          (run-replay-step! replay/replay-forward!))
-        (run-replay-step! replay/replay-forward!)
-        (if (s/includes? (-> @game-state :log last replay/msg-text) "ending their turn")
-          (<! (timeout (* 2 (:speed @replay-status))))
-          (<! (timeout (:speed @replay-status))))))
+        (let [turn-ended? (:end-turn @game-state)]
+          (while (and (ignore-diff?) (not (replay/replay-reached-end? @replay-status @replay-timeline)))
+            (run-replay-step! replay/replay-forward!))
+          (run-replay-step! replay/replay-forward!)
+          (if (and (not turn-ended?) (:end-turn @game-state))
+            (<! (timeout (* 2 (:speed @replay-status))))
+            (<! (timeout (:speed @replay-status)))))))
 
   (r/create-class
     {:display-name "replay-panel"
