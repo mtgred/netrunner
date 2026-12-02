@@ -728,8 +728,8 @@
    get-server-type
    in-same-server?
    is-central?
+   is-central-installed?
    is-remote?
-   is-root?
    name-zone
    protecting-same-server?
    remote->name
