@@ -1696,10 +1696,10 @@
              ;; because of this, we can't just treat this like archives interface
              ;; and we need special rules to handle these cards (and we also might as well explicitly
              ;; handle archives poison, too)
-             :effect (effect (let [target-card target
-                                is-facedown? (not (:seen target))
-                                is-agenda? (agenda? target)
-                                is-poison? (:poison target)]
+             :effect (effect (let [target-card (:accessed-card context)
+                                is-facedown? (not (:seen target-card))
+                                is-agenda? (agenda? target-card)
+                                is-poison? (:poison target-card)]
                             (continue-ability
                               state side
                               (cond
