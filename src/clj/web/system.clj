@@ -31,6 +31,7 @@
    [web.game]
    [web.lobby :as lobby]
    [web.logs :refer [timbre-init!]]
+   [web.mongodb :as mongodb]
    [web.telemetry]
    [web.utils :refer [tick]]
    [web.versions :refer [banned-msg cards-version frontend-version]]
@@ -62,6 +63,11 @@
 
 (defmethod ig/halt-key! :mongodb/connection [_ {:keys [conn]}]
   (mg/disconnect conn))
+
+(defmethod ig/init-key :mongodb/indexes [_ {{:keys [db]} :mongo}]
+  (timbre/info "Creating indexes")
+  (mongodb/create-indexes db)
+  (timbre/info "Indexes created"))
 
 (defmethod ig/init-key :logging/timbre [_ config]
   (timbre-init! config))

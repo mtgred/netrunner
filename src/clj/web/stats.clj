@@ -214,6 +214,22 @@
                  {$unset {:replay nil}
                   $set {:has-replay false}}))))
 
+(defn delete-old-logs
+  [db {:keys [username]}]
+  (let [games (mq/with-collection db game-log-coll
+                (mq/find {$or [{:corp.player.username username
+                                :log {$exists true}}
+                               {:runner.player.username username
+                                :log {$exists true}}]})
+                (mq/fields [:gameid])
+                (mq/sort (array-map :start-date -1))
+                (mq/skip 15))]
+    (when (seq games)
+      (mc/update db :game-logs
+                 {:gameid {$in (map :gameid games)}}
+                 {$unset {:log nil}}
+                 {:multi true}))))
+
 (defn generate-replay [state]
   (json/generate-string
     {:metadata {:winner (:winner @state)
@@ -250,6 +266,8 @@
                           :has-replay (get-in @state [:options :save-replay] false)
                           :replay-shared should-share-replay
                           :log (:log @state)}})
+        (delete-old-logs db (get-in @state [:corp :user]))
+        (delete-old-logs db (get-in @state [:runner :user]))
         (when (and should-save-replay (not should-share-replay))
           (delete-old-replay db (get-in @state [:corp :user]))
           (delete-old-replay db (get-in @state [:runner :user])))
