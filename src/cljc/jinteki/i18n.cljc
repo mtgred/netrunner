@@ -7,7 +7,8 @@
    #?(:cljs [cljs.core.async :refer [take!] :refer-macros [go]])
    #?(:cljs [nr.ajax :refer [GET]])
    [clojure.string :as str]
-   [game.core.card :refer [get-title]]
+   [clojure.walk :as walk]
+   [game.core.card :refer [card? get-title]]
    [game.core.schemas :as schemas :refer [EffectMsg MsgMap Paid Payment]]
    [game.core.to-string :refer [card-str-edn]]
    [malli.core :as m]
@@ -80,7 +81,7 @@
   (when bundle
     #?(:clj (fluent/format bundle id params)
        :cljs (try (fluent/format bundle id params)
-                  (catch js/ReferenceError ex
+                  (catch :default ex
                     (js/console.log "get-translation id: " id ", params: " params)
                     (js/console.log ex)
                     nil)))))
@@ -228,7 +229,7 @@
 
 (defn format-card-str
   [card]
-  (let [m (card-str-edn card)]
+  (let [m (if (:card/str card) card (card-str-edn card))]
     (tr (:card/str m) m)))
 
 (defonce damage-names (atom {}))
@@ -247,9 +248,11 @@
           (-> (swap! damage-names assoc-in [lang damage] tr)
               (get-in [lang damage]))))))
 
+(declare format-msg-args)
+
 (defn format-payment-msg
   [m]
-  (tr (:payment/type m) (update-keys m name)))
+  (tr (:payment/type m) (format-msg-args m)))
 
 (defn build-pay-msg
   [ms]
@@ -307,9 +310,56 @@
             m)]
     (format-msg-args m)))
 
+(defn- select-pronoun
+  "Selects an appropriate plurular pronoun
+  'their' is neuter, so it's appropriate to everyone as a fallback"
+  [user]
+  (let [key (get-in user [:options :pronouns])]
+    (case key
+      "they" "their"
+      "she" "her"
+      "sheit" "its"
+      "shethey" "their"
+      "he" "his"
+      "heit" "its"
+      "hethey" "their"
+      "heshe" "their"
+      "heshe2" "her"
+      "it" "its"
+      "faefaer" "faer"
+      "ne" "nir"
+      "ve" "vis"
+      "ey" "eir"
+      "zehir" "hir"
+      "zezir" "zir"
+      "xe" "xyr"
+      "xi" "xir"
+      "their")))
+
+(defn select-pronouns
+  [state side]
+  (let [corp-pronoun (select-pronoun (get-in @state [:corp :user]))
+        runner-pronoun (select-pronoun (get-in @state [:runner :user]))]
+    (into {}
+          (remove #(= "their" (val %)))
+          {:msg/their (cond
+                        (= side :corp) corp-pronoun
+                        (= side :runner) runner-pronoun
+                        :else "their")
+           :msg/corp-pronoun corp-pronoun
+           :msg/runner-pronoun runner-pronoun})))
+
+(defn insert-pronouns
+  [text {:msg/keys [their corp-pronoun runner-pronoun]}]
+  (when text
+    (-> text
+        (str/replace #"(\[pronoun\])|(\[their\])" (or their "their"))
+        (str/replace #"\[corp-pronoun\]" (or corp-pronoun "their"))
+        (str/replace #"\[runner-pronoun\]" (or runner-pronoun "their")))))
+
 (defn build-msg
   [{msg-type :msg/type :as m}]
-  (tr msg-type (prep-build-msg m)))
+  (insert-pronouns (tr msg-type (prep-build-msg m)) m))
 
 ;; definitions
 
@@ -365,6 +415,29 @@
     (cond-> {:msg/effect-msgs effect-msgs}
       payments (assoc :msg/payments payments)
       (not-empty args) (merge args))))
+
+(defn replace-cards
+  [m]
+  (let [card-str-k? #{:msg/card-str :msg/card-str2 :msg/card-strs
+                      :effect/card-str :effect/card-str2 :effect/card-strs}
+        card-map? #(and (map? %) (card? %))
+        try-card-str-edn #(if (card-map? %) (card-str-edn %) %)]
+    (walk/prewalk
+     (fn [x]
+       (cond
+         (and (map-entry? x)
+              (card-str-k? (key x)))
+         (let [v (val x)]
+           [(key x) (if (sequential? v)
+                      (mapv try-card-str-edn v)
+                      (try-card-str-edn v))])
+
+         (card-map? x)
+         (get-card-title x)
+
+         :else
+         x))
+     m)))
 
 (defn msg-map->effect-msg [m]
   (when m

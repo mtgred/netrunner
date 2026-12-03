@@ -447,7 +447,7 @@ prevent-core-damage = suffer {$count} core damage
 prevent-meat-damage = prevent {$count} meat damage
 prevent-net-damage = suffer {$count} net damage
 
-prevent-corp-advancing-cards-next-turn = prevent {-corp(case: "nominative")} from advancing cards during [their] next turn
+prevent-corp-advancing-cards-next-turn = prevent {-corp(case: "nominative")} from advancing cards during [corp-pronoun] next turn
 
 # Damage
 
@@ -763,6 +763,8 @@ card-str-corp-hosted-unknown = hosted card{$server ->
     [rd] {" "}in root of {-rd}
     *[other] {" "}in Server {$server-n}
 }
+# the host is not in a server
+card-str-corp-hosted-unknown-no-server = hosted card
 
 # "NGO Front in Server 5"
 card-str-corp-installed-remote-seen = {$title} in Server {$server-n}
@@ -772,6 +774,34 @@ card-str-corp-installed-remote-known = facedown {$title} in Server {$server-n}
 
 # "a card in Server 1"
 card-str-corp-installed-remote-unknown = a card in Server {$server-n}
+
+# "Hedge Fund in HQ"
+card-str-corp-central-seen = {$title} in {$server ->
+    [archives] {-archives}
+    [hq] {-hq}
+    [rd] {-rd}
+    *[other] unknown central ({$server})
+}
+
+# "facedown Hedge Fund in R&D"
+card-str-corp-central-known = facedown {$title} in {$server ->
+    [archives] {-archives}
+    [hq] {-hq}
+    [rd] {-rd}
+    *[other] unknown central ({$server})
+}
+
+# "a card in Archives"
+card-str-corp-central-unknown = a card in {$server ->
+    [archives] {-archives}
+    [hq] {-hq}
+    [rd] {-rd}
+    *[other] unknown central ({$server})
+}
+
+# set-aside cards, a current
+card-str-corp-seen = {$title}
+card-str-corp-unknown = a card
 
 # "Prisec in root of HQ"
 card-str-corp-installed-central-seen = {$server ->

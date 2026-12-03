@@ -9,7 +9,7 @@
    [game.core.card :refer [active? get-card get-counters get-title installed?
                            rezzed?]]
    [game.core.change-vals :as change-vals]
-   [game.core.diffs :refer [icon-summary trim-all-cards]]
+   [game.core.diffs :refer [icon-summary]]
    [game.core.eid :as eid]
    [game.core.events :refer [turn-events]]
    [game.core.ice :refer [active-ice?]]
@@ -176,11 +176,10 @@
       (is' (true? (or (map? card) (string? card))) (expect-type "card string or map" card)))))
 
 (defn get-msg-text
-  ([m] (get-msg-text m :public))
-  ([m side]
-    (if (string? m) m
-      (or (:raw-text m)
-        (build-msg (trim-all-cards m side))))))
+  [m]
+  (if (string? m) m
+    (or (:raw-text m)
+      (build-msg m))))
 
 (defn render-choice
   [v]
@@ -1155,7 +1154,7 @@
   ([state side]
     (->> (:log @state)
       (keep :public)
-      (map (comp #(get-msg-text % side) :text))
+      (map (comp get-msg-text :text))
       (str/join " "))))
 
 (defn print-logs

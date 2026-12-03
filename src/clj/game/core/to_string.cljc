@@ -10,7 +10,7 @@
                            protecting-a-remote?
                            rezzed?]]
    [game.core.servers :refer [#?(:clj auxiliary->name)
-                              is-auxiliary? is-root? zone->name]]))
+                              is-auxiliary? is-central-root? zone->name]]))
 
 #?(:clj (defn card-str
           "Gets a string description of an installed card, reflecting whether it is rezzed,
@@ -28,7 +28,7 @@
                          (when-not (or host (identity? card))
                            (str (cond
                                   installed-ice " protecting "
-                                  (is-root? zone) " in the root of "
+                                  (is-central-root? zone) " in the root of "
                                   :else " in ")
                                 (zone->name (or (second zone) zone)) ;; handles [:hand] as well as [:servers :hq]
                                 (when installed-ice
@@ -60,9 +60,11 @@
                      host :host
                      (or (protecting-a-central? card)
                        (protecting-a-remote? card)) :ice
-                     (is-root? zone) :central
+                     (is-central-root? zone) :central-root
                      (is-auxiliary? zone) :auxiliary
-                     :else :remote)
+                     (#{:hand :deck :discard} (first zone)) :central
+                     (remote-num (or (second zone) zone)) :remote
+                     :else :other)
           visibility (cond
                        (#{:auxiliary :identity} location) :known
                        (or (rezzed? card) (:seen card) visible) :seen
@@ -100,9 +102,11 @@
                          :title title
                          :server server-name
                          :server-n server-n}
-        #{:host :unknown} {:card/str :card-str-corp-hosted-unknown
-                           :server server-name
-                           :server-n server-n}
+        #{:host :unknown} (if (or server-n (#{"archives" "hq" "rd"} server-name))
+                            {:card/str :card-str-corp-hosted-unknown
+                             :server server-name
+                             :server-n server-n}
+                            {:card/str :card-str-corp-hosted-unknown-no-server})
         ;; "NGO Front in Server 5"
         #{:remote :seen} {:card/str :card-str-corp-installed-remote-seen
                           :title title
@@ -114,17 +118,28 @@
         ;; "a card in Server 1"
         #{:remote :unknown} {:card/str :card-str-corp-installed-remote-unknown
                              :server-n server-n}
-        ;; "Prisec in root of HQ"
-        #{:central :seen} {:card/str :card-str-corp-installed-central-seen
+        ;; "Hedge Fund in HQ"
+        #{:central :seen} {:card/str :card-str-corp-central-seen
                            :title title
                            :server server-name}
-        ;; "facedown Ryon Knight in root of R&D"
-        #{:central :known} {:card/str :card-str-corp-installed-central-known
+        ;; "facedown Hedge Fund in Archives"
+        #{:central :known} {:card/str :card-str-corp-central-known
                             :title title
                             :server server-name}
-        ;; "a card in root of Archives"
-        #{:central :unknown} {:card/str :card-str-corp-installed-central-unknown
+        ;; "a card in Archives"
+        #{:central :unknown} {:card/str :card-str-corp-central-unknown
                               :server server-name}
+        ;; "Prisec in root of HQ"
+        #{:central-root :seen} {:card/str :card-str-corp-installed-central-seen
+                                :title title
+                                :server server-name}
+        ;; "facedown Ryon Knight in root of R&D"
+        #{:central-root :known} {:card/str :card-str-corp-installed-central-known
+                                 :title title
+                                 :server server-name}
+        ;; "a card in root of Archives"
+        #{:central-root :unknown} {:card/str :card-str-corp-installed-central-unknown
+                                   :server server-name}
         ;; "Ice Wall protecting HQ at position 1"
         #{:ice :seen} {:card/str :card-str-corp-installed-ice-seen
                        :title title
@@ -139,13 +154,16 @@
         #{:ice :unknown} {:card/str :card-str-corp-installed-ice-unknown
                           :server server-name
                           :server-n server-n
-                          :position position}))
+                          :position position}
+        (if (= :unknown visibility)
+          {:card/str :card-str-corp-unknown}
+          {:card/str :card-str-corp-seen
+           :title title})))
     ;; Runner card messages
     (let [title (get-title card)
           installed?' (installed? card)
           discard?' (in-discard? card)
           visible (or (not facedown)
-                      installed?'
                       discard?'
                       (in-current? card)
                       (in-play-area? card)
@@ -153,8 +171,7 @@
       (cond
         (in-scored? card) {:card/str :card-str-runner-scored
                            :title title}
-        (in-hand? card) {:card/str :card-str-runner-grip
-                         :title title}
+        (in-hand? card) {:card/str :card-str-runner-grip}
         discard?' {:card/str :card-str-runner-discard
                    :title title}
         (and host visible) {:card/str :card-str-runner-hosted-seen
