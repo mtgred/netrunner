@@ -310,9 +310,56 @@
             m)]
     (format-msg-args m)))
 
+(defn- select-pronoun
+  "Selects an appropriate plurular pronoun
+  'their' is neuter, so it's appropriate to everyone as a fallback"
+  [user]
+  (let [key (get-in user [:options :pronouns])]
+    (case key
+      "they" "their"
+      "she" "her"
+      "sheit" "its"
+      "shethey" "their"
+      "he" "his"
+      "heit" "its"
+      "hethey" "their"
+      "heshe" "their"
+      "heshe2" "her"
+      "it" "its"
+      "faefaer" "faer"
+      "ne" "nir"
+      "ve" "vis"
+      "ey" "eir"
+      "zehir" "hir"
+      "zezir" "zir"
+      "xe" "xyr"
+      "xi" "xir"
+      "their")))
+
+(defn select-pronouns
+  [state side]
+  (let [corp-pronoun (select-pronoun (get-in @state [:corp :user]))
+        runner-pronoun (select-pronoun (get-in @state [:runner :user]))]
+    (into {}
+          (remove #(= "their" (val %)))
+          {:msg/their (cond
+                        (= side :corp) corp-pronoun
+                        (= side :runner) runner-pronoun
+                        :else "their")
+           :msg/corp-pronoun corp-pronoun
+           :msg/runner-pronoun runner-pronoun})))
+
+(defn insert-pronouns
+  [text {:msg/keys [their corp-pronoun runner-pronoun]}]
+  (when text
+    (-> text
+        (str/replace #"(\[pronoun\])|(\[their\])" (or their "their"))
+        (str/replace #"\[corp-pronoun\]" (or corp-pronoun "their"))
+        (str/replace #"\[runner-pronoun\]" (or runner-pronoun "their")))))
+
 (defn build-msg
   [{msg-type :msg/type :as m}]
-  (tr msg-type (prep-build-msg m)))
+  (insert-pronouns (tr msg-type (prep-build-msg m)) m))
 
 ;; definitions
 

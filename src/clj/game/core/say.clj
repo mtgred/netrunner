@@ -5,7 +5,7 @@
    [clojure.string :as str]
    [game.core.toasts :refer [toast]]
    [jinteki.cards :refer [all-cards]]
-   [jinteki.i18n :refer [->msg-map replace-cards]]))
+   [jinteki.i18n :refer [->msg-map insert-pronouns replace-cards select-pronouns]]))
 
 (defn make-message
   "Create a message map, along with timestamp if none is provided."
@@ -20,47 +20,6 @@
   [text]
   (make-message {:user "__system__" :text text}))
 
-(defn- select-pronoun
-  "Selects an appropriate plurular pronoun
-  'their' is neuter, so it's appropriate to everyone as a fallback"
-  [user]
-  (let [key (get-in user [:options :pronouns])]
-    (case key
-      "they" "their"
-      "she" "her"
-      "sheit" "its"
-      "shethey" "their"
-      "he" "his"
-      "heit" "its"
-      "hethey" "their"
-      "heshe" "their"
-      "heshe2" "her"
-      "it" "its"
-      "faefaer" "faer"
-      "ne" "nir"
-      "ve" "vis"
-      "ey" "eir"
-      "zehir" "hir"
-      "zezir" "zir"
-      "xe" "xyr"
-      "xi" "xir"
-      "their")))
-
-(defn- insert-pronouns
-  "inserts pronouns into text based on the side speaking"
-  [state side text]
-  (let [corp-pronoun (select-pronoun (get-in @state [:corp :user]))
-        runner-pronoun (select-pronoun (get-in @state [:runner :user]))
-        user-pronoun (cond
-                       (= side :corp) corp-pronoun
-                       (= side :runner) runner-pronoun
-                       :else "their")]
-    (when text
-      (-> text
-          (str/replace #"(\[pronoun\])|(\[their\])" user-pronoun)
-          (str/replace #"\[corp-pronoun\]" corp-pronoun)
-          (str/replace #"\[runner-pronoun\]" runner-pronoun)))))
-
 (defn- log
   [state message]
   (swap! state update :log conj message))
@@ -71,10 +30,12 @@
   ([state side {:keys [user text]} {:keys [log-side]
                                     :or {log-side :public}}]
    (let [author (or user (get-in @state [side :user]))
+         pronouns (select-pronouns state side)
          message (make-message {:user author
-                                :text (if (string? text)
-                                        (insert-pronouns state side text)
-                                        (update (replace-cards text) :raw-text #(insert-pronouns state side %)))})
+                                :text (cond
+                                        (string? text) (insert-pronouns text pronouns)
+                                        (:raw-text text) (update text :raw-text insert-pronouns pronouns)
+                                        :else (merge (replace-cards text) pronouns))})
          log-sides (if (vector? log-side) log-side [log-side])]
      (log state (zipmap log-sides (repeat message))))))
 

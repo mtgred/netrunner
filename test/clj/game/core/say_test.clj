@@ -432,3 +432,17 @@
     (is (last-log-contains? state "rez Ice Wall protecting HQ at position 0"))
     (is (not-any? #(and (map? %) (card? %)) (tree-seq coll? seq (:log @state))))
     (is (not-any? fn? (tree-seq coll? seq (:log @state))) "web.stats can save the log")))
+
+(deftest pronouns-in-msg-maps
+  (do-game
+    (new-game {:runner {:hand ["Data Dealer" "Populist Rally"]}
+               :options {:dont-start-game true}})
+    (swap! state assoc-in [:corp :user :options :pronouns] "she")
+    (click-prompt state :corp "Keep")
+    (is (last-log-contains? state "Corp keeps her hand"))
+    (click-prompt state :runner "Keep")
+    (is (last-log-contains? state "Runner keeps their hand"))
+    (take-credits state :corp)
+    (play-from-hand state :runner "Data Dealer")
+    (play-from-hand state :runner "Populist Rally")
+    (is (last-log-contains? state "fewer [Click] to spend on her next turn"))))
