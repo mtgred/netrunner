@@ -83,7 +83,7 @@
       (.setCollation (create-collation "en" 2))
       (monger.cursor/format-as :map)))
 
-(def ^:const indexes
+(def indexes
   (let [case-insensitive-index-opts {:collation {:locale "en" :strength (int 2)}}]
     [["api-keys" (array-map :api-key 1)]
      ["cards" (array-map :code 1)]
