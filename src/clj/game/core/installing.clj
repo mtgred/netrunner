@@ -208,11 +208,11 @@
   [state side eid moved-card]
   (let [rezzed-card (get-card state moved-card)]
     (if (rezzed? rezzed-card)
-      (wait-for (checkpoint state nil)
+      (wait-for (checkpoint state nil (make-eid state eid))
                 (complete-with-result state side eid (get-card state moved-card)))
-      (wait-for (reveal state :corp rezzed-card)
+      (wait-for (reveal state :corp (make-eid state eid) rezzed-card)
                 (system-msg state :corp (str "reveals " (card-str state rezzed-card {:visible true})))
-                (wait-for (checkpoint state nil)
+                (wait-for (checkpoint state nil (make-eid state eid))
                           (complete-with-result state side eid (get-card state moved-card)))))))
 
 (defn- corp-install-continue
@@ -243,9 +243,9 @@
       (unregister-events state side moved-card)
       ;; Check to see if a second agenda/asset was installed.
       (wait-for
-        (corp-install-asset-agenda state side moved-card dest-zone server)
+        (corp-install-asset-agenda state side (make-eid state eid) moved-card dest-zone server)
         (wait-for
-          (corp-install-place-counters state side moved-card args)
+          (corp-install-place-counters state side (make-eid state eid) moved-card args)
           (let [moved-card (get-card state moved-card)]
             (queue-event state :corp-install {:card (get-card state moved-card)
                                               :install-state install-state})
@@ -284,7 +284,7 @@
                   (wait-for
                     (checkpoint state nil (make-eid state eid))
                     (wait-for
-                      (rez state side moved-card {:no-msg no-msg
+                      (rez state side (make-eid state eid) moved-card {:no-msg no-msg
                                                   :msg-keys (-> args :msg-keys :install-source)
                                                   :no-warning (:no-warning args)})
                       (reveal-if-unrezzed state side eid moved-card)))
@@ -292,7 +292,7 @@
                   (wait-for
                     (checkpoint state nil (make-eid state eid))
                     (wait-for
-                      (rez state side moved-card {:no-msg no-msg
+                      (rez state side (make-eid state eid) moved-card {:no-msg no-msg
                                                   :cost-bonus cost-bonus})
                       (reveal-if-unrezzed state side eid moved-card)))))
               ;; "Face-up" cards
@@ -390,7 +390,7 @@
                                              :effect (effect (if (>= (count targets) need-to-trash)
                                                             (do (system-msg state side (str "trashes " (enumerate-str (map #(card-str state %) targets))))
                                                                 (wait-for
-                                                                  (trash-cards state side targets {:keep-server-alive true :suppress-checkpoint true :during-installation true})
+                                                                  (trash-cards state side (make-eid state eid) targets {:keep-server-alive true :suppress-checkpoint true :during-installation true})
                                                                   (corp-install-pay state side eid c server (assoc args :resolved-optional-trash true))))
                                                             (do (toast state :corp (str "You must either trash at least " need-to-trash " ice, or trash none of them"))
                                                                 (continue-ability state side (trash-all-or-none) c targets))))})]
@@ -405,7 +405,7 @@
                  :waiting-prompt true
                  :effect (effect (do (system-msg state side (str "trashes " (enumerate-str (map #(card-str state %) targets))))
                                   (wait-for
-                                    (trash-cards state side targets {:keep-server-alive true :suppress-checkpoint true :during-installation true})
+                                    (trash-cards state side (make-eid state eid) targets {:keep-server-alive true :suppress-checkpoint true :during-installation true})
                                     (corp-install-pay state side eid c server (assoc args :resolved-optional-trash true)))))
                  :cancel {:async true
                           :effect (effect (corp-install-pay state side eid c server (assoc args :resolved-optional-trash true)))}}
@@ -867,7 +867,7 @@
                                      (:no-mu (some-hosting-effect state host)))
                             :no-msg true}]
           (wait-for
-            (runner-install-continue state side to-install install-args)
+            (runner-install-continue state side (make-eid state eid) to-install install-args)
             (complete-with-result state side eid [async-result moved-a])))
       ;; this should not be possible
       2 (complete-with-result state side eid nil))))

@@ -33,7 +33,7 @@
   ([state side n] (gain-bad-publicity state side (make-eid state) n nil))
   ([state side eid n] (gain-bad-publicity state side eid n nil))
   ([state side eid n {:keys [unpreventable card] :as args}]
-   (wait-for (resolve-bad-pub-prevention state side n args)
+   (wait-for (resolve-bad-pub-prevention state side (make-eid state eid) n args)
              (resolve-bad-publicity state side eid (:remaining async-result) args))))
 
 (defn lose-bad-publicity

@@ -57,7 +57,7 @@
                  [org.clojure/tools.cli "1.0.206"]
                  [danlentz/clj-uuid "0.1.9"]
                  [potemkin "0.4.5"]
-                 [com.noahbogart/cond-plus "1.4.0"]
+                 [com.noahbogart/cond-plus "1.5.0"]
                  [org.clojure/data.csv "1.0.0"]
                  [dev.weavejester/medley "1.8.0"]
                  [org.clj-commons/claypoole "1.2.2"]

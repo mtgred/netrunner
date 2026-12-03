@@ -7,7 +7,7 @@
    [game.core.card-defs :refer [card-def]]
    [game.core.choose-one :refer [choose-one-helper]]
    [game.core.cost-fns :refer [card-ability-cost]]
-   [game.core.eid :refer [complete-with-result effect-completed]]
+   [game.core.eid :refer [complete-with-result effect-completed make-eid]]
    [game.core.effects :refer [any-effects effect-pred gather-effects get-effect-value ]]
    [game.core.engine :refer [resolve-ability trigger-event-simult trigger-event-sync]]
    [game.core.flags :refer [can-trash? untrashable-while-resources? untrashable-while-rezzed?]]
@@ -202,10 +202,10 @@
           (effect-completed state side eid)
           (if (and (= 1 (count preventions))
                    (:mandatory (first preventions)))
-            (wait-for (trigger-prevention state side key (first preventions))
+            (wait-for (trigger-prevention state side (make-eid state eid) key (first preventions))
                       (resolve-keyed-prevention-for-side state side eid key args))
             (wait-for (resolve-ability
-                        state side
+                        state side (make-eid state eid)
                         (choose-one-helper
                           {:prompt prompt
                            :waiting-prompt waiting-prompt}
@@ -221,7 +221,7 @@
   [state side eid key prev-fn]
   (if (= 2 (get-in @state [:prevent key :priority-passes]))
     (complete-with-result state side eid (fetch-and-clear! state key))
-    (wait-for (prev-fn state side)
+    (wait-for (prev-fn state side (make-eid state eid))
               (swap! state update-in [:prevent key :priority-passes] (fnil inc 1))
               (resolve-prevent-effects-with-priority state (other-side side) eid key prev-fn))))
 
@@ -255,6 +255,7 @@
                :effect (effect
                          (wait-for (resolve-ability
                                      state side
+                                     (make-eid state eid)
                                      (let [can-pay (can-pay? state side eid card nil cost)]
                                        (cond
                                          (and can-pay (= 1 (count (relevant state card))))
@@ -413,8 +414,8 @@
   (push-prevention! state :pre-damage
                     {:count n :remaining n :prevented 0 :source-player side :source-card card :priority-passes 0
                      :type type :unpreventable unpreventable :unboostable unboostable :uses {}})
-  (wait-for (trigger-event-simult state side :pre-damage-flag nil {:card card :type type :count n})
-            (wait-for (resolve-prevent-effects-with-priority state (:active-player @state) :pre-damage resolve-pre-damage-for-side)
+  (wait-for (trigger-event-simult state side (make-eid state eid) :pre-damage-flag nil {:card card :type type :count n})
+            (wait-for (resolve-prevent-effects-with-priority state (:active-player @state) (make-eid state eid) :pre-damage resolve-pre-damage-for-side)
                       (push-prevention! state :damage async-result)
                       (swap! state assoc-in [:prevent :damage :priority-passes] 0)
                       (resolve-prevent-effects-with-priority state (:active-player @state) eid :damage resolve-damage-for-side))))
@@ -457,11 +458,11 @@
                     {:count 1 :remaining 1 :prevented 0 :source-player side :source-card card :uses {}})
   ;; this is specifically for banner, which doesn't fizzle the first time a run-end can be prevented
   (wait-for
-    (trigger-event-simult state side :can-run-be-ended? nil {:card card :source-eid eid})
+    (trigger-event-simult state side (make-eid state eid) :can-run-be-ended? nil {:card card :source-eid eid})
     (if (zero? (get-in @state [:prevent :end-run :remaining]))
       (complete-with-result state side eid (fetch-and-clear! state :end-run))
       (wait-for
-        (trigger-event-simult state side :end-run-interrupt nil {:card card :source-eid eid})
+        (trigger-event-simult state side (make-eid state eid) :end-run-interrupt nil {:card card :source-eid eid})
         (if unpreventable
           (complete-with-result state side eid (fetch-and-clear! state :end-run))
           (resolve-prevent-effects-with-priority state (:active-player @state) eid :end-run resolve-end-run-prevention-for-side))))))
@@ -486,7 +487,7 @@
   (if unpreventable
     (complete-with-result state side eid (fetch-and-clear! state :jack-out))
     (wait-for
-      (resolve-jack-out-prevention-for-side state :corp)
+      (resolve-jack-out-prevention-for-side state :corp (make-eid state eid))
       (complete-with-result state side eid (fetch-and-clear! state :jack-out)))))
 
 ;; EXPOSE PREVENTION
@@ -523,7 +524,7 @@
   (push-prevention! state :expose
                     {:count (count targets) :remaining targets :prevented 0 :source-player side :source-card card :uses {}})
   (wait-for
-    (trigger-event-simult state side :expose-interrupt nil {:cards targets})
+    (trigger-event-simult state side (make-eid state eid) :expose-interrupt nil {:cards targets})
     (let [new-targets (filterv #(not (or (rezzed? %) (nil? %))) (map #(get-card state %) targets))]
       (swap! state assoc-in [:prevent :expose :remaining] new-targets)
       (swap! state assoc-in [:prevent :expose :count] (count new-targets))
@@ -532,9 +533,9 @@
         (let [active-side (:active-player @state)
               responding-side (other-side active-side)]
           (wait-for
-            (resolve-expose-prevention-for-side state active-side)
+            (resolve-expose-prevention-for-side state active-side (make-eid state eid))
             (wait-for
-              (resolve-expose-prevention-for-side state responding-side)
+              (resolve-expose-prevention-for-side state responding-side (make-eid state eid))
               (complete-with-result state side eid (fetch-and-clear! state :expose)))))))))
 
 ;; BAD PUBLICITY PREVENTION
@@ -593,11 +594,11 @@
                     {:count n :remaining n :prevented 0 :source-player side :source-card card :uses {}})
   (if (or unpreventable (not (pos? n)))
     (complete-with-result state side eid (fetch-and-clear! state :tag))
-    (wait-for (trigger-event-simult state side :tag-interrupt nil nil)
+    (wait-for (trigger-event-simult state side (make-eid state eid) :tag-interrupt nil nil)
               (let [active-side (:active-player @state)
                     responding-side (other-side active-side)]
                 (wait-for
-                  (resolve-tag-prevention-for-side state active-side)
+                  (resolve-tag-prevention-for-side state active-side (make-eid state eid))
                   (wait-for
-                    (resolve-tag-prevention-for-side state responding-side)
+                    (resolve-tag-prevention-for-side state responding-side (make-eid state eid))
                     (complete-with-result state side eid (fetch-and-clear! state :tag))))))))

@@ -56,7 +56,7 @@
   ([state side eid n] (gain-tags state side eid n nil))
   ([state side eid n {:keys [unpreventable card suppress-checkpoint] :as args}]
    (wait-for
-     (resolve-tag-prevention state side n args)
+     (resolve-tag-prevention state side (make-eid state eid) n args)
      (resolve-tag state side eid {:suppress-checkpoint suppress-checkpoint
                                   :card card
                                   :n (:remaining async-result)}))))

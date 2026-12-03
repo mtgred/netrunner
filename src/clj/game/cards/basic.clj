@@ -34,7 +34,7 @@
                 :cost [(->c :click)]
                 :msg (simple-msg {:effect/type :gain-credits :effect/count 1})
                 :async true
-                :effect (effect (wait-for (gain-credits state side 1 {:action :corp-click-credit})
+                :effect (effect (wait-for (gain-credits state side (make-eid state eid) 1 {:action :corp-click-credit})
                                        (swap! state update-in [:stats side :click :credit] (fnil inc 0))
                                        (play-sfx state side "click-credit")
                                        (effect-completed state side eid)))}
@@ -158,7 +158,7 @@
                 :cost [(->c :click)]
                 :msg (simple-msg {:effect/type :gain-credits :effect/count 1})
                 :async true
-                :effect (effect (wait-for (gain-credits state side 1 {:action :runner-click-credit})
+                :effect (effect (wait-for (gain-credits state side (make-eid state eid) 1 {:action :runner-click-credit})
                                        (swap! state update-in [:stats side :click :credit] (fnil inc 0))
                                        (play-sfx state side "click-credit")
                                        (effect-completed state side eid)))}
