@@ -2,6 +2,8 @@
   (:require
    [cheshire.core :as json]
    [clojure.data :as data]
+   [clojure.java.io :as io]
+   [clojure.string :as str]
    [clojure.test :refer :all]
    [clojure.walk :refer [postwalk]]
    [differ.core :as differ]
@@ -104,6 +106,20 @@
       (testing "the replay viewer gets the coerced history"
         (is (= (rest replay)
                (:replay-diffs (sut/replay-init-state-from-history (stored {:history history}) 1))))))))
+
+(deftest old-replays-still-play
+  (doseq [file (sort (.listFiles (io/file "test/resources/replays")))]
+    (testing (.getName file)
+      (let [replay (json/parse-string (slurp file) true)
+            {:keys [replay-diffs] :as init} (sut/replay-init-state-from-history replay 1)
+            end (reduce sut/patch init replay-diffs)
+            log (map (comp get-msg-text :text) (:log end))]
+        (is (= :runner (:winner end)))
+        (is (= 5 (:turn end)))
+        (is (= 1 (get-in end [:corp :agenda-point])))
+        (is (= 7 (get-in end [:runner :agenda-point])))
+        (is (not-any? str/blank? log))
+        (is (str/ends-with? (last log) "Runner wins the game."))))))
 
 (deftest replay-jump-to-next-bug
   (let [s0 {:log []}
