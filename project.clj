@@ -113,6 +113,7 @@
             "create-indexes" ["run" "-m" "tasks.index/create-indexes"]
             "drop-indexes" ["run" "-m" "tasks.index/drop-indexes"]
             "create-sample-data" ["run" "-m" "tasks.db/create-sample-data"]
+            "create-replay" ^{:doc "Save a replay of the Learn to Play game"} ["run" "-m" "tasks.replay/create"]
             "get-game-stats" ["run" "-m" "tasks.game-stats/all-games"]
             "get-user-stats" ["run" "-m" "tasks.user-stats/all-users"]
             "get-background-stats" ["run" "-m" "tasks.user-stats/all-backgrounds"]
