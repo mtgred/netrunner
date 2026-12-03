@@ -369,17 +369,27 @@
       payments (assoc :msg/payments payments)
       (not-empty args) (merge args))))
 
-(defn msg-map->log
-  "Replace cards with descriptions/titles in logs."
+(defn replace-cards
   [m]
-  (let [describe #(if (and (map? %) (card? %)) (card-str-edn %) %)]
+  (let [card-str-k? #{:msg/card-str :msg/card-str2 :msg/card-strs
+                      :effect/card-str :effect/card-str2 :effect/card-strs}
+        card-map? #(and (map? %) (card? %))
+        try-card-str-edn #(if (card-map? %) (card-str-edn %) %)]
     (walk/prewalk
      (fn [x]
-       (if (and (map-entry? x)
-                (#{:msg/card-str :msg/card-str2 :msg/card-strs
-                   :effect/card-str :effect/card-str2 :effect/card-strs} (key x)))
-         [(key x) (let [v (val x)] (if (sequential? v) (mapv describe v) (describe v)))]
-         (get-card-title x)))
+       (cond
+         (and (map-entry? x)
+              (card-str-k? (key x)))
+         (let [v (val x)]
+           [(key x) (if (sequential? v)
+                      (mapv try-card-str-edn v)
+                      (try-card-str-edn v))])
+
+         (card-map? x)
+         (get-card-title x)
+
+         :else
+         x))
      m)))
 
 (defn msg-map->effect-msg [m]

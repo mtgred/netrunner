@@ -5,7 +5,7 @@
    [clojure.string :as str]
    [game.core.toasts :refer [toast]]
    [jinteki.cards :refer [all-cards]]
-   [jinteki.i18n :refer [->msg-map msg-map->log]]))
+   [jinteki.i18n :refer [->msg-map replace-cards]]))
 
 (defn make-message
   "Create a message map, along with timestamp if none is provided."
@@ -74,7 +74,7 @@
          message (make-message {:user author
                                 :text (if (string? text)
                                         (insert-pronouns state side text)
-                                        (update (msg-map->log text) :raw-text #(insert-pronouns state side %)))})
+                                        (update (replace-cards text) :raw-text #(insert-pronouns state side %)))})
          log-sides (if (vector? log-side) log-side [log-side])]
      (log state (zipmap log-sides (repeat message))))))
 
