@@ -58,14 +58,17 @@
 (defn cycles-handler [{db :system/db}]
   (response 200 (mapv #(dissoc % :_id) (mc/find-maps db "cycles"))))
 
+(defn donors [db]
+  (->> (mc/find-maps db "donators")
+       (mapv #(let [amount (:amount %)]
+                (assoc % :amount (if (string? amount)
+                                   (edn/read-string amount)
+                                   amount))))
+       (sort-by :amount >)
+       (mapv #(let [username (:username %)]
+                (if (empty? username)
+                  (:name %)
+                  username)))))
+
 (defn donors-handler [{db :system/db}]
-  (response 200 (->> (mc/find-maps db "donators")
-                     (mapv #(let [amount (:amount %)]
-                              (assoc % :amount (if (string? amount)
-                                                 (edn/read-string amount)
-                                                 amount))))
-                     (sort-by :amount >)
-                     (mapv #(let [username (:username %)]
-                              (if (empty? username)
-                                (:name %)
-                                username))))))
+  (response 200 (donors db)))

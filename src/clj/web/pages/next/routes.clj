@@ -3,6 +3,7 @@
    [clojure.string :as str]
    [reitit.ring :as ring]
    [views.landing :refer [landing]]
+   [web.pages.next.about :as about]
    [web.pages.next.layout :as layout]))
 
 (defn- nyi [{uri :uri}]
@@ -20,7 +21,7 @@
    "/help" nyi
    "/account" nyi
    "/stats" nyi
-   "/about" nyi
+   "/about" #'about/content
    "/tournament" nyi
    "/admin" nyi
    "/users" nyi
