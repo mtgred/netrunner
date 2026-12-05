@@ -35,5 +35,6 @@
 
 (defn mpa-routes []
   (ring/router
-    (vec (for [[route content] pages]
-           [(next-path route) {:get #(layout/page % route next-path (content %))}]))))
+    (conj (vec (for [[route content] pages]
+                 [(next-path route) {:get #(layout/page % route next-path (content %))}]))
+          ["/next/cards/page" {:get #'cards/page-handler}])))

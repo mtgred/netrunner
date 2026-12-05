@@ -49,6 +49,11 @@
     "/css/netrunner.css"
     (str "/css/netrunner.css?v=" @frontend-version)))
 
+(defn fragment
+  "Renders content alone, for Datastar to patch into the page."
+  [content]
+  (html-response 200 (str (h/html (expand content)))))
+
 (def ^:private hide-toast
   "el.animate({opacity: [getComputedStyle(el).opacity, 0]}, 1000).finished.then(() => el.remove())")
 

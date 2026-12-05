@@ -5,7 +5,8 @@
    [jinteki.cards :as cards]
    [jinteki.settings :as settings]
    [monger.collection :as mc]
-   [views.cardbrowser :as view]))
+   [views.cardbrowser :as view]
+   [web.pages.next.layout :as layout]))
 
 (defn- app
   "What the card browser reads from the SPA's app-state."
@@ -48,12 +49,16 @@
     {:data-bind (signal k)}))
 
 (defn- root-attrs [state]
-  {:data-signals__ifmissing (json/generate-string (into {} (map (fn [[s k]] [s (k state)])) signals))})
+  {:data-signals__ifmissing (json/generate-string (-> (into {} (map (fn [[s k]] [s (k state)])) signals)
+                                                      (assoc "page" (:page state))))})
 
 (def ^:private list-attrs
   "On a child of the root, so it's set up after the signals and their first patch doesn't fetch."
   {:data-on-signal-patch__debounce.200ms "@get('/next/cards')"
-   :data-on-signal-patch-filter (str "{include: /^(" (str/join "|" (keys signals)) ")$/}")})
+   :data-on-signal-patch-filter (str "{include: /^(" (str/join "|" (keys signals)) ")$/}")
+   :data-indicator "_loading"
+   :data-on:scroll__throttle.100ms (str "!$_loading && el.scrollTop > el.scrollHeight - el.clientHeight - 600"
+                                        " && ($page++, @get('/next/cards/page'))")})
 
 (defn- request-state
   "The state from the request's signals. Values the view can't handle fall back to the initial ones."
@@ -63,10 +68,12 @@
                            (let [v (get values s)]
                              (cond-> state (string? v) (assoc k v))))
                          view/initial-state
-                         signals)]
+                         signals)
+        page (get values "page")]
     (cond-> state
       (not (some #{(:sort-field state)} view/sort-fields)) (assoc :sort-field "Faction")
-      (not (#{"All" "Corp" "Runner"} (:side-filter state))) (assoc :side-filter "All"))))
+      (not (#{"All" "Corp" "Runner"} (:side-filter state))) (assoc :side-filter "All")
+      (and (integer? page) (<= 1 page 1000)) (assoc :page page))))
 
 (defn- browser [request state]
   (let [app (app request)]
@@ -78,3 +85,13 @@
 (defn content [request]
   (browser request (request-state request)))
 
+
+(defn page-handler
+  "The cards of the state's page, appended to the list."
+  [request]
+  (let [app (app request)
+        state (request-state request)]
+    (-> (layout/fragment (for [card (drop (* view/page-size (dec (:page state))) (view/cards app state))]
+                           [view/card-view app state card {}]))
+        (assoc-in [:headers "datastar-selector"] "#cardbrowser .card-list")
+        (assoc-in [:headers "datastar-mode"] "append"))))
