@@ -332,6 +332,9 @@
                      :alt (tr-data :title card)}
                     img-attrs)])])
 
+(defn card-key [app card]
+  (str (base-image-url app card) "-" (:code card) "-" (get card :art :stock) "-" (get card :art-index 0)))
+
 (defn card-list
   "render-card returns the view for one card."
   [app state attrs render-card]
@@ -339,7 +342,7 @@
    (doall
      (for [card (cards app state)]
        (with-meta (render-card card)
-         {:key (str (base-image-url app card) "-" (:code card) "-" (get card :art :stock) "-" (get card :art-index 0))})))])
+         {:key (card-key app card)})))])
 
 (defn- query-builder [state attrs]
   (let [query (:search-query state)]
