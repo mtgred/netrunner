@@ -204,7 +204,9 @@
   (-> (:set-filter state)
       (s/replace " Cycle" "")))
 
-(defn- cards
+(def page-size 28)
+
+(defn cards
   "The cards the list shows, in order."
   [app state]
   (let [selected (selected-set-name state)
@@ -226,7 +228,7 @@
          (insert-flip-arts)
          (insert-alt-arts app alt-filter)
          (sort-by (sort-field (:sort-field state)))
-         (take (* (:page state) 28)))))
+         (take (* (:page state) page-size)))))
 
 (defn card-view
   "text shows instead of the image when given."
