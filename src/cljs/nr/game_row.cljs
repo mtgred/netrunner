@@ -1,6 +1,6 @@
 (ns nr.game-row
   (:require
-   [jinteki.utils :refer [superuser? to?]]
+   [jinteki.utils :refer [slug->format superuser? to?]]
    [jinteki.preconstructed :refer [matchup-by-key]]
    [cljc.java-time.instant :as inst]
    [cljc.java-time.duration :as duration]
@@ -11,7 +11,6 @@
    [nr.player-view :refer [player-view]]
    [nr.sounds :refer [resume-sound]]
    [jinteki.i18n :refer [tr tr-format tr-span]]
-   [nr.utils :refer [slug->format]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 

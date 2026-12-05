@@ -5,7 +5,7 @@
    [cljs.core.async :refer [<! chan put!] :as async]
    [clojure.string :as s]
    [jinteki.cards :refer [all-cards] :as cards]
-   [jinteki.utils :refer [slugify str->int]]
+   [jinteki.utils :refer [buildable-format->slug get-image-path slug->buildable-format slugify str->int]]
    [medley.core :refer [find-first]]
    [nr.account :refer [alt-art-name]]
    [nr.ajax :refer [GET]]
@@ -14,9 +14,9 @@
    [jinteki.i18n :refer [clean-input tr tr-data tr-faction tr-format tr-set
                          tr-side tr-type]]
    [nr.utils :refer [banned-span deck-points-card-span faction-icon
-                     buildable-format->slug get-image-path image-or-face influence-dots
+                     image-or-face influence-dots
                      non-game-toast render-safe-html restricted-span rotated-span
-                     set-scroll-top slug->buildable-format store-scroll-top
+                     set-scroll-top store-scroll-top
                      tr-non-game-toast]]
    [reagent.core :as r]))
 

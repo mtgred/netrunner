@@ -18,7 +18,7 @@
    [jinteki.card-backs :as card-backs]
    [jinteki.cards :refer [all-cards]]
    [jinteki.preconstructed :refer [matchup-by-key]]
-   [jinteki.utils :refer [add-cost-to-label is-tagged? select-non-nil-keys
+   [jinteki.utils :refer [add-cost-to-label get-image-path is-tagged? select-non-nil-keys
                           str->int] :as utils]
    [nr.appstate :refer [app-state current-gameid]]
    [nr.cardbrowser :refer [card-as-text]]
@@ -37,7 +37,7 @@
    [nr.sounds :refer [update-audio]]
    [jinteki.i18n :refer [tr tr-data tr-game-prompt tr-side tr-element tr-span]]
    [nr.utils :refer [banned-span card-colors-class card-colors-custom-style
-                     checkbox-button cond-button get-image-path
+                     checkbox-button cond-button
                      image-or-face map-longest precon-decklist-links
                      render-icons render-message]]
    [nr.ws :as ws]

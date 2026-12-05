@@ -4,7 +4,7 @@
     [cljs.core.async :refer [<! >! chan put! timeout go-loop] :as async]
     [clojure.string :refer [join lower-case split split-lines] :as str]
     [jinteki.cards :refer [all-cards] :as cards]
-    [jinteki.utils :refer [INFINITY constructed-format? str->int] :as utils]
+    [jinteki.utils :refer [INFINITY buildable-format->slug constructed-format? slug->buildable-format str->int] :as utils]
     [jinteki.validator :as validator]
     [nr.ajax :refer [DELETE GET POST PUT]]
     [nr.appstate :refer [app-state]]
@@ -13,9 +13,9 @@
     [nr.deck-status :refer [deck-status-span]]
     [jinteki.i18n :refer [tr tr-span tr-element tr-faction tr-format tr-side tr-sort-order tr-type tr-data]]
     [nr.utils :refer [alliance-dots banned-span cond-button
-                      deck-points-card-span dots-html buildable-format->slug format-date-time
+                      deck-points-card-span dots-html format-date-time
                       influence-dot influence-dots mdy-formatter non-game-toast
-                      restricted-span rotated-span set-scroll-top slug->buildable-format store-scroll-top render-message safe-divide]]
+                      restricted-span rotated-span set-scroll-top store-scroll-top render-message safe-divide]]
     [nr.ws :as ws]
     [reagent-modals.modals :as reagent-modals]
     [reagent.core :as r]))

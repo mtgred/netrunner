@@ -10,7 +10,6 @@
    [goog.string :as gstring]
    [goog.string.format]
    [nr.appstate :refer [app-state]]
-   [flatland.ordered.map :refer [ordered-map]]
    [reagent.dom :as rd]
    [reagent.dom.server :as rdom-server]))
 
@@ -135,38 +134,6 @@
       (cons
         (apply f (map #(if (seq %) (first %) default) colls))
         (apply map-longest f default (map rest colls))))))
-
-(def slug->format
-  (ordered-map
-   "standard" "Standard"
-   "startup" "Startup"
-   "eternal" "Eternal"
-   "system-gateway" "System Gateway"
-   "core" "Core"
-   "quick-draft" "Quick Draft"
-   "throwback" "Throwback"
-   "chimera" "Chimera"
-   "preconstructed" "Preconstructed"
-   "casual" "Casual"))
-
-(def slug->buildable-format
-  (dissoc slug->format "preconstructed" "chimera"))
-
-(def format->slug
-  (ordered-map
-   "Standard" "standard"
-   "Startup" "startup"
-   "Eternal" "eternal"
-   "System Gateway" "system-gateway"
-   "Core" "core"
-   "Quick Draft" "quick-draft"
-   "Throwback" "throwback"
-   "Chimera" "chimera"
-   "Preconstructed" "preconstructed"
-   "Casual" "casual"))
-
-(def buildable-format->slug
-  (dissoc format->slug "Preconstructed" "Chimera"))
 
 (defn regex-escape
   "Escape characters in a string which have special meanings in regexes"
@@ -479,26 +446,6 @@
   (when node
     (let [h (.-scrollTop node)]
       (reset! scroll-top-atom h))))
-
-(defn get-image-path
-  "Image search priority: Resolution > Language > Art. Always returns an array."
-  ([images lang res art] (get-image-path images lang res art 0))
-  ([images lang res art depth]
-   (when (< depth 4)
-     (let [result (or (get-in images [lang res art])
-                      ;; try to downgrade the res first
-                      (and (not= res :default)
-                           (get-image-path images lang :default art (inc depth)))
-                      ;; try to downgrade the language second
-                      (and (not= lang :en)
-                           (get-image-path images :en res art (inc depth)))
-                      ;; try to downgrade the art last
-                      (and (not= art :stock)
-                           (get-image-path images lang res :stock (inc depth)))
-                      ;; fallback if on 0 depth only
-                      (and (zero? depth)
-                           "img/missing.png"))]
-       (when result (if (sequential? result) result [result]))))))
 
 (defn image-or-face [card]
   (cond
