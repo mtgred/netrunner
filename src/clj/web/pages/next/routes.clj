@@ -2,7 +2,9 @@
   (:require
    [clojure.string :as str]
    [reitit.ring :as ring]
+   [ring.middleware.anti-forgery :refer [wrap-anti-forgery]]
    [views.landing :refer [landing]]
+   [web.auth :as auth]
    [web.pages.next.about :as about]
    [web.pages.next.cards :as cards]
    [web.pages.next.layout :as layout]))
@@ -36,5 +38,9 @@
 (defn mpa-routes []
   (ring/router
     (conj (vec (for [[route content] pages]
-                 [(next-path route) {:get #(layout/page % route next-path (content %))}]))
-          ["/next/cards/page" {:get #'cards/page-handler}])))
+                 [(next-path route) {:get #(layout/page % route next-path (content %))
+                                     :middleware [wrap-anti-forgery]}]))
+          ["/next/cards/page" {:get #'cards/page-handler}]
+          ["/next/cards/select-art" {:post #(let [[request toast] (cards/save-art %)]
+                                              (layout/page-with-toast request "/cards" next-path (cards/content request) toast))
+                                     :middleware [wrap-anti-forgery auth/wrap-authentication-required]}])))

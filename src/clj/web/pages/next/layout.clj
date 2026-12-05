@@ -1,6 +1,7 @@
 (ns web.pages.next.layout
   (:require
    [hiccup2.core :as h]
+   [ring.middleware.anti-forgery :as anti-forgery]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [starfederation.datastar.clojure.api :as d*]
    [starfederation.datastar.clojure.brotli :as brotli]
@@ -94,6 +95,8 @@
           [:style "@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }"]
           [:script {:type "module" :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"}]]
          [:body
+          [:div#sente-csrf-token {:style {:display "hidden"}
+                                  :data-csrf-token (force anti-forgery/*anti-forgery-token*)}]
           [:div#main-content
            (expand
              [:<>
