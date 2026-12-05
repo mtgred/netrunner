@@ -182,7 +182,7 @@
 (defn tr-room-type [s] (tr [:lobby_type s] {:type (clean-input s)}))
 (defn tr-pronouns [s] (tr [:pronouns s] {:pronoun (clean-input s)}))
 (defn tr-set [s]
-  (let [s (if (#{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} (first s))
+  (let [s (if (#{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} (str (first s)))
             (str "a" s)
             s)]
     (tr [:set_name s] {:name (clean-input s)})))
