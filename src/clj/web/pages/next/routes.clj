@@ -4,6 +4,7 @@
    [reitit.ring :as ring]
    [views.landing :refer [landing]]
    [web.pages.next.about :as about]
+   [web.pages.next.cards :as cards]
    [web.pages.next.layout :as layout]))
 
 (defn- nyi [{uri :uri}]
@@ -15,7 +16,7 @@
 (def pages
   {"/" (fn [_] [landing])
    "/chat" nyi
-   "/cards" nyi
+   "/cards" #'cards/content
    "/deckbuilder" nyi
    "/play" nyi
    "/help" nyi
