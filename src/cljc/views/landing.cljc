@@ -1,4 +1,4 @@
-(ns nr.landing
+(ns views.landing
   (:require
    [jinteki.i18n :refer [tr-element tr-element-with-embedded-content tr-span]]))
 

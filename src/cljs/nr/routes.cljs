@@ -9,7 +9,7 @@
    [nr.deckbuilder :refer [deck-builder]]
    [nr.gameboard.board :refer [gameboard]]
    [nr.help :refer [help]]
-   [nr.landing :refer [landing]]
+   [views.landing :refer [landing]]
    [nr.lobby :refer [game-lobby]]
    [nr.stats :refer [stats]]
    [nr.tournament :refer [tournament]]
