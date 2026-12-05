@@ -12,10 +12,9 @@
     [nr.cardbrowser :refer [cards-channel image-url] :as cb]
     [nr.deck-status :refer [deck-status-span]]
     [jinteki.i18n :refer [tr tr-span tr-element tr-faction tr-format tr-side tr-sort-order tr-type tr-data]]
-    [nr.utils :refer [alliance-dots banned-span cond-button
-                      deck-points-card-span dots-html format-date-time
-                      influence-dot influence-dots mdy-formatter non-game-toast
-                      restricted-span rotated-span set-scroll-top store-scroll-top render-message safe-divide]]
+    [nr.utils :refer [cond-button format-date-time mdy-formatter non-game-toast
+                      set-scroll-top store-scroll-top render-message safe-divide]]
+    [views.utils :refer [alliance-dots banned-span deck-points-card-span dots-html influence-dot influence-dots restricted-span rotated-span]]
     [nr.ws :as ws]
     [reagent-modals.modals :as reagent-modals]
     [reagent.core :as r]

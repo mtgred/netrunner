@@ -36,10 +36,11 @@
    [nr.gameboard.state :refer [game-state not-spectator? replay-side]]
    [nr.sounds :refer [update-audio]]
    [jinteki.i18n :refer [tr tr-data tr-game-prompt tr-side tr-element tr-span]]
-   [nr.utils :refer [banned-span card-colors-class card-colors-custom-style
+   [nr.utils :refer [card-colors-class card-colors-custom-style
                      checkbox-button cond-button
                      image-or-face map-longest precon-decklist-links
-                     render-icons render-message]]
+                     render-message]]
+   [views.utils :refer [banned-span render-icons]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 

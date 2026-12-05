@@ -10,9 +10,10 @@
    [views.avatar :refer [avatar]]
    [nr.end-of-game-stats :refer [build-game-stats]]
    [jinteki.i18n :refer [tr tr-format tr-room-type tr-side]]
-   [nr.utils :refer [day-word-with-time-formatter faction-icon format-date-time
+   [nr.utils :refer [day-word-with-time-formatter format-date-time
                      notnum->zero safe-divide player-highlight-option-class
                      render-message render-player-highlight set-scroll-top store-scroll-top]]
+   [views.utils :refer [faction-icon]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 

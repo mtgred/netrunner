@@ -5,8 +5,8 @@
    [clojure.string :as s]
    [nr.ajax :refer [DELETE GET POST PUT]]
    [nr.appstate :refer [app-state]]
-   [nr.utils :refer [format-date-time ISO-ish-formatter non-game-toast
-                     render-icons]]
+   [nr.utils :refer [format-date-time ISO-ish-formatter non-game-toast]]
+   [views.utils :refer [render-icons]]
    [nr.ws :as ws]
    [reagent.core :as r]
    [taoensso.sente :as sente]))

@@ -2,7 +2,7 @@
   (:require
    [nr.appstate :refer [app-state]]
    [jinteki.i18n :refer [tr tr-span tr-element]]
-   [nr.utils :refer [render-icons]]))
+   [views.utils :refer [render-icons]]))
 
 (defn- bullet
   [tag tr-vec]

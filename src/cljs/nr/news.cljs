@@ -3,8 +3,8 @@
   (:require
    [cljs.core.async :refer [<!]]
    [nr.ajax :refer [GET]]
-   [nr.utils :refer [day-word-with-time-formatter format-date-time
-                     render-icons]]
+   [nr.utils :refer [day-word-with-time-formatter format-date-time]]
+   [views.utils :refer [render-icons]]
    [reagent.core :as r]))
 
 (def news-state (r/atom {}))

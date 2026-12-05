@@ -11,11 +11,11 @@
    [nr.appstate :refer [app-state]]
    [nr.local-storage :as ls]
    [jinteki.i18n :refer [tr tr-data tr-format tr-set tr-type]]
-   [nr.utils :refer [banned-span deck-points-card-span faction-icon
-                     image-or-face influence-dots
-                     non-game-toast render-safe-html restricted-span rotated-span
+   [nr.utils :refer [image-or-face
+                     non-game-toast
                      set-scroll-top store-scroll-top
                      tr-non-game-toast]]
+   [views.utils :refer [banned-span deck-points-card-span faction-icon influence-dots render-safe-html restricted-span rotated-span]]
    [reagent.core :as r]
    [views.cardbrowser :as view]))
 

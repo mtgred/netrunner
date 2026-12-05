@@ -2,7 +2,8 @@
   (:require [reagent.core :as r]
             [views.avatar :refer [avatar]]
             [jinteki.i18n :refer [tr tr-span tr-side]]
-            [nr.utils :refer [faction-icon notnum->zero num->percent]]))
+            [nr.utils :refer [notnum->zero num->percent]]
+            [views.utils :refer [faction-icon]]))
 
 (defn user-status-span
   "Returns a [:span] showing players game completion rate"
