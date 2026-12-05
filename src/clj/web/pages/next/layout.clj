@@ -1,6 +1,9 @@
 (ns web.pages.next.layout
   (:require
    [hiccup2.core :as h]
+   [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
+   [starfederation.datastar.clojure.api :as d*]
+   [starfederation.datastar.clojure.brotli :as brotli]
    [views.auth-menu :refer [auth-menu]]
    [views.navbar :refer [navbar]]
    [web.utils :refer [html-response]]
@@ -46,6 +49,28 @@
     "/css/netrunner.css"
     (str "/css/netrunner.css?v=" @frontend-version)))
 
+(def ^:private hide-toast
+  "el.animate({opacity: [getComputedStyle(el).opacity, 0]}, 1000).finished.then(() => el.remove())")
+
+(defn toast
+  "A toast like the SPA's toastr ones. type is success, info, warning or error."
+  [type content]
+  [:div {:class (str "toast toast-" type)
+         :aria-live "polite"
+         :data-init (str "el.animate({opacity: [0, getComputedStyle(el).opacity]}, 300); setTimeout(() => "
+                         hide-toast ", 3000)")
+         :data-on:click hide-toast}
+   [:div.toast-message content]])
+
+(defn- sse-response
+  "hk-gen/->sse-response, brotli compressed when the browser accepts it."
+  [request opts]
+  (hk-gen/->sse-response
+    request
+    (assoc opts hk-gen/write-profile (if (re-find #"\bbr\b" (get-in request [:headers "accept-encoding"] ""))
+                                       (brotli/->brotli-profile)
+                                       hk-gen/basic-profile))))
+
 (defn page
   [{user :user server-mode :system/server-mode} route href content]
   (html-response
@@ -74,5 +99,18 @@
               [:div#auth-forms]
               [:div#main
                [:div.item content]]])]
+          [:div#toast-container.toast-card {:data-ignore-morph ""}]
           [:script {:src "https://code.jquery.com/jquery-2.1.1.min.js"}]
           [:script {:src "https://maxcdn.bootstrapcdn.com/bootstrap/3.2.0/js/bootstrap.min.js"}]]]))))
+
+(defn page-with-toast
+  "page for Datastar to morph in, then toast appended to #toast-container. Morphs skip that
+  container, so toasts outlive them."
+  [request route href content toast]
+  (sse-response
+    request
+    {hk-gen/on-open
+     (fn [sse]
+       (d*/patch-elements! sse (:body (page request route href content)))
+       (d*/patch-elements! sse (str (h/html (expand toast))) {d*/selector "#toast-container" d*/patch-mode d*/pm-append})
+       (d*/close-sse! sse))}))

@@ -49,6 +49,8 @@
                  [crypto-password "0.3.0"]
                  [digest "1.4.10"]
                  [http-kit "2.9.0-RC1"]
+                 [dev.data-star.clojure/http-kit "1.0.0-RC13"]
+                 [dev.data-star.clojure/brotli "1.0.0-RC13"]
                  [com.draines/postal "2.0.5"]
                  [throttler "1.0.1"]
                  [reagent "1.3.0"]
