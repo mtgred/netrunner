@@ -1,0 +1,34 @@
+(ns web.pages.next.routes
+  (:require
+   [clojure.string :as str]
+   [reitit.ring :as ring]
+   [web.pages.next.layout :as layout]))
+
+(defn- nyi [{uri :uri}]
+  [:div.page-container
+   [:div.panel.content-page.blue-shade
+    [:h3 "Not yet implemented"]
+    [:p [:a {:href (or (not-empty (str/replace-first uri #"^/next" "")) "/")} "Go to the current page"]]]])
+
+(def pages
+  {"/" nyi
+   "/chat" nyi
+   "/cards" nyi
+   "/deckbuilder" nyi
+   "/play" nyi
+   "/help" nyi
+   "/account" nyi
+   "/stats" nyi
+   "/about" nyi
+   "/tournament" nyi
+   "/admin" nyi
+   "/users" nyi
+   "/prizes" nyi})
+
+(defn- next-path [route]
+  (if (= "/" route) "/next" (str "/next" route)))
+
+(defn mpa-routes []
+  (ring/router
+    (vec (for [[route content] pages]
+           [(next-path route) {:get #(layout/page % (content %))}]))))

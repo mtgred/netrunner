@@ -21,6 +21,7 @@
    [web.decks :as decks]
    [web.game-api :as game-api]
    [web.pages :as pages]
+   [web.pages.next.routes :refer [mpa-routes]]
    [web.stats :as stats]
    [web.tournament :as tournament]
    [web.prizes :as prizes]
@@ -30,12 +31,12 @@
 
 (def paths ["" "chat" "cards" "deckbuilder" "play" "help" "account" "stats" "about" "tournament" "admin" "users" "prizes"])
 
-(defn base-routes []
+(defn spa-routes []
   (ring/router
     (mapv (fn [path] [(str "/" path) {:get pages/index-page :middleware [wrap-anti-forgery]}]) paths)))
 
 (comment
-  ((ring/ring-handler (base-routes)) {:request-method :get :uri "/"})
+  ((ring/ring-handler (spa-routes)) {:request-method :get :uri "/"})
   )
 
 ;; Taken from puppetlabs/ring-middleware
@@ -150,8 +151,8 @@
     (apply merge (map r/options routes))))
 
 (comment
-  (r/routes (merge-routes (base-routes) (api-routes)))
-  ((ring/ring-handler (merge-routes (base-routes) (api-routes))) {:request-method :get :uri "/play"})
+  (r/routes (merge-routes (spa-routes) (api-routes) (mpa-routes)))
+  ((ring/ring-handler (merge-routes (spa-routes) (api-routes) (mpa-routes))) {:request-method :get :uri "/play"})
   )
 
 (defn make-default-routes []
@@ -198,13 +199,13 @@
 
 (defn make-app [system]
   (ring/ring-handler
-    (merge-routes (base-routes) (api-routes))
+    (merge-routes (spa-routes) (api-routes) (mpa-routes))
     (make-default-routes)
     (make-middleware system)))
 
 (defn make-dev-app [system]
   (ring/ring-handler
-    (merge-routes (base-routes) (api-routes))
+    (merge-routes (spa-routes) (api-routes) (mpa-routes))
     (make-default-routes)
     (update (make-middleware system) :middleware #(vec (cons wrap-stacktrace %)))))
 

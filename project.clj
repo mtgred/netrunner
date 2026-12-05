@@ -47,7 +47,7 @@
                  [buddy/buddy-auth "3.0.1"]
                  [crypto-password "0.3.0"]
                  [digest "1.4.10"]
-                 [http-kit "2.7.0"]
+                 [http-kit "2.9.0-RC1"]
                  [com.draines/postal "2.0.5"]
                  [throttler "1.0.1"]
                  [reagent "1.3.0"]
