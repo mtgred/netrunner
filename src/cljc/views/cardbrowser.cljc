@@ -4,8 +4,10 @@
   (:require
    [clojure.string :as s]
    [jinteki.i18n :refer [clean-input tr tr-data tr-faction tr-format tr-set tr-side tr-type]]
-   [jinteki.utils :refer [buildable-format->slug get-image-path slugify]]
-   [medley.core :refer [find-first]]))
+   [jinteki.utils :refer [buildable-format->slug get-image-path slug->buildable-format slugify]]
+   [medley.core :refer [find-first]]
+   [views.utils :refer [banned-span deck-points-card-span faction-icon influence-dots
+                        render-safe-html restricted-span]]))
 
 (def initial-state
   {:search-query ""
@@ -134,6 +136,93 @@
               code (keyword (:code card))
               desired-card-properties (desired-card-image-properties app code)]
           (= curr-card-properties desired-card-properties))))
+
+(defn- text-class-for-status
+  [status]
+  (cond (:legal status) "legal"
+        (:rotated status) "casual"
+        (:banned status) "invalid"))
+
+(defn- alt-art-name
+  [app version]
+  (let [alt (first (filter #(= (name version) (:version %)) (:alt-info app)))]
+    (get alt :name "Official")))
+
+(defn card-as-text
+  "Generate text html representation a card. select-art returns the Select Art button's
+  attributes for a card."
+  [app card show-extra-info select-art]
+  (let [title (tr-data :title card)
+        icon (faction-icon (:faction card) title)
+        uniq (when (:uniqueness card) "◆ ")
+        subtypes (or (tr-data :keywords card)
+                     (when (seq (:subtypes card))
+                       (s/join " - " (tr-data :subtypes card)))
+                     (tr-data :subtype card))
+        impl (when (and (:implementation card)
+                        (not (#{:full "full"} (:implementation card))))
+               (:implementation card))]
+    [:div
+     [:h4 uniq title icon
+      (when-let [influence (:factioncost card)]
+        (when-let [faction (:faction card)]
+           [:span.influence
+            {:class (slugify faction)
+             :title (str (tr [:card-browser_influence "Influence"] {:influence influence}))}
+            (influence-dots influence)]))]
+     (when-let [memory (:memoryunits card)]
+       (if (< memory 3)
+         [:div.anr-icon {:class (str "mu" memory)} ""]
+         [:div.heading (tr [:card-browser_memory "Memory"] {:memory memory}) [:span.anr-icon.mu]]))
+     (when-let [cost (:cost card)]
+       [:div.heading (tr [:card-browser_cost "Cost"] {:cost cost})])
+     (when-let [trash-cost (:trash card)]
+       [:div.heading (tr [:card-browser_trash-cost "Trash cost"] {:trash-cost trash-cost})])
+     (when-let [strength (:strength card)]
+       [:div.heading (tr [:card-browser_strength "Strength"] {:strength strength})])
+     (when-let [requirement (:advancementcost card)]
+       [:div.heading (tr [:card-browser_advancement "Advancement requirement"] {:requirement requirement})])
+     (when-let [agenda-point (:agendapoints card)]
+       [:div.heading (tr [:card-browser_agenda-points "Agenda points"] {:points agenda-point})])
+     (when-let [min-deck-size (:minimumdecksize card)]
+       [:div.heading (tr [:card-browser_min-deck-size "Minimum deck size"] {:min-deck-size min-deck-size})])
+     (when-let [influence-limit (:influencelimit card)]
+       [:div.heading (tr [:card-browser_inf-limit "Influence limit"] {:inf-limit influence-limit})])
+
+     (when impl
+       [:div.heading (tr [:card-browser_implementation-note "Implementation note"] {:impl impl})])
+
+     [:div.text.card-body
+      [:p [:span.type (tr-type (:type card))]
+       (if-not subtypes "" (str ": " subtypes))]
+      [:pre (render-safe-html (tr-data :text (get (:all-cards app) (:title card))))]
+
+      (when show-extra-info
+        [:<>
+         [:div.formats
+          (doall (for [[k name] (-> slug->buildable-format butlast)]
+                   (let [status (get-in card [:format (keyword k)] "unknown")
+                         c (text-class-for-status status)]
+                     ^{:key k}
+                     [:div.format-item {:class c} (tr-format name)
+                      (cond (:banned status) [banned-span]
+                            (:restricted status) [restricted-span]
+                            (:rotated status) [restricted-span]
+                            (:points status) (deck-points-card-span (:points status)))])))]
+
+         [:div.pack
+          (when-let [pack (tr-set (:setname card))]
+            (when-let [number (:number card)]
+              (str pack " " number
+                   (when-let [art (:art card)]
+                     (str " [" (alt-art-name app art) "]")))))]
+         (when (show-alt-art? app)
+           (if (selected-alt-art app card)
+             [:div.selected-alt (tr [:card-browser_selected-art "Selected Alt Art"])]
+             (when (or (:art card) (:previous-versions card) (:future-version card))
+               [:button.alt-art-selector
+                (select-art card)
+                (tr [:card-browser_select-art "Select Art"])])))])]]))
 
 (defn types [side]
   (let [runner-types ["Identity" "Program" "Hardware" "Resource" "Event"]
@@ -342,6 +431,24 @@
    [sort-by-builder attrs]
    [dropdown-builder app state attrs]
    [clear-filters attrs]])
+
+(defn art-info [app state]
+  (let [selected (:selected-card state)]
+    (when (and selected (:art selected))
+      (let [art (name (:art selected))
+            alts (:alt-info app)
+            info (first (filter #(= (:version %) art) alts))
+            blurb (:artist-blurb info)
+            about (:artist-about info)
+            link (:artist-link info)]
+        (when blurb
+          [:div.panel.green-shade.artist-blurb
+           [:h4 (tr [:card-browser_artist-info "Artist Info"])]
+           [:div blurb]
+           (when (and about (not= about blurb))
+             [:div about])
+           (when link
+             [:a {:href link} (tr [:card-browser_more-info "More Info"])])])))))
 
 (defn card-browser [attrs filters art-info card-list]
   [:div#cardbrowser.cardbrowser attrs

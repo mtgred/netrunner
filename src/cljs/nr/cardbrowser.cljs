@@ -5,17 +5,15 @@
    [cljs.core.async :refer [<! chan put!] :as async]
    [clojure.string :as s]
    [jinteki.cards :refer [all-cards] :as cards]
-   [jinteki.utils :refer [get-image-path slug->buildable-format slugify]]
-   [nr.account :refer [alt-art-name]]
+   [jinteki.utils :refer [get-image-path]]
+   [nr.account]
    [nr.ajax :refer [GET]]
    [nr.appstate :refer [app-state]]
    [nr.local-storage :as ls]
-   [jinteki.i18n :refer [tr tr-data tr-format tr-set tr-type]]
    [nr.utils :refer [image-or-face
                      non-game-toast
                      set-scroll-top store-scroll-top
                      tr-non-game-toast]]
-   [views.utils :refer [banned-span deck-points-card-span faction-icon influence-dots render-safe-html restricted-span rotated-span]]
    [reagent.core :as r]
    [views.cardbrowser :as view]))
 
@@ -137,86 +135,10 @@
     (swap! app-state assoc-in [:options :alt-arts] new-alts)
     (nr.account/post-options (partial post-response))))
 
-(defn- text-class-for-status
-  [status]
-  (cond (:legal status) "legal"
-        (:rotated status) "casual"
-        (:banned status) "invalid"))
-
 (defn card-as-text
-  "Generate text html representation a card"
   [card show-extra-info]
-  (let [title (tr-data :title card)
-        icon (faction-icon (:faction card) title)
-        uniq (when (:uniqueness card) "◆ ")
-        subtypes (or (tr-data :keywords card)
-                     (when (seq (:subtypes card))
-                       (s/join " - " (tr-data :subtypes card)))
-                     (tr-data :subtype card))
-        impl (when (and (:implementation card)
-                        (not (#{:full "full"} (:implementation card))))
-               (:implementation card))]
-    [:div
-     [:h4 uniq title icon
-      (when-let [influence (:factioncost card)]
-        (when-let [faction (:faction card)]
-           [:span.influence
-            {:class (slugify faction)
-             :title (str (tr [:card-browser_influence "Influence"] {:influence influence}))}
-            (influence-dots influence)]))]
-     (when-let [memory (:memoryunits card)]
-       (if (< memory 3)
-         [:div.anr-icon {:class (str "mu" memory)} ""]
-         [:div.heading (tr [:card-browser_memory "Memory"] {:memory memory}) [:span.anr-icon.mu]]))
-     (when-let [cost (:cost card)]
-       [:div.heading (tr [:card-browser_cost "Cost"] {:cost cost})])
-     (when-let [trash-cost (:trash card)]
-       [:div.heading (tr [:card-browser_trash-cost "Trash cost"] {:trash-cost trash-cost})])
-     (when-let [strength (:strength card)]
-       [:div.heading (tr [:card-browser_strength "Strength"] {:strength strength})])
-     (when-let [requirement (:advancementcost card)]
-       [:div.heading (tr [:card-browser_advancement "Advancement requirement"] {:requirement requirement})])
-     (when-let [agenda-point (:agendapoints card)]
-       [:div.heading (tr [:card-browser_agenda-points "Agenda points"] {:points agenda-point})])
-     (when-let [min-deck-size (:minimumdecksize card)]
-       [:div.heading (tr [:card-browser_min-deck-size "Minimum deck size"] {:min-deck-size min-deck-size})])
-     (when-let [influence-limit (:influencelimit card)]
-       [:div.heading (tr [:card-browser_inf-limit "Influence limit"] {:inf-limit influence-limit})])
-
-     (when impl
-       [:div.heading (tr [:card-browser_implementation-note "Implementation note"] {:impl impl})])
-
-     [:div.text.card-body
-      [:p [:span.type (tr-type (:type card))]
-       (if-not subtypes "" (str ": " subtypes))]
-      [:pre (render-safe-html (tr-data :text (get @all-cards (:title card))))]
-
-      (when show-extra-info
-        [:<>
-         [:div.formats
-          (doall (for [[k name] (-> slug->buildable-format butlast)]
-                   (let [status (get-in card [:format (keyword k)] "unknown")
-                         c (text-class-for-status status)]
-                     ^{:key k}
-                     [:div.format-item {:class c} (tr-format name)
-                      (cond (:banned status) [banned-span]
-                            (:restricted status) [restricted-span]
-                            (:rotated status) [restricted-span]
-                            (:points status) (deck-points-card-span (:points status)))])))]
-
-         [:div.pack
-          (when-let [pack (tr-set (:setname card))]
-            (when-let [number (:number card)]
-              (str pack " " number
-                   (when-let [art (:art card)]
-                     (str " [" (alt-art-name art) "]")))))]
-         (when (show-alt-art?)
-           (if (view/selected-alt-art @app-state card)
-             [:div.selected-alt (tr [:card-browser_selected-art "Selected Alt Art"])]
-             (when (or (:art card) (:previous-versions card) (:future-version card))
-               [:button.alt-art-selector
-                {:on-click #(select-alt-art card)}
-                (tr [:card-browser_select-art "Select Art"])])))])]]))
+  [view/card-as-text (assoc @app-state :all-cards @all-cards) card show-extra-info
+   (fn [card] {:on-click #(select-alt-art card)})])
 
 (defn handle-scroll [_ state]
   (let [$cardlist (js/$ ".card-list")
@@ -276,23 +198,8 @@
 (defn- filters [state]
   [view/filters @app-state @state (filter-attrs state)])
 
-(defn art-info [state]
-  (let [selected (r/cursor state [:selected-card])]
-    (when (and @selected (:art @selected))
-      (let [art (name (:art @selected))
-            alts (:alt-info @app-state)
-            info (first (filter #(= (:version %) art) alts))
-            blurb (:artist-blurb info)
-            about (:artist-about info)
-            link (:artist-link info)]
-        (when blurb
-          [:div.panel.green-shade.artist-blurb
-           [:h4 (tr [:card-browser_artist-info "Artist Info"])]
-           [:div blurb]
-           (when (and about (not= about blurb))
-             [:div about])
-           (when link
-             [:a {:href link} (tr [:card-browser_more-info "More Info"])])])))))
+(defn- art-info [state]
+  [view/art-info @app-state @state])
 
 (defn card-browser []
   (let [state (r/atom view/initial-state)
