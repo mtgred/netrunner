@@ -137,6 +137,21 @@
               desired-card-properties (desired-card-image-properties app code)]
           (= curr-card-properties desired-card-properties))))
 
+;; Alts can only be set on the most recent version of a card
+;; So if the card has a :future-version key, we apply the alt to
+;; that card, setting the alt to the code of the old card.
+(defn alt-arts-with
+  "alts with card's art selected."
+  [alts card]
+  (let [is-old-card (contains? card :future-version)
+        art (:art card)
+        code-kw (keyword (:future-version card (:code card)))
+        alt-index (get card :art-index 0)]
+    (cond
+      (keyword? art) (assoc alts code-kw [(name art) alt-index])
+      is-old-card (assoc alts code-kw (:code card))
+      :else (dissoc alts code-kw))))
+
 (defn- text-class-for-status
   [status]
   (cond (:legal status) "legal"

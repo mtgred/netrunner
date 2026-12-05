@@ -123,17 +123,8 @@
     (tr-non-game-toast [:card-browser_update-failure "Failed to Update Art"] "error" nil)))
 
 (defn- select-alt-art [card]
-  (let [is-old-card (contains? card :future-version)
-        art (:art card)
-        code-kw (keyword (:future-version card (:code card)))
-        alts (:alt-arts (:options @app-state))
-        alt-index (get card :art-index 0)
-        new-alts (cond
-                   (keyword? art) (assoc alts code-kw [(name art) alt-index])
-                   is-old-card (assoc alts code-kw (:code card))
-                   :else (dissoc alts code-kw))]
-    (swap! app-state assoc-in [:options :alt-arts] new-alts)
-    (nr.account/post-options (partial post-response))))
+  (swap! app-state update-in [:options :alt-arts] view/alt-arts-with card)
+  (nr.account/post-options (partial post-response)))
 
 (defn card-as-text
   [card show-extra-info]
