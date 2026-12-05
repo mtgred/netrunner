@@ -1,6 +1,8 @@
 (ns web.pages.next.layout
   (:require
    [hiccup2.core :as h]
+   [views.auth-menu :refer [auth-menu]]
+   [views.navbar :refer [navbar]]
    [web.utils :refer [html-response]]
    [web.versions :refer [frontend-version]]))
 
@@ -45,7 +47,7 @@
     (str "/css/netrunner.css?v=" @frontend-version)))
 
 (defn page
-  [{server-mode :system/server-mode} content]
+  [{user :user server-mode :system/server-mode} route href content]
   (html-response
     200
     (str
@@ -63,7 +65,14 @@
           [:script {:type "module" :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"}]]
          [:body
           [:div#main-content
-           [:div#main
-            [:div.item (expand content)]]]
+           (expand
+             [:<>
+              [:nav.topnav.blue-shade
+               [:div#left-menu [navbar {:user user} route href]]
+               [:div#right-menu [auth-menu user {}]]
+               [:div#status]]
+              [:div#auth-forms]
+              [:div#main
+               [:div.item content]]])]
           [:script {:src "https://code.jquery.com/jquery-2.1.1.min.js"}]
           [:script {:src "https://maxcdn.bootstrapcdn.com/bootstrap/3.2.0/js/bootstrap.min.js"}]]]))))

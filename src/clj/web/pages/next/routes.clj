@@ -25,10 +25,12 @@
    "/users" nyi
    "/prizes" nyi})
 
-(defn- next-path [route]
+(defn- next-path
+  "TODO(spa removal): remove this and the navbar href arg"
+  [route]
   (if (= "/" route) "/next" (str "/next" route)))
 
 (defn mpa-routes []
   (ring/router
     (vec (for [[route content] pages]
-           [(next-path route) {:get #(layout/page % (content %))}]))))
+           [(next-path route) {:get #(layout/page % route next-path (content %))}]))))
