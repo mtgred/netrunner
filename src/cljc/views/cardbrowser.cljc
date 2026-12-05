@@ -189,6 +189,8 @@
                    (s/includes? (:normalizedtitle %) lcquery))
               cards))))
 
+(def sort-fields ["Faction" "Name" "Type" "Influence" "Cost" "Set number"])
+
 (defn- sort-field [fieldname]
   (case fieldname
     "Name" :title
@@ -264,7 +266,7 @@
    [:h4 (tr [:card-browser-form_sort "Sort by"])]
    [:select (attrs :sort-field)
     (doall
-     (for [field ["Faction" "Name" "Type" "Influence" "Cost" "Set number"]]
+     (for [field sort-fields]
        [:option {:value field
                  :key field}
         (tr [:card-browser-form_sort-by field] {:by (clean-input field)})]))]])
@@ -339,8 +341,8 @@
    [dropdown-builder app state attrs]
    [clear-filters attrs]])
 
-(defn card-browser [filters art-info card-list]
-  [:div#cardbrowser.cardbrowser
+(defn card-browser [attrs filters art-info card-list]
+  [:div#cardbrowser.cardbrowser attrs
    [:div.cardbrowser-bg]
    [:div.card-info
     filters

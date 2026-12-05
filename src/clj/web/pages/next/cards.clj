@@ -22,7 +22,7 @@
 (defn content [request]
   (let [app (app request)
         state view/initial-state]
-    [view/card-browser
+    [view/card-browser {}
      [view/filters app state (constantly {})]
      nil
      [view/card-list app state {} #(vector view/card-view app state % {})]]))

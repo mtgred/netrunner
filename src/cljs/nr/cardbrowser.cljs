@@ -299,7 +299,7 @@
         scroll-top (atom 0)]
 
     (fn []
-      [view/card-browser
+      [view/card-browser {}
        [filters state]
        [art-info state]
        [card-list-view state scroll-top]])))
