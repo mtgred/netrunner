@@ -11,7 +11,7 @@
    [nr.ajax :refer [DELETE GET POST PUT]]
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [valid-email?]]
-   [nr.avatar :refer [avatar]]
+   [views.avatar :refer [avatar]]
    [nr.local-storage :as ls]
    [nr.sounds :refer [bespoke-sounds play-sfx random-sound select-random-from-grouping]]
    [jinteki.i18n :as i18n :refer [tr tr-span tr-element tr-format]]

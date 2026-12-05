@@ -1,6 +1,6 @@
 (ns nr.player-view
   (:require [reagent.core :as r]
-            [nr.avatar :refer [avatar]]
+            [views.avatar :refer [avatar]]
             [jinteki.i18n :refer [tr tr-span tr-side]]
             [nr.utils :refer [faction-icon notnum->zero num->percent]]))
 

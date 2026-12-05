@@ -4,7 +4,7 @@
    [jinteki.utils :refer [command-info]]
    [jinteki.cards :refer [all-cards]]
    [nr.appstate :refer [app-state current-gameid]]
-   [nr.avatar :refer [avatar]]
+   [views.avatar :refer [avatar]]
    [nr.gameboard.actions :refer [send-command]]
    [nr.gameboard.card-preview :refer [card-preview-mouse-out
                                       card-preview-mouse-over zoom-channel]]

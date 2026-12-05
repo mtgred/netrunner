@@ -1,4 +1,6 @@
-(ns nr.avatar)
+(ns views.avatar
+  (:require
+   [views.utils :refer [bounded-memoize]]))
 
 (defn avatar-impl [{:keys [emailhash username]} opts]
   (when emailhash
@@ -6,4 +8,4 @@
      {:src (str "https://www.gravatar.com/avatar/" emailhash "?d=retro&s=" (get-in opts [:opts :size]))
       :alt username}]))
 
-(def avatar (memoize avatar-impl))
+(def avatar (bounded-memoize avatar-impl))

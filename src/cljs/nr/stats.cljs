@@ -7,7 +7,7 @@
    [nr.ajax :refer [DELETE GET]]
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [authenticated] :as auth]
-   [nr.avatar :refer [avatar]]
+   [views.avatar :refer [avatar]]
    [nr.end-of-game-stats :refer [build-game-stats]]
    [jinteki.i18n :refer [tr tr-format tr-room-type tr-side]]
    [nr.utils :refer [day-word-with-time-formatter faction-icon format-date-time

@@ -5,10 +5,9 @@
    [clojure.string :refer [lower-case]]
    [nr.ajax :refer [GET POST]]
    [nr.appstate :refer [app-state]]
-   [nr.avatar :refer [avatar]]
    [nr.local-storage :as ls]
-   [jinteki.i18n :refer [tr tr-span]]
-   [reagent.core :as r]))
+   [reagent.core :as r]
+   [views.auth-menu :as view]))
 
 (defn authenticated [f]
   (if-let [user (:user @app-state)]
@@ -39,31 +38,6 @@
   (go (<! (POST "/logout" nil))
       (ls/remove-sync-settings!)
       (-> js/document .-location (.reload true))))
-
-(defn logged-menu [user]
-  [:ul
-   [:li.dropdown.usermenu
-    [:a.dropdown-toggle {:href "" :data-toggle "dropdown"}
-     [avatar user {:opts {:size 22}}]
-     (:username user)
-     [:b.caret]]
-    [:div.dropdown-menu.blue-shade.float-right
-     (when (:isadmin user)
-       [:a.block-link {:href "/admin"} "[" [tr-span [:menu_admin "Admin"]] "]"])
-     (when (:ismoderator user)
-       [:a.block-link "[" [tr-span [:menu_moderator "Moderator"]] "]"])
-     (when (:special user)
-       [:a.block-link "[" [tr-span [:menu_donor "Donor"]] "]"])
-     [:a.block-link {:href "/account"} [tr-span [:menu_settings "Settings"]]]
-     [:a.block-link {:on-click #(handle-logout %)} [tr-span [:menu_logout "Jack out"]]]]]])
-
-(defn unlogged-menu []
-  [:ul
-   [:li
-    [:a {:href "" :data-target "#register-form" :data-toggle "modal"
-         :on-click (fn [] (.focus (js/$ "input[name='email']")))} (tr [:menu_signup "Sign up"])]]
-   [:li
-    [:a {:href "" :data-target "#login-form" :data-toggle "modal"} (tr [:menu_login "Login"])]]])
 
 (defn check-username [value s]
   (go (let [response (<! (GET (str "/check-username/" value)))]
@@ -193,9 +167,8 @@
                           :data-dismiss "modal"} "Reset"]]]]]))
 
 (defn auth-menu []
-   (if-let [user (:user @app-state)]
-     [logged-menu user]
-     [unlogged-menu]))
+  [view/auth-menu (:user @app-state) {:on-logout handle-logout
+                                      :on-signup (fn [] (.focus (js/$ "input[name='email']")))}])
 
 (defn auth-forms []
   (when-not (:user @app-state)

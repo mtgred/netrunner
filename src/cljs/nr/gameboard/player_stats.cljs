@@ -2,7 +2,7 @@
   (:require
    [clojure.string :as s :refer [capitalize lower-case]]
    [nr.appstate :refer [app-state]]
-   [nr.avatar :refer [avatar]]
+   [views.avatar :refer [avatar]]
    [nr.gameboard.actions :refer [send-command]]
    [nr.gameboard.state :refer [game-state not-spectator?]]
    [jinteki.i18n :refer [tr tr-span tr-element tr-pronouns]]

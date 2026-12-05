@@ -28,6 +28,7 @@
                                com.cognitect/transit-java]]
                  [com.google.javascript/closure-compiler-unshaded "v20240317"]
                  [org.clojure/core.async "1.7.701"]
+                 [org.clojure/core.memoize "1.0.253"]
                  [com.taoensso/sente "1.22.0"]
                  [com.taoensso/timbre "6.8.0"]
                  [com.taoensso/tufte "3.1.0"]

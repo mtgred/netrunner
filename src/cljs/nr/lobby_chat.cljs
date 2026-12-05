@@ -1,6 +1,6 @@
 (ns nr.lobby-chat
   (:require
-   [nr.avatar :refer [avatar]]
+   [views.avatar :refer [avatar]]
    [jinteki.i18n :refer [tr tr-element]]
    [nr.utils :refer [scroll-to-bottom!]]
    [nr.ws :as ws]
