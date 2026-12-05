@@ -9,7 +9,7 @@
     [nr.ajax :refer [DELETE GET POST PUT]]
     [nr.appstate :refer [app-state]]
     [nr.auth :refer [authenticated] :as auth]
-    [nr.cardbrowser :refer [cards-channel factions filter-title image-url] :as cb]
+    [nr.cardbrowser :refer [cards-channel image-url] :as cb]
     [nr.deck-status :refer [deck-status-span]]
     [jinteki.i18n :refer [tr tr-span tr-element tr-faction tr-format tr-side tr-sort-order tr-type tr-data]]
     [nr.utils :refer [alliance-dots banned-span cond-button
@@ -18,7 +18,8 @@
                       restricted-span rotated-span set-scroll-top store-scroll-top render-message safe-divide]]
     [nr.ws :as ws]
     [reagent-modals.modals :as reagent-modals]
-    [reagent.core :as r]))
+    [reagent.core :as r]
+    [views.cardbrowser :refer [factions filter-title]]))
 
 (def select-channel (chan))
 (def zoom-channel (chan))
