@@ -2,6 +2,7 @@
   (:require
    [clojure.string :as str]
    [reitit.ring :as ring]
+   [views.landing :refer [landing]]
    [web.pages.next.layout :as layout]))
 
 (defn- nyi [{uri :uri}]
@@ -11,7 +12,7 @@
     [:p [:a {:href (or (not-empty (str/replace-first uri #"^/next" "")) "/")} "Go to the current page"]]]])
 
 (def pages
-  {"/" nyi
+  {"/" (fn [_] [landing])
    "/chat" nyi
    "/cards" nyi
    "/deckbuilder" nyi
