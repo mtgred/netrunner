@@ -72,8 +72,8 @@
   "The user's page state in the game: :menu, their open card menu, :popups, the ids of their open
   popups, the boxes' :start-shown, :op-quote?, :display-decklists and :win-shown, as in
   views.gameboard.boxes, the right pane's selected :tab, the :stats-tab, the :hand-ordering by
-  side, :options they changed and may not have saved, the chat's :completions and the card title
-  prompt's :title-completions."
+  side, the hovered :icon-hovered and :button-card, :options they changed and may not have saved,
+  the chat's :completions and the card title prompt's :title-completions."
   [states username gameid]
   (let [state (get states username)]
     (if (= gameid (:gameid state)) state {:gameid gameid :menu {}})))
@@ -306,6 +306,13 @@
                         {:data-on:click (post-page {:toggle id})})
         :popup-close (let [[id msg shuffle? deck?] args]
                        {:data-on:click__stop (post-page (close-popup id msg shuffle? deck?))})
+        :card-icon (let [[source-cid] args]
+                     {:data-on:mouseenter (post-page {:icon-hovered source-cid})
+                      :data-on:mouseleave (post-page {:icon-hovered nil})})
+        :card-highlight (let [[card] args]
+                          (when (:cid card)
+                            {:data-on:mouseenter (post-page {:button-card (select-keys card [:cid])})
+                             :data-on:mouseleave (post-page {:button-card nil})}))
         :hand-sort (let [[side] args]
                      {:data-on:click (post-page {:hand-sort side})})
         :stats-tab (let [[tab] args]
@@ -411,8 +418,8 @@
      :spectator-view-hidden? (boolean (and (get-in gs [:options :spectatorhands]) spectator?))
      :prompt-states {:corp (get-in gs [:corp :prompt-state]) :runner (get-in gs [:runner :prompt-state])}
      :encounter-ice (get-in gs [:encounters :ice])
-     :button-card nil
-     :icon-hovered nil
+     :button-card (:button-card page)
+     :icon-hovered (:icon-hovered page)
      :options options
      :users {:corp (get-in gs [:corp :user]) :runner (get-in gs [:runner :user])}
      :on (on-fn gs page (:pin-zoom options))
@@ -905,7 +912,7 @@
                                                      :completions (when-not (str/blank? value)
                                                                     (mapv #(hash-map :display-text %)
                                                                           (find-matches (:autocomplete choices) value)))})))
-                                         (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab :stats-tab]))
+                                         (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab :stats-tab :icon-hovered :button-card]))
                                          (cond-> (:hand-sort change)
                                            (update-in [:hand-ordering (:hand-sort change)] #(case % :title :type :type :natural :title)))
                                          (update :options merge (settings/filter-valid-settings (:options change)))
