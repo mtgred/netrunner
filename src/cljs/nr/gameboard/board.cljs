@@ -5,17 +5,14 @@
    [cljc.java-time.instant :as inst]
    [cljc.java-time.temporal.chrono-unit :as chrono]
    [cljs.core.async :refer [<! chan put!] :as async]
-   [clojure.string :as s :refer [capitalize ends-with? join
-                                 starts-with?]]
-   [game.core.card :refer [active? agenda? asset? basic-action?
-                           can-be-advanced?
+   [clojure.string :as s :refer [capitalize ends-with? starts-with?]]
+   [game.core.card :refer [active? agenda? asset? can-be-advanced?
                            corp-installable-type? corp? faceup?
                            get-counters get-title ice? identity?
-                           in-discard? in-hand? in-play-area? in-scored?
-                           installed? operation? program? rezzed? runner?
+                           in-discard? in-hand? operation? program? rezzed? runner?
                            upgrade?]]
    [jinteki.preconstructed :refer [matchup-by-key]]
-   [jinteki.utils :refer [add-cost-to-label is-tagged? select-non-nil-keys
+   [jinteki.utils :refer [add-cost-to-label select-non-nil-keys
                           str->int] :as utils]
    [nr.appstate :refer [app-state current-gameid]]
    [nr.cardbrowser :refer [card-as-text]]
@@ -31,11 +28,12 @@
    [nr.gameboard.right-pane :refer [content-pane]]
    [nr.gameboard.state :refer [game-state not-spectator? replay-side]]
    [nr.sounds :refer [update-audio]]
-   [jinteki.i18n :refer [tr tr-game-prompt tr-side tr-element tr-span]]
-   [nr.utils :refer [checkbox-button cond-button
+   [jinteki.i18n :refer [tr-game-prompt tr-side tr-element tr-span]]
+   [nr.utils :refer [card-patterns cond-button
                      map-longest precon-decklist-links
                      render-message]]
    [views.gameboard.board :as board-view]
+   [views.gameboard.button-pane :as button-pane-view]
    [views.gameboard.card :as card-view :refer [card-side playable?]]
    [views.gameboard.zones :refer [remote->num]]
    [views.utils :refer [banned-span render-icons]]
@@ -70,34 +68,6 @@
   (if (= side :corp)
     @corp-prompt-state
     @runner-prompt-state))
-
-(defn- all-active-cards
-  ([]
-   (let [ids [(get-in @game-state [:corp :identity])
-              (get-in @game-state [:runner :identity])]
-         score-areas (concat (get-in @game-state [:corp :scored])
-                             (get-in @game-state [:runner :scored]))
-         servers (let [s (vals (get-in @game-state [:corp :servers]))]
-                   (concat (mapcat :ices s) (mapcat :content s)))
-         rig (concat (get-in @game-state [:runner :rig :program])
-                     (get-in @game-state [:runner :rig :resource])
-                     (get-in @game-state [:runner :rig :hardware])
-                     (get-in @game-state [:runner :rig :facedown]))
-         play-areas (concat (get-in @game-state [:corp :play-area])
-                            (get-in @game-state [:runner :play-area]))
-         currents (concat (get-in @game-state [:corp :current])
-                          (get-in @game-state [:runner :current]))]
-     (all-active-cards (concat ids score-areas servers rig play-areas currents))))
-  ([candidates]
-   (let [hosted-cards (apply concat (map :hosted candidates))]
-     (if (seq hosted-cards)
-       (concat candidates (all-active-cards hosted-cards))
-       candidates))))
-
-(defn- matching-cards [cids]
-  (let [active-cards (all-active-cards)
-        cids (into #{} cids)]
-    (filterv #(cids (:cid %)) (all-active-cards))))
 
 (defonce button-channel (chan))
 
@@ -291,6 +261,15 @@
     msg (send-command "system-msg" {:msg msg}))
   (.stopPropagation event))
 
+(defn- activate
+  "Handler attrs for an element that clicks, Enter and Space activate."
+  [f]
+  {:on-click #(f)
+   :on-key-down #(when (= "Enter" (.-key %))
+                   (f))
+   :on-key-up #(when (= " " (.-key %))
+                 (f))})
+
 (defn- on
   "Handler attrs for the elements of the shared game board views."
   [element & args]
@@ -348,7 +327,49 @@
     :stat-change (let [[key delta] args]
                    {:on-click #(send-command "change" {:key key :delta delta})})
     :gameplay-option (let [[key] args]
-                       {:on-change #(send-command "set-property" {:key key :value (.. % -target -checked)})})))
+                       {:on-change #(send-command "set-property" {:key key :value (.. % -target -checked)})})
+    :button-pane {:on-mouse-over #(card-preview-mouse-over % zoom-channel)
+                  :on-mouse-out #(card-preview-mouse-out % zoom-channel)}
+    :card-highlight (let [[card] args]
+                      {:on-mouse-over #(card-highlight-mouse-over % card button-channel)
+                       :on-mouse-out #(card-highlight-mouse-out % card button-channel)})
+    :command (let [[command command-args] args]
+               {:on-click #(send-command command command-args)})
+    :end-turn {:on-click #(do (close-card-menu)
+                              (send-command "end-turn"))}
+    :start-turn {:on-click #(do (swap! app-state assoc :start-shown true)
+                                (send-command "start-turn"))}
+    :run-menu {:on-click #(do (send-command "generate-runnable-zones")
+                              (if (= :run-button (:source @card-menu))
+                                (close-card-menu)
+                                (open-card-menu :run-button)))}
+    :run (let [[server] args]
+           (activate #(do (close-card-menu)
+                          (send-command "run" {:server server}))))
+    :fire-subroutine (let [[ice i] args]
+                       (activate #(when (= :corp (:side @game-state))
+                                    (send-command "subroutine" {:card ice
+                                                                :subroutine i})
+                                    (close-card-menu))))
+    :choice (let [[uuid value] args]
+              {:on-click #(do (send-command "choice" {:eid (prompt-eid (:side @game-state)) :choice {:uuid uuid}})
+                              (card-highlight-mouse-out % value button-channel))
+               :on-mouse-over #(card-highlight-mouse-over % value button-channel)
+               :on-mouse-out #(card-highlight-mouse-out % value button-channel)})
+    :submit-number {:on-click #(send-command "choice" {:eid (prompt-eid (:side @game-state))
+                                                       :choice (-> "#credit" js/$ .val str->int)})}
+    :submit-on-enter (let [[button] args]
+                       {:onKeyUp #(when (= "Enter" (.-key %))
+                                    (-> button js/$ .click)
+                                    (.stopPropagation %))})
+    :select-card (let [[card] args]
+                   {:on-click #(send-command "select" {:card card
+                                                       :eid (prompt-eid (:side @game-state))
+                                                       :shift-key-held (.-shiftKey %)})})
+    :bad-pub {:on-click #(send-command "bad-pub-choice" {:eid (prompt-eid (:side @game-state))
+                                                         :shift-key-held (.-shiftKey %)})}
+    :trace-beat (let [[n] args]
+                  {:on-click #(-> "#credit" js/$ (.val n))})))
 
 (defn remote->name [server]
   (let [num (remote->num server)]
@@ -577,51 +598,6 @@
        [:span.float-center [tr-span [:game_abilities "Abilities"]] ":"])
      [:ul (list-abilities :corp card corp-abilities)]]))
 
-(defn encounter-info-div
-  "Displays encounter information including current ice strength and subroutines"
-  [ice]
-  (let [subtypes (sort-by #(case %
-                             "Mythic" 1
-                             ("Barrier" "Code Gate" "Sentry") 2
-                             ("Bioroid" "Trap") 3
-                             4) (:subtypes ice))
-        current-strength (or (:current-strength ice)
-                             (:strength ice)
-                             0)
-        subroutines (:subroutines ice)]
-    [:div.panel.blue-shade.encounter-info {:style {:display "inline"}}
-     [:span.active.float-center (get-title ice)]
-     [:span.info {:style {:display "block"}} (join " - " subtypes)]
-     [tr-element :span.float-center [:card-browser_strength "Strength"] {:strength current-strength}]
-     [:hr]
-     (when (seq subroutines)
-       [:span.float-center [tr-span [:game_subs "Subroutines"]] ":"])
-     (doall
-       (map-indexed
-         (fn [i sub]
-           (let [fire-sub #(when (= :corp (:side @game-state))
-                             (send-command "subroutine" {:card ice
-                                                         :subroutine i})
-                             (close-card-menu))]
-             [:div {:key i
-                    :tab-index 0
-                    :on-click fire-sub
-                    :on-key-down #(when (= "Enter" (.-key %))
-                                    (fire-sub))
-                    :on-key-up #(when (= " " (.-key %))
-                                  (fire-sub))}
-              [:span (cond (:broken sub)
-                           {:class :disabled
-                            :style {:font-style :italic}}
-                           (false? (:resolve sub))
-                           {:class :dont-resolve
-                            :style {:text-decoration :line-through}})
-               (render-icons (str " [Subroutine] " (:label sub)))]
-              [:span.float-right
-               (cond (:broken sub) [banned-span]
-                     (:fired sub) "✅")]]))
-         subroutines))]))
-
 (defn card-abilities [card abilities subroutines]
   (r/with-let [gs-side (r/cursor game-state [:side])
                gs-player (r/cursor game-state [@gs-side])
@@ -723,7 +699,7 @@
   [:card-language :card-resolution :show-alt-art :pin-base-art :card-back-display :stacked-cards
    :archives-sorted :heap-sorted :sides-overlap :ghost-trojans :runner-board-order :player-stats-icons
    :background :custom-bg-url :card-colors :card-custom-colors :card-unplayable-fade-out
-   :card-hover-movement :labeled-unrezzed-cards :labeled-cards])
+   :card-hover-movement :labeled-unrezzed-cards :labeled-cards :display-encounter-info :pass-on-rez])
 
 (defn- board-ctx []
   {:side @gs-side
@@ -737,6 +713,7 @@
    :users {:corp @corp-user :runner @runner-user}
    :on on
    :card-menus card-menus
+   :card-patterns (card-patterns)
    :replay? (boolean (:replay @game-state))
    :replay-side @replay-side
    :local-replay? (is-replay?)
@@ -922,275 +899,6 @@
            [:br]
            [:button.win-right {:on-click #(swap! app-state assoc :start-shown true) :type "button"} "✘"]])))))
 
-(defn get-run-ices [gs]
-  (let [server (-> (:run gs)
-                   :server
-                   first
-                   keyword)]
-    (get-in gs [:corp :servers server :ices])))
-
-(defn get-current-ice [gs]
-  (let [run-ice (get-run-ices gs)
-        pos (get-in gs [:run :position])
-        phase (get-in gs [:run :phase])
-        encounter-ice (-> gs :encounters :ice)
-        get-ice-from-pos? (or (= :movement phase)
-                              (get-in gs [:run :approached-ice-in-position?]))]
-    (or encounter-ice
-        (when (and get-ice-from-pos?
-                   pos
-                   (pos? pos)
-                   (<= pos (count run-ice)))
-          (nth run-ice (dec pos))))))
-
-(defn phase->title
-  [phase]
-  (case phase
-    :initiation      [:game_initiation "Initiation"]
-    :approach-ice    [:game_approach-ice "Approach ice"]
-    :approach-server [:game_approach-server "Approach server"]
-    :encounter-ice   [:game_encounter-ice "Encounter ice"]
-    :movement        [:game_movement "Movement"]
-    :success         [:game_success "Success"]
-    [:game_unknown-phase "Unknown phase"]))
-
-(defn phase->next-phase-title
-  ([run] (phase->next-phase-title (:phase @run) (:position @run)))
-  ([phase position]
-   (case phase
-     :initiation (tr [:game_approach-ice "Approach ice"])
-     :approach-ice (if (rezzed? (get-current-ice @game-state))
-                     (tr [:game_encounter-ice "Encounter ice"])
-                     (tr [:game_movement "Movement"]))
-     :encounter-ice (tr [:game_movement "Movement"])
-     :movement (if (zero? position)
-                  (tr [:game_success "Success"])
-                  (tr [:game_approach-ice "Approach ice"]))
-     :success (tr [:game_run-ends "Run ends"])
-     ;; Error
-     (tr [:game_no-current-run "No current run"]))))
-
-(defn corp-run-div
-  [run encounters]
-  (r/with-let [phase (r/cursor run [:phase])
-               active-button (r/cursor app-state [:button])
-               display-encounter-info (r/cursor app-state [:options :display-encounter-info])
-               pass-on-rez (r/cursor app-state [:options :pass-on-rez])]
-    (let [ice (get-current-ice @game-state)]
-      [:div.panel.blue-shade
-       (when (and @encounters
-                  ice)
-         [:<>
-          [:div {:style {:text-align "center"}
-                 :on-mouse-over #(card-highlight-mouse-over % ice button-channel)
-                 :on-mouse-out #(card-highlight-mouse-out % ice button-channel)}
-           [tr-span [:game_encounter-ice "Encounter ice"]] ": " (render-message (get-title ice))]
-          [:hr]
-          (when (or @active-button @display-encounter-info)
-            [encounter-info-div ice])])
-       (when @run
-         [:h4 [tr-span [:game_current-phase "Current phase"]] ":" [:br] [tr-span (phase->title @phase)]])
-
-       (cond
-         (and (= :approach-ice @phase)
-              ice)
-         [cond-button
-          [:span [tr-span [:game_rez "Rez"]] " " (get-title ice)]
-          (not (rezzed? ice))
-          #(send-command "rez" {:card ice
-                                :press-continue @pass-on-rez})]
-
-         (or (= :encounter-ice @phase)
-             @encounters)
-         [cond-button
-          [tr-span [:game_fire-unbroken "Fire unbroken subroutines"]]
-          (and (seq (:subroutines ice))
-               (some #(and (not (:broken %))
-                           (not (:fired %))
-                           (:resolve % true))
-                     (:subroutines ice)))
-          #(send-command "unbroken-subroutines" {:card ice})])
-
-       (cond
-         @encounters
-         ;;Encounter continue button
-         (let [pass-ice? (and (= :encounter-ice @phase)
-                              (= 1 (:encounter-count @encounters)))]
-           [cond-button
-            (if pass-ice?
-              [tr-span [:game_continue-to "Continue to"] {:phase (phase->next-phase-title run)}]
-              [tr-span [:game_continue "Continue"]])
-            (not= :corp (:no-action @encounters))
-            #(send-command "continue")])
-
-         ;; initiation
-         (= :initiation @phase)
-         ;; TODO - should these trs be refactored to not double-process?
-         [cond-button
-          [tr-span [:game_continue-to "Continue to"]
-           {:phase (if (zero? (:position @run))
-                     (tr [:game_approach-server "Approach server"])
-                     (tr [:game_approach-ice "Approach ice"]))}]
-          (not= :corp (:no-action @run))
-          #(send-command "continue")]
-
-         ;;Non-encounter continue button
-         :else
-         [cond-button
-          (if (or (:next-phase @run)
-                  (zero? (:position @run)))
-            [tr-span [:game_no-further "No further actions"]]
-            [tr-span [:game_continue-to "Continue to"] {:phase (phase->next-phase-title run)}])
-          (and (not= :initiation @phase)
-               (not= :success @phase)
-               (not= :corp (:no-action @run)))
-          #(send-command "continue")])
-
-       (when (and @run
-                  (<= (:encounter-count @encounters) 1)
-                  (not= :success @phase))
-         [checkbox-button
-          [tr-span [:game_stop-auto-pass "Stop auto-passing priority"]]
-          [tr-span [:game_auto-pass "Auto-pass priority"]]
-          (:corp-auto-no-action @run)
-          #(send-command "toggle-auto-no-action")])])))
-
-(defn runner-run-div
-  [run encounters]
-  (r/with-let [phase (r/cursor run [:phase])
-               next-phase (r/cursor run [:next-phase])]
-    (let [ice (get-current-ice @game-state)
-          pass-ice? (and (= :encounter-ice @phase)
-                         (= 1 (:encounter-count @encounters)))]
-      [:div.panel.blue-shade
-       (when (and @encounters
-                  ice)
-         [:<>
-          [:div {:style {:text-align "center"}
-                 :on-mouse-over #(card-highlight-mouse-over % ice button-channel)
-                 :on-mouse-out #(card-highlight-mouse-out % ice button-channel)}
-           [tr-span [:game_encounter-ice "Encounter ice"]] ": " (render-message (get-title ice))]
-          [:hr]
-          (when (or (:button @app-state)  (get-in @app-state [:options :display-encounter-info]))
-            [encounter-info-div ice])])
-       (when @run
-         [:h4 [tr-span [:game_current-phase "Current phase"]] ":" [:br] [tr-span (phase->title @phase)]])
-
-       (cond
-         (and (:next-phase @run)
-              (not= :initiation @phase))
-         [cond-button
-          [tr-span (phase->title @next-phase)]
-          (and @next-phase
-               (not (:no-action @run)))
-          #(send-command "start-next-phase")]
-
-         (= :initiation @phase)
-         [cond-button
-          [tr-span [:game_continue-to "Continue to"] {:phase (if (zero? (:position @run))
-                                                               (tr [:game_approach-server "Approach server"])
-                                                               (tr [:game_approach-ice "Approach ice"]))}]
-          (not= :runner (:no-action @run))
-          #(send-command "continue")]
-
-         (and (not @next-phase)
-              (not (zero? (:position @run)))
-              (not @encounters))
-         [cond-button
-          [tr-span [:game_continue-to "Continue to"] {:phase (phase->next-phase-title run)}]
-          (not= :runner (:no-action @run))
-          #(send-command "continue")]
-
-         (and (zero? (:position @run))
-              (not @encounters)
-              (= :movement @phase))
-         [cond-button [tr-span [:game_breach-server "Breach server"]]
-          (not= :runner (:no-action @run))
-          #(send-command "continue")])
-
-       (when @encounters
-         [cond-button
-          [tr-span [:game_let-subs-fire "Let unbroken subroutines fire"]]
-          (and (seq (:subroutines ice))
-               (some #(and (not (:broken %))
-                           (not (:fired %))
-                           (:resolve % true))
-                     (:subroutines ice)))
-          #(send-command "system-msg"
-                         {:msg (str "indicates to fire all unbroken subroutines on " (get-title ice))})])
-
-       (when @encounters
-         [cond-button
-          (if pass-ice?
-            [tr-span [:game_continue-to "Continue to"] {:phase (phase->next-phase-title run)}]
-            [tr-span [:game_continue "Continue"]])
-          (not= :runner (:no-action @encounters))
-          #(send-command "continue")])
-
-       (when (and @run
-                  (not (:forced-encounter @game-state))
-                  (not= :success @phase))
-         [cond-button
-          [tr-span [:game_jack-out "Jack Out"]]
-          (and (= :movement @phase)
-               (not (:cannot-jack-out @run))
-               (not= :runner (:no-action @run)))
-          #(send-command "jack-out")])])))
-
-(defn run-div
-  [side run encounters]
-  (if (= side :corp)
-    [corp-run-div run encounters]
-    [runner-run-div run encounters]))
-
-(defn trace-div
-  [{:keys [base strength player link bonus choices corp-credits runner-credits unbeatable beat-trace] :as prompt-state}]
-  (r/with-let [!value (r/atom 0)]
-    [:div
-     (when base
-       ;; This is the initial trace prompt
-       (if (nil? strength)
-         (if (= :corp player)
-           ;; This is a trace prompt for the corp, show runner link + credits
-           [:div.info [tr-side "Runner"] ": " link [:span {:class "anr-icon link"}]
-            " + " runner-credits [:span {:class "anr-icon credit"}]]
-           ;; Trace in which the runner pays first, showing base trace strength and corp credits
-           [:div.info [tr-span [:game_trace "Trace"]] ": " (if bonus (+ base bonus) base)
-            " + " corp-credits [:span {:class "anr-icon credit"}]])
-         ;; This is a trace prompt for the responder to the trace, show strength
-         (if (= :corp player)
-           [:div.info "vs Trace: " strength]
-           [:div.info "vs Runner: " strength [:span {:class "anr-icon link"}]])))
-     [:div.credit-select
-      ;; Inform user of base trace / link and any bonuses
-      (when base
-        (if (nil? strength)
-          (if (= :corp player)
-            (let [strength (if bonus (+ base bonus) base)]
-              [:span (str strength " + ")])
-            [:span link " " [:span {:class "anr-icon link"}] " + " ])
-          (if (= :corp player)
-            [:span link " " [:span {:class "anr-icon link"}] " + " ]
-            (let [strength (if bonus (+ base bonus) base)]
-              [:span strength " + "]))))
-      [:select#credit {:value @!value
-                       :on-change #(reset! !value (.. % -target -value))
-                       :onKeyUp #(when (= "Enter" (.-key %))
-                                   (-> "#trace-submit" js/$ .click)
-                                   (.stopPropagation %))}
-       (doall (for [i (range (inc choices))]
-                [:option {:value i :key i} i]))]
-      [tr-span [:game_credits "credits"]]]
-     (when (or unbeatable beat-trace)
-       (let [beat-vec (if unbeatable
-                        [:game_unbeatable "Make Unbeatable"]
-                        [:game_beat-trace "Beat Trace"])]
-         [:button#trace-unbeatable
-          {:on-click #(reset! !value (or unbeatable beat-trace))}
-          [:div [tr-span beat-vec] " (" (or unbeatable beat-trace) [:span {:class "anr-icon credit"}] ")"]]))
-     [:button#trace-submit {:on-click #(send-command "choice" {:eid (prompt-eid (:side @game-state)) :choice (-> "#credit" js/$ .val str->int)})}
-      [tr-span [:game_ok "OK"]]]]))
-
 (defn- card-title-prompt
   [choices]
   (let [state (r/atom {:value ""})
@@ -1249,198 +957,6 @@
          [:button#card-submit {:on-click #(submit!)}
           [tr-span [:game_ok "OK"]]]]))))
 
-(defn prompt-div
-  [{:keys [card msg prompt-type choices offer-bad-pub? selectable] :as prompt-state}]
-  (let [id (atom 0)]
-    [:div.panel.blue-shade.prompt
-     (when (and card (not (basic-action? card)))
-       [:<>
-        (if (or (nil? (:side card))
-                (installed? card)
-                (in-scored? card)
-                (in-play-area? card))
-          [:div {:style {:text-align "center"}
-                 :on-mouse-over #(card-highlight-mouse-over % card button-channel)
-                 :on-mouse-out #(card-highlight-mouse-out % card button-channel)}
-           [tr-span [:game_card "Card"]] ": " (render-message (get-title card))]
-          [:div.prompt-card-preview [card-view card false]])
-        [:hr]])
-     [:h4 (render-message msg)]
-     (cond
-       ;; number prompt
-       (:number choices)
-       (let [n (:number choices)]
-         [:div
-          [:div.credit-select
-           [:select#credit {:default-value (:default choices 0)
-                            :onKeyUp #(when (= "Enter" (.-key %))
-                                        (-> "#number-submit" js/$ .click)
-                                        (.stopPropagation %))}
-            (doall (for [i (range (:minimum choices 0) (inc n))]
-                     [:option {:key i :value i} i]))]]
-          [:button#number-submit {:on-click #(send-command "choice"
-                                                           {:eid (prompt-eid (:side @game-state))
-                                                            :choice (-> "#credit" js/$ .val str->int)})}
-           [tr-span [:game_ok "OK"]]]])
-
-       ;; trace prompts require their own logic
-       (= :trace prompt-type)
-       [trace-div prompt-state]
-
-       ;; choice of number of credits
-       (= :credit choices)
-       (let [n (get-in @game-state [(:side @game-state) :credit])]
-         [:div
-          [:div.credit-select
-           [:select#credit {:default-value (:default choices 0)
-                            :onKeyUp #(when (= "Enter" (.-key %))
-                                        (-> "#credit-submit" js/$ .click)
-                                        (.stopPropagation %))}
-            (doall (for [i (range (inc n))]
-                     [:option {:key i :value i} i]))]]
-          [:button#credit-submit {:on-click #(send-command "choice"
-                                             {:eid (prompt-eid (:side @game-state)) :choice (-> "#credit" js/$ .val str->int)})}
-           [tr-span [:game_ok "OK"]]]])
-
-       ;; auto-complete text box
-       (:card-title choices)
-       [card-title-prompt choices]
-
-       ;; choice of specified counters on card
-       (:counter choices)
-       (let [counter-type (:counter choices)
-             num-counters (get-in prompt-state [:card :counter counter-type] 0)]
-         [:div
-          [:div.credit-select
-           [:select#credit {:onKeyUp #(when (= "Enter" (.-key %))
-                                        (-> "#counter-submit" js/$ .click)
-                                        (.stopPropagation %))}
-            (doall (for [i (range (inc num-counters))]
-                     [:option {:key i :value i :data-i18n-key :game_credits} i]))]
-           [tr-span [:game_credits "credits"]]]
-          [:button#counter-submit {:on-click #(send-command "choice"
-                                             {:eid (prompt-eid (:side @game-state)) :choice (-> "#credit" js/$ .val str->int)})}
-           [tr-span [:game_ok "OK"]]]])
-
-       ;; otherwise choice of all present choices
-       :else
-       (concat [(when (and (string? msg) (s/starts-with? msg "Choose a credit providing card"))
-                  (doall (for [{:keys [cid title zone side]} (matching-cards selectable)]
-                           [:button {:on-click #(send-command "select"
-                                                              {:card {:cid cid :zone zone :side side}
-                                                               :eid (prompt-eid (:side @game-state))
-                                                               :shift-key-held (.-shiftKey %)})
-                                     :key cid}
-                            (render-message title)])))
-
-                (when offer-bad-pub?
-                  ;; TODO - translate this
-                  [:button {:key "Bad Pub"
-                            :on-click #(send-command "bad-pub-choice" {:eid (prompt-eid (:side @game-state))
-                                                                       :shift-key-held (.-shiftKey %)})}
-                   (str "Bad Publicity (" offer-bad-pub? " available)")])]
-               (doall (for [{:keys [idx uuid value]} choices
-                            :when (not= value "Hide")]
-                        [:button {:key idx
-                                  :on-click #(do (send-command "choice" {:eid (prompt-eid (:side @game-state)) :choice {:uuid uuid}})
-                                                 (card-highlight-mouse-out % value button-channel))
-                                  :on-mouse-over
-                                  #(card-highlight-mouse-over % value button-channel)
-                                  :on-mouse-out
-                                  #(card-highlight-mouse-out % value button-channel)}
-                         (render-message (or (not-empty (get-title value)) value))]))))]))
-
-(defn basic-actions [{:keys [side active-player end-turn runner-phase-12 corp-phase-12 me runner-post-discard corp-post-discard]}]
-  (let [phase-12 (or @runner-phase-12 @corp-phase-12)
-        post-discard (or @corp-post-discard @runner-post-discard)
-        phase-locked (or phase-12 post-discard)]
-    [:div.panel.blue-shade
-     (if (= @active-player side)
-       (when (and (not phase-locked) (zero? (:click @me)) (not @end-turn))
-         [:button {:on-click #(do (close-card-menu)
-                                  (send-command "end-turn"))}
-          [tr-span [:game_end-turn "End Turn"]]])
-       (when (and @end-turn (not post-discard))
-         [:button {:on-click #(do
-                                (swap! app-state assoc :start-shown true)
-                                (send-command "start-turn"))}
-          [tr-span [:game_start-turn "Start Turn"]]]))
-     ;; POST-DISCARD PHASE
-     (when (and (= @active-player side) post-discard)
-       [cond-button
-        [tr-span [:game_continue-end-turn "Continue End Turn"]]
-        (if (:requires-consent post-discard)
-          (not (side post-discard))
-          true)
-        #(send-command (if (:requires-consent post-discard)
-                         "post-discard-pass-priority"
-                         "end-post-discard"))])
-     (when (and (not= (keyword @active-player) side) (:requires-consent post-discard))
-       [cond-button
-        [tr-span [:game_allow-turn-end "Allow Turn End"]]
-        (not (side post-discard))
-        #(send-command "post-discard-pass-priority")])
-     ;; PHASE 1.2
-     (when (and (= @active-player side) phase-12)
-       [cond-button
-        (if (= side :corp) [tr-span [:game_mandatory-draw "Mandatory Draw"]] [tr-span [:game_take-clicks "Take Clicks"]])
-        (if (:requires-consent phase-12)
-          (not (side phase-12))
-          true)
-        #(send-command (if (:requires-consent phase-12)
-                         "phase-12-pass-priority"
-                         "end-phase-12"))])
-     (when (and (not= @active-player side) (:requires-consent phase-12))
-       [cond-button
-        (if (= side :runner) [tr-span [:game_allow-mandatory-draw "Allow Mandatory Draw"]] [tr-span [:game_allow-take-clicks "Allow Take Clicks"]])
-        (not (side phase-12))
-        #(send-command "phase-12-pass-priority")])
-     ;; BASIC ACTIONS
-     (when (= side :runner)
-       [:div
-        [cond-button [tr-span [:game_remove-tag "Remove Tag"]]
-         (and (not phase-locked)
-              (playable? (get-in @me [:basic-action-card :abilities 5]))
-              (pos? (get-in @me [:tag :base])))
-         #(send-command "remove-tag")]
-        [:div.run-button.menu-container
-         [cond-button [tr-span [:game_run "Run"]]
-          (and (not phase-locked) (pos? (:click @me)))
-          #(do (send-command "generate-runnable-zones")
-               (if (= :run-button (:source @card-menu))
-                 (close-card-menu)
-                 (open-card-menu :run-button)))]
-         [:div.panel.blue-shade.servers-menu (when (= :run-button (:source @card-menu))
-                                               {:class "active-menu"
-                                                :style {:display "inline"}})
-          [:ul
-           (let [servers (get-in @game-state [:runner :runnable-list])]
-             (doall
-               (map-indexed (fn [_ label]
-                              ^{:key label}
-                              [card-menu-item (tr-game-prompt label)
-                               #(do (close-card-menu)
-                                    (send-command "run" {:server label}))])
-                            servers)))]]]])
-     (when (= side :corp)
-       [cond-button [tr-span [:game_purge "Purge"]]
-        (and (not phase-locked) (playable? (get-in @me [:basic-action-card :abilities 6])))
-        #(send-command "purge")])
-     (when (= side :corp)
-       [cond-button [tr-span [:game_trash-resource "Trash Resource"]]
-        (and (not phase-locked)
-             (playable? (get-in @me [:basic-action-card :abilities 5]))
-             (is-tagged? game-state))
-        #(send-command "trash-resource")])
-     [cond-button [tr-span [:game_draw "Draw"]]
-      (and (not phase-locked)
-           (playable? (get-in @me [:basic-action-card :abilities 1]))
-           (pos? (:deck-count @me)))
-      #(send-command "draw")]
-     [cond-button [tr-span [:game_gain-credit "Gain Credit"]]
-      (and (not phase-locked) (playable? (get-in @me [:basic-action-card :abilities 0])))
-      #(send-command "credit")]]))
-
 (defn button-pane [{:keys [side prompt-state]}]
   (let [show-discard? (r/track (fn [] (get-in @prompt-state [:show-discard])))
         prompt-type (r/track (fn [] (get-in @prompt-state [:prompt-type])))
@@ -1466,16 +982,10 @@
            (set! (.-cursor (.-style (.-body js/document))) "default")))
 
        :reagent-render
-       (fn [{:keys [side run encounters prompt-state] :as button-pane-args}]
-         [:div.button-pane {:on-mouse-over #(card-preview-mouse-over % zoom-channel)
-                            :on-mouse-out  #(card-preview-mouse-out % zoom-channel)}
-          (cond
-            (and @prompt-state (not= :run (:prompt-type @prompt-state)))
-            [prompt-div @prompt-state]
-            (or @run @encounters)
-            [run-div side run encounters]
-            :else
-            [basic-actions button-pane-args])])})))
+       (fn [{:keys [side]}]
+         [button-pane-view/button-pane
+          (assoc (board-ctx) :menu-source (:source @card-menu) :card-title-prompt card-title-prompt)
+          @game-state side])})))
 
 (defn- time-until
   "Helper method for timer. Computes how much time is left until `end`"
