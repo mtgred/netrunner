@@ -10,6 +10,7 @@
    [clojure.edn :as edn]
    [game.core.card :refer [get-card]]
    [game.core.diffs :as diffs]
+   [game.core.initializing :refer [card-implemented]]
    [hiccup2.core :as h]
    [jinteki.cards :as cards]
    [jinteki.i18n :refer [tr tr-span]]
@@ -22,6 +23,7 @@
    [views.gameboard.board :refer [board]]
    [views.gameboard.boxes :refer [start-box win-box]]
    [views.gameboard.button-pane :refer [button-pane]]
+   [views.gameboard.zoom :refer [card-implementation card-zoom-display]]
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.log :refer [log-entries log-messages]]
    [views.status-bar :refer [in-game-buttons]]
@@ -119,6 +121,42 @@
            deck? {:command "close-deck"}
            msg {:command "system-msg" :args {:msg msg}})))
 
+(def ^:private zoom-el "document.querySelector('.card-zoom')")
+
+(defn- zoom-get
+  "JS that shows the zoom the server renders for query-js, a JS expression of the query string.
+  Only the last zoom asked for shows."
+  [query-js]
+  (str "(window.nrZoom?.abort(), window.nrZoom = new AbortController(), " zoom-el ".classList.add('fade'), "
+       "document.querySelector('.right-pane > .implementation')?.remove(), "
+       "@get('/next/game/zoom?' + " query-js ", {requestCancellation: window.nrZoom, retry: 'never'}))"))
+
+(def ^:private zoom-clear
+  (str "(window.nrZoom?.abort(), " zoom-el ".classList.remove('fade'), " zoom-el ".replaceChildren(), "
+       "document.querySelector('.right-pane > .implementation')?.remove())"))
+
+(defn- card-query
+  "The zoom-handler query of a card."
+  [card]
+  (str "c=" (url-encode (pr-str (card-menus/card-for-click card)))
+       "&title=" (url-encode (or (:title card) (:printed-title card) ""))))
+
+(defn- card-zoom-attrs
+  "Hover zoom attrs, as the SPA's put-game-card-in-channel on enter and a false zoom on leave."
+  [card zoom? pin-zoom?]
+  (merge (when zoom? {:data-on:mouseenter (zoom-get (str "'" (card-query card) "'"))})
+         (when-not pin-zoom? {:data-on:mouseleave zoom-clear})))
+
+(def ^:private hovered-title
+  "The card title under the mouse, as the SPA's card-preview-mouse-over finds it."
+  "(evt.target.dataset?.cardTitle || (evt.target.tagName === 'BUTTON' && evt.target.firstChild?.dataset?.cardTitle))")
+
+(defn- title-zoom-attrs
+  "Hover zoom attrs for the card titles in an element, as the SPA's card-preview-mouse-over and out."
+  [pin-zoom?]
+  (merge {:data-on:mouseover (str hovered-title " && " (zoom-get (str "'title=' + encodeURIComponent(" hovered-title ")")))}
+         (when-not pin-zoom? {:data-on:mouseout (str hovered-title " && " zoom-clear)})))
+
 (defn- activate
   "Handler attrs for an element that clicks, Enter and Space activate."
   [js]
@@ -128,17 +166,26 @@
 
 (defn- on-fn
   "Handler attrs for the elements of the shared views. Only players get commands. popups are the
-  ids of the viewer's open popups."
-  [gs popups]
+  ids of the viewer's open popups, pin-zoom? their :pin-zoom option."
+  [gs popups pin-zoom?]
   (let [player? (not= :spectator (:side gs))
         eid (get-in gs [(:side gs) :prompt-state :eid])]
     (fn [element & args]
       (case element
-        :log-messages {:id "log-messages"
-                       :data-on:scroll "$logPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15"
-                       :data-init (str "el.scrollTop = el.scrollHeight;"
-                                       " new MutationObserver(() => $logPinned && (el.scrollTop = el.scrollHeight))"
-                                       ".observe(el, {childList: true, subtree: true})")}
+        :log-messages (merge {:id "log-messages"
+                              :data-on:scroll "$logPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15"
+                              :data-init (str "el.scrollTop = el.scrollHeight;"
+                                              " new MutationObserver(() => $logPinned && (el.scrollTop = el.scrollHeight))"
+                                              ".observe(el, {childList: true, subtree: true})")}
+                             (title-zoom-attrs pin-zoom?))
+        :button-pane (title-zoom-attrs pin-zoom?)
+        :card (let [[card {:keys [disable-click zoom?]}] args]
+                (merge (card-zoom-attrs card zoom? pin-zoom?)
+                       (when (and player? (not disable-click))
+                         (activate (str "@post('/next/game/card?c=" (url-encode (pr-str (card-menus/card-for-click card)))
+                                        "&shift=' + evt.shiftKey, " csrf ")")))))
+        :card-zoom (let [[card] args]
+                     (card-zoom-attrs card true pin-zoom?))
         :start-ident (let [[op?] args]
                        {:data-on:click (post-page {:op-quote? op?})})
         :close-start-box {:data-on:click (post-page {:start-shown true})}
@@ -154,10 +201,6 @@
           (case element
             :command (let [[command command-args] args]
                        {:data-on:click (post-action command command-args)})
-            :card (let [[card {:keys [disable-click]}] args]
-                    (when-not disable-click
-                      (activate (str "@post('/next/game/card?c=" (url-encode (pr-str (card-menus/card-for-click card)))
-                                     "&shift=' + evt.shiftKey, " csrf ")"))))
             :menu-command (let [[command command-args keep-menu-open] args]
                             (activate (post-menu {:command command :args command-args :keep keep-menu-open})))
             :menu-close {:data-on:click (post-menu nil)}
@@ -212,7 +255,8 @@
   "What the SPA's board-ctx and log read from its game-state and app-state. menu is the viewer's
   open card menu, close-menu! closes it."
   [viewer gs {:keys [menu popups]} close-menu!]
-  (let [spectator? (= :spectator (:side gs))]
+  (let [spectator? (= :spectator (:side gs))
+        options (merge (settings/defaults) (settings/filter-valid-settings (:options viewer)))]
     {:side (:side gs)
      :not-spectator? (not spectator?)
      :spectator-view-hidden? (boolean (and (get-in gs [:options :spectatorhands]) spectator?))
@@ -220,9 +264,9 @@
      :encounter-ice (get-in gs [:encounters :ice])
      :button-card nil
      :icon-hovered nil
-     :options (merge (settings/defaults) (settings/filter-valid-settings (:options viewer)))
+     :options options
      :users {:corp (get-in gs [:corp :user]) :runner (get-in gs [:runner :user])}
-     :on (on-fn gs popups)
+     :on (on-fn gs popups (:pin-zoom options))
      :card-menus (fn [ctx card]
                    (when (= (:cid card) (:source menu))
                      (if (card-menus/menu-expired? gs menu card)
@@ -260,7 +304,7 @@
                                    [max-width (int (* max-width ratio))]
                                    [(int (/ max-height ratio)) max-height])]
     [:div.right-pane {:style {:width log-width}}
-     [:div.card-zoom {:style {:width zoom-width :height zoom-height}}]
+     [:div.card-zoom {:style {:width zoom-width :height zoom-height} :data-ignore-morph ""}]
      [:div.content-pane {:style {:left 0 :top log-top :height "auto" :width log-width}}
       [:div.panel.panel-top.blue-shade.selector
        [:a [tr-span [:log_game-log "Game Log"]]]]
@@ -430,15 +474,19 @@
   [lobby]
   (lobby/game-thread lobby (push! lobby)))
 
+(defn- find-card
+  "The card in the game state gs from its keys, see card-for-click."
+  [gs clicked]
+  (some-> (get-card (atom gs) clicked)
+          (merge (select-keys clicked [:ghost :flashback-fake-in-hand]))))
+
 (defn card-handler
   "A click on a card, as its keys from card-for-click in c. It's found in the game the user sees,
   and card-menus/card-click decides what it does, as in the SPA."
   [{user :user {:keys [c shift]} :params}]
   (when-let [{:keys [lobby] :as game} (user-game user)]
     (let [gs (viewer-gs user game (diffs/public-states (:state lobby)))
-          clicked (edn/read-string c)
-          card (some-> (get-card (atom gs) clicked)
-                       (merge (select-keys clicked [:ghost :flashback-fake-in-hand])))]
+          card (find-card gs (edn/read-string c))]
       (when (and card (not= :spectator (:side gs)))
         (let [{:keys [username]} user
               gameid (:gameid lobby)
@@ -502,6 +550,48 @@
         (action! user command args)
         (push-later! lobby))))
   {:status 204})
+
+(def ^:private cards-and-flips
+  "The SPA's :all-cards-and-flips: the cards as /data/cards sends them, and their flip sides."
+  (memoize (fn [all-cards]
+             (let [all-cards (update-vals all-cards #(assoc % :implementation (card-implemented %)))]
+               (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
+
+(defn zoom-handler
+  "The zoomed card, as the SPA's zoom-channel gets it: the card with keys c in the game the user
+  sees, merged into the card titled title, or only that card. img-side=false shows it as the
+  other one of image and text than the :card-zoom option."
+  [{user :user {:keys [c title img-side]} :params :as request}]
+  (if-let [{:keys [lobby] :as game} (user-game user)]
+    (let [{:keys [ctx gs]} (game-view user game (diffs/public-states (:state lobby)))
+          all-cards (cards-and-flips @cards/all-cards)
+          card (some->> c edn/read-string (find-card gs))
+          card (if card
+                 (merge (get all-cards (or (:title card) (:printed-title card))) card)
+                 (get all-cards title))
+          img-side? (not= "false" img-side)
+          query (str "c=" (url-encode (or c "")) "&title=" (url-encode (or title "")))
+          {:keys [options]} ctx
+          zoom-ctx (assoc ctx
+                          :all-cards @cards/all-cards
+                          :on (fn [element & _]
+                                (case element
+                                  :zoom-flip {:data-on:click (zoom-get (str "'" query "&img-side=" (not img-side?) "'"))}
+                                  :zoom-unpin {:data-on:click zoom-clear}
+                                  nil)))]
+      (layout/sse-response
+        request
+        {hk-gen/on-open
+         (fn [sse]
+           (when card
+             (d*/patch-elements! sse (html [:<> (card-zoom-display zoom-ctx card {:img-side? img-side?
+                                                                                  :zoom-type (:card-zoom options)
+                                                                                  :pin? (:pin-zoom options)})])
+                                 {d*/selector ".card-zoom" d*/patch-mode d*/pm-inner})
+             (when-let [implementation (card-implementation card (:log-width options))]
+               (d*/patch-elements! sse (html implementation) {d*/selector ".card-zoom" d*/patch-mode d*/pm-after})))
+           (d*/close-sse! sse))}))
+    {:status 204}))
 
 (defn choice-handler
   "A prompt's answer from an input, see post-choice."

@@ -53,4 +53,5 @@
            ["/card" {:post #'game/card-handler}]
            ["/menu" {:post #'game/menu-handler}]
            ["/status" {:post #'game/status-handler}]
-           ["/page" {:post #'game/page-handler}]])))
+           ["/page" {:post #'game/page-handler}]
+           ["/zoom" {:get #'game/zoom-handler}]])))
