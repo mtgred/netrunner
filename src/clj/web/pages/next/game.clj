@@ -21,11 +21,11 @@
    [starfederation.datastar.clojure.api :as d*]
    [taoensso.timbre :as timbre]
    [views.gameboard.board :refer [board]]
-   [views.gameboard.boxes :refer [start-box win-box]]
+   [views.gameboard.boxes :refer [decks-box start-box win-box]]
    [views.gameboard.button-pane :refer [button-pane]]
    [views.gameboard.zoom :refer [card-implementation card-zoom-display]]
    [views.gameboard.card-menus :as card-menus]
-   [views.gameboard.log :refer [log-entries log-messages]]
+   [views.gameboard.log :refer [indicate-action log-entries log-messages show-decklists]]
    [views.status-bar :refer [in-game-buttons]]
    [views.utils :as utils]
    [web.app-state :as app-state]
@@ -165,9 +165,9 @@
    :data-on:keyup (str "evt.key === ' ' && " js)})
 
 (defn- on-fn
-  "Handler attrs for the elements of the shared views. Only players get commands. popups are the
-  ids of the viewer's open popups, pin-zoom? their :pin-zoom option."
-  [gs popups pin-zoom?]
+  "Handler attrs for the elements of the shared views. Only players get commands. page is the
+  viewer's page state, pin-zoom? their :pin-zoom option."
+  [gs {:keys [popups display-decklists]} pin-zoom?]
   (let [player? (not= :spectator (:side gs))
         eid (get-in gs [(:side gs) :prompt-state :eid])]
     (fn [element & args]
@@ -186,6 +186,8 @@
                                         "&shift=' + evt.shiftKey, " csrf ")")))))
         :card-zoom (let [[card] args]
                      (card-zoom-attrs card true pin-zoom?))
+        :decklist-card (title-zoom-attrs pin-zoom?)
+        :show-decklists {:data-on:click (post-page {:display-decklists (not display-decklists)})}
         :start-ident (let [[op?] args]
                        {:data-on:click (post-page {:op-quote? op?})})
         :close-start-box {:data-on:click (post-page {:start-shown true})}
@@ -206,6 +208,7 @@
             :menu-close {:data-on:click (post-menu nil)}
             :end-turn {:data-on:click (post-menu {:command "end-turn"})}
             :start-turn {:data-on:click (post-action "start-turn" nil)}
+            :indicate-action {:data-on:click (post-action "indicate-action" nil)}
             :deck (let [[side] args]
                     {:data-on:click (post-page (if (contains? popups [:deck side])
                                                  (close-popup [:deck side] "stops looking at their deck" false true)
@@ -254,7 +257,7 @@
 (defn- board-ctx
   "What the SPA's board-ctx and log read from its game-state and app-state. menu is the viewer's
   open card menu, close-menu! closes it."
-  [viewer gs {:keys [menu popups]} close-menu!]
+  [viewer gs {:keys [menu] :as page} close-menu!]
   (let [spectator? (= :spectator (:side gs))
         options (merge (settings/defaults) (settings/filter-valid-settings (:options viewer)))]
     {:side (:side gs)
@@ -266,7 +269,7 @@
      :icon-hovered nil
      :options options
      :users {:corp (get-in gs [:corp :user]) :runner (get-in gs [:runner :user])}
-     :on (on-fn gs popups (:pin-zoom options))
+     :on (on-fn gs page (:pin-zoom options))
      :card-menus (fn [ctx card]
                    (when (= (:cid card) (:source menu))
                      (if (card-menus/menu-expired? gs menu card)
@@ -283,7 +286,9 @@
      :stats-tab :stats
      :viewer-id (:_id viewer)}))
 
-(defn- chat-input []
+(defn- chat-input
+  "The SPA's log-input, without the command and message menus."
+  [ctx lobby]
   [:div.log-text-input
    [:div.form-container
     [:form {:data-on:submit__prevent (str "$logPinned = true; @post('/next/game/say', " csrf "); $chat = ''")}
@@ -291,7 +296,10 @@
                              :data-i18n-key :chat_placeholder
                              :placeholder (tr [:chat_placeholder "Say something..."])
                              :type "text"
-                             :data-bind:chat ""}]]]])
+                             :data-bind:chat ""}]]]
+   [:div.log-actions
+    (indicate-action ctx (:not-spectator? ctx))]
+   (show-decklists ctx (:open-decklists lobby))])
 
 (defn- right-pane
   "The SPA's right pane with only the log tab, sized as nr.gameboard.pane-size does."
@@ -319,7 +327,7 @@
                                         :aria-label "Scroll to bottom"}
           "↓"]]
         (when (or not-spectator? (not (:mutespectators lobby)))
-          (chat-input))]]]
+          (chat-input ctx lobby))]]]
      (when (:menu-source ctx)
        [:div {:data-on:click__window (str "evt.target.closest('.menu-container') || @post('/next/game/menu', " csrf ")")}])]))
 
@@ -452,6 +460,7 @@
   (board ctx gs me-side {:overlays [:<>
                                     [start-box (merge ctx (select-keys page [:start-shown :op-quote?]) {:flip-start-cards? true})
                                      gs me-side]
+                                    [decks-box (merge ctx (select-keys page [:display-decklists])) gs (:precon lobby)]
                                     [win-box (merge ctx (select-keys page [:win-shown])) gs]
                                     (key-handlers gs (boolean (:menu-source ctx)))]
                          :right-pane (right-pane ctx lobby log)
@@ -643,7 +652,7 @@
       (update-page-state! username (:gameid lobby)
                           (fn [state]
                             (-> state
-                                (merge (select-keys change [:start-shown :op-quote? :win-shown]))
+                                (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists]))
                                 (update :popups #(cond-> (into (apply disj (set %) close) open)
                                                    toggle (toggle-in toggle))))))
       (if (string? command)
