@@ -71,8 +71,9 @@
 (defn- page-state
   "The user's page state in the game: :menu, their open card menu, :popups, the ids of their open
   popups, the boxes' :start-shown, :op-quote?, :display-decklists and :win-shown, as in
-  views.gameboard.boxes, the right pane's selected :tab, :options they changed and may not have
-  saved, and the chat's :completions."
+  views.gameboard.boxes, the right pane's selected :tab, the :stats-tab, the :hand-ordering by
+  side, :options they changed and may not have saved, the chat's :completions and the card title
+  prompt's :title-completions."
   [states username gameid]
   (let [state (get states username)]
     (if (= gameid (:gameid state)) state {:gameid gameid :menu {}})))
@@ -305,6 +306,10 @@
                         {:data-on:click (post-page {:toggle id})})
         :popup-close (let [[id msg shuffle? deck?] args]
                        {:data-on:click__stop (post-page (close-popup id msg shuffle? deck?))})
+        :hand-sort (let [[side] args]
+                     {:data-on:click (post-page {:hand-sort side})})
+        :stats-tab (let [[tab] args]
+                     {:data-on:click (post-page {:stats-tab tab})})
         (when player?
           (case element
             :command (let [[command command-args] args]
@@ -323,6 +328,11 @@
                             {:data-on:click (post-page {:close [[:deck-menu side]] :command "shuffle"})})
             :deck-show (let [[side] args]
                          {:data-on:click (post-page {:open [[:deck side]] :close [[:deck-menu side]] :command "view-deck"})})
+            :stat-change (let [[k delta] args]
+                           {:data-on:click (post-action "change" {:key k :delta delta})})
+            :gameplay-option (let [[k] args]
+                               {:data-on:change (str "@post('/next/game/action?a=' + encodeURIComponent('{:command \"set-property\" "
+                                                     ":args {:key " k " :value ' + el.checked + '}}'), " csrf ")")})
             :start-choice (let [[eid uuid] args]
                             {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
             :say (let [[message] args]
@@ -418,8 +428,8 @@
      :replay? false
      :replay-side :spectator
      :local-replay? false
-     :hand-ordering {}
-     :stats-tab :stats
+     :hand-ordering (:hand-ordering page {})
+     :stats-tab (:stats-tab page :stats)
      :viewer-id (:_id viewer)}))
 
 (def ^:private completion-keys
@@ -895,7 +905,9 @@
                                                      :completions (when-not (str/blank? value)
                                                                     (mapv #(hash-map :display-text %)
                                                                           (find-matches (:autocomplete choices) value)))})))
-                                         (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab]))
+                                         (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab :stats-tab]))
+                                         (cond-> (:hand-sort change)
+                                           (update-in [:hand-ordering (:hand-sort change)] #(case % :title :type :type :natural :title)))
                                          (update :options merge (settings/filter-valid-settings (:options change)))
                                          (update :popups #(cond-> (into (apply disj (set %) close) open)
                                                             toggle (toggle-in toggle))))))]
