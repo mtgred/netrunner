@@ -5,7 +5,7 @@
    [cljc.java-time.instant :as inst]
    [cljc.java-time.temporal.chrono-unit :as chrono]
    [cljs.core.async :refer [<! chan put!] :as async]
-   [clojure.string :as s :refer [capitalize]]
+   [clojure.string :as s]
    [game.core.card :refer [get-title identity?]]
    [jinteki.preconstructed :refer [matchup-by-key]]
    [jinteki.utils :refer [str->int] :as utils]
@@ -23,15 +23,15 @@
    [nr.gameboard.state :refer [game-state not-spectator? replay-side]]
    [nr.sounds :refer [update-audio]]
    [jinteki.i18n :refer [tr-side tr-element tr-span]]
-   [nr.utils :refer [card-patterns cond-button
+   [nr.utils :refer [card-patterns
                      precon-decklist-links
                      render-message]]
    [views.gameboard.board :as board-view]
+   [views.gameboard.boxes :as boxes]
    [views.gameboard.button-pane :as button-pane-view]
    [views.gameboard.card-menus :as card-menus]
-   [views.gameboard.card :as card-view :refer [card-side]]
+   [views.gameboard.card :as card-view]
    [views.gameboard.zones :refer [remote->num]]
-   [views.end-of-game-stats :refer [build-game-stats]]
    [views.utils :refer [map-longest]]
    [nr.ws :as ws]
    [reagent.core :as r]))
@@ -192,6 +192,8 @@
                        :on-mouse-out #(card-highlight-mouse-out % card button-channel)})
     :command (let [[command command-args] args]
                {:on-click #(send-command command command-args)})
+    :say (let [[message] args]
+           {:on-click #(ws/ws-send! [:game/say {:gameid (current-gameid app-state) :msg message}])})
     :end-turn {:on-click #(do (close-card-menu)
                               (send-command "end-turn"))}
     :start-turn {:on-click #(do (swap! app-state assoc :start-shown true)
@@ -337,47 +339,14 @@
 (defn build-win-box
   "Builds the end of game pop up game end"
   [game-state]
-  (let [win-shown (r/atom false)
-        corp-stats (r/cursor game-state [:stats :corp])
-        runner-stats (r/cursor game-state [:stats :runner])]
+  (let [win-shown (r/atom false)]
     (fn [game-state]
-      (when (and (:winner @game-state)
-                 (not @win-shown))
-        (let [winner (or (:winner @game-state) "-")
-              winning-user (or (:winning-user @game-state) "-")
-              turn (:turn @game-state)
-              reason (capitalize (:reason @game-state))
-              time (get-in @game-state [:stats :time :elapsed])
-              args {:winner winning-user
-                    :side winner
-                    :reason reason
-                    :turn turn}]
-          [:div.win.centered.blue-shade
-           [:div
-            (case reason
-              "Decked" [tr-span [:game_win-decked] args]
-              "Flatline" [tr-span [:game_win-flatlined] args]
-              "Concede" [tr-span [:game_win-conceded] args]
-              "Claim" [tr-span [:game_win-claimed] args]
-              "Agenda" [tr-span [:game_win-points] args]
-              #_:else [tr-span [:game_win-other] args])]
-           [tr-element :div [:game_time-taken] {:time time}]
-           [:br]
-           [build-game-stats @corp-stats @runner-stats]
-           (when (not= :spectator (:side @game-state))
-             [:<>
-              [:br]
-              [:div {:class "end-of-game-buttons"}
-               (when (= :corp (:side @game-state))
-                 [:button#rez-all
-                  {:on-click #(ws/ws-send! [:game/say {:gameid (current-gameid app-state)
-                                                       :msg "/rez-all"}])}
-                  [tr-span [:game_rez-all "Rez All"]]])
-               [:button#reveal-hand
-                {:on-click #(ws/ws-send! [:game/say {:gameid (current-gameid app-state)
-                                                     :msg "/show-hand"}])}
-                [tr-span [:game_reveal-my-hand "Reveal My Hand"]]]]])
-           [:button.win-right {:on-click #(reset! win-shown true) :type "button"} "✘"]])))))
+      [boxes/win-box {:win-shown @win-shown
+                      :on (fn [element & args]
+                            (case element
+                              :close-win-box {:on-click #(reset! win-shown true)}
+                              (apply on element args)))}
+       @game-state])))
 
 (defn- build-in-game-decklists
   "Builds the in-game decklist display"
@@ -424,88 +393,30 @@
 
 (defn build-start-box
   "Builds the start-of-game pop up box"
-  [my-ident my-user my-hand prompt-state my-keep op-ident op-user op-keep me-quote op-quote my-side]
+  [me-side]
   (let [visible-quote (r/atom true)
         mulliganed (r/atom false)
-        start-shown (r/cursor app-state [:start-shown])
-        card-back (get-in @app-state [:options :card-back])]
-    (fn [my-ident my-user my-hand prompt-state my-keep op-ident op-user op-keep me-quote op-quote my-side]
-      (when (and (not @start-shown)
-                 (:username @op-user)
-                 (pos? (count @my-hand)))
-        (let [squeeze (< 5 (count @my-hand))]
-          [:div.win.centered.blue-shade.start-game
-           [:div.box
-            [:div.start-game.ident.column
-             {:class (case @my-keep :mulligan "mulligan-me" :keep "keep-me" "")}
-             (when-let [url (card-view/image-url (board-ctx) @my-ident)]
-               [:img {:src     url :alt (get-title @my-ident) :onLoad #(-> % .-target js/$ .show)
-                      :class   (when @visible-quote "selected")
-                      :onClick #(reset! visible-quote true)}])]
-            [:div.column.contestants
-             [:div (:username @my-user)]
-             [:div.vs "VS"]
-             [:div (:username @op-user)]
-             [:div.intro-blurb
-              (if @visible-quote
-                (str "\"" @me-quote "\"")
-                (str "\"" @op-quote "\""))]]
-            [:div.start-game.ident.column
-             {:class (case @op-keep :mulligan "mulligan-op" :keep "keep-op" "")}
-             (when-let [url (card-view/image-url (board-ctx) @op-ident)]
-               [:img {:src url
-                      :alt (get-title @op-ident)
-                      :onLoad #(-> % .-target js/$ .show)
-                      :class (when-not @visible-quote "selected")
-                      :onClick #(reset! visible-quote false)}])]]
-           (when (not= :spectator @my-side)
-             [:div.start-hand
-              [:div {:class (when squeeze "squeeze")}
-               (doall (map-indexed
-                        (fn [i {:keys [title] :as card}]
-                          [:div.start-card-frame {:style (when squeeze
-                                                           {:left (* (/ 610 (dec (count @my-hand))) i)
-                                                            :position "absolute"})
-                                                  :id (str "startcard" i)
-                                                  :key (str (:cid card) "-" i "-" @mulliganed)}
-                           [:div.flipper
-                            [:div.card-back
-                             [:img.start-card {:src (card-view/facedown-card-url (board-ctx) (card-side @my-ident))}]]
-                            [:div.card-front
-                             (when-let [url (card-view/image-url (board-ctx) card)]
-                               [:div {:on-mouse-enter #(put-game-card-in-channel card zoom-channel)
-                                      :on-mouse-leave #(put! zoom-channel false)}
-                                [:img.start-card {:src url :alt title
-                                                  :onLoad #(-> % .-target js/$ .show)
-                                                  :onError #(-> % .-target js/$ .hide)}]])]]
-                           (when-let [elem (.querySelector js/document (str "#startcard" i))]
-                             (js/setTimeout #(.add (.-classList elem) "flip") (+ 1000 (* i 300))))])
-                        @my-hand))]])
-           [:div.mulligan
-            (if (or (= :spectator @my-side)
-                  (and @my-keep @op-keep))
-              [cond-button [tr-span (if (= :spectator @my-side)
-                                      [:game_close "Close"]
-                                      [:game_start "Start Game"])]
-               true #(swap! app-state assoc :start-shown true)]
-              [:<>
-               ^{:key "keepbtn"} [cond-button [tr-span [:game_keep "Keep"]]
-                                  (= :mulligan (:prompt-type @prompt-state))
-                                  #(send-command "choice" {:eid (prompt-eid (:side @game-state))
-                                                           :choice {:uuid (->> (:choices @prompt-state)
-                                                                            (filter (fn [c] (= "Keep" (:value c))))
-                                                                            first
-                                                                            :uuid)}})]
-               ^{:key "mullbtn"} [cond-button [tr-span [:game_mulligan "Mulligan"]]
-                                  (= :mulligan (:prompt-type @prompt-state))
-                                  #(do (send-command "choice" {:eid (prompt-eid (:side @game-state))
-                                                               :choice {:uuid (->> (:choices @prompt-state)
-                                                                                (filter (fn [c] (= "Mulligan" (:value c))))
-                                                                                first
-                                                                                :uuid)}})
-                                     (reset! mulliganed true))]])]
-           [:br]
-           [:button.win-right {:on-click #(swap! app-state assoc :start-shown true) :type "button"} "✘"]])))))
+        start-shown (r/cursor app-state [:start-shown])]
+    (fn [me-side]
+      [boxes/start-box
+       (assoc (board-ctx)
+              :start-shown @start-shown
+              :op-quote? (not @visible-quote)
+              :mulliganed @mulliganed
+              :on (fn [element & args]
+                    (case element
+                      :start-ident (let [[op?] args]
+                                     {:onLoad #(-> % .-target js/$ .show)
+                                      :onClick #(reset! visible-quote (not op?))})
+                      :start-card-flip (let [[i] args]
+                                         (when-let [elem (.querySelector js/document (str "#startcard" i))]
+                                           (js/setTimeout #(.add (.-classList elem) "flip") (+ 1000 (* i 300)))))
+                      :start-choice (let [[eid uuid mulligan?] args]
+                                      {:on-click #(do (send-command "choice" {:eid eid :choice {:uuid uuid}})
+                                                      (when mulligan? (reset! mulliganed true)))})
+                      :close-start-box {:on-click #(swap! app-state assoc :start-shown true)}
+                      (apply on element args))))
+       @game-state me-side])))
 
 (defn- card-title-prompt
   [choices]
@@ -904,19 +815,10 @@
                  op-side (utils/other-side me-side)
                  me (r/cursor game-state [me-side])
                  opponent (r/cursor game-state [op-side])
-                 me-hand (r/cursor game-state [me-side :hand])
-                 me-user (r/cursor game-state [me-side :user])
-                 op-user (r/cursor game-state [op-side :user])
-                 prompt-state (r/cursor game-state [me-side :prompt-state])
-                 me-ident (r/cursor game-state [me-side :identity])
-                 op-ident (r/cursor game-state [op-side :identity])
-                 me-keep (r/cursor game-state [me-side :keep])
-                 op-keep (r/cursor game-state [op-side :keep])
-                 me-quote (r/cursor game-state [me-side :quote])
-                 op-quote (r/cursor game-state [op-side :quote])]
+                 prompt-state (r/cursor game-state [me-side :prompt-state])]
              [board-view/board (board-ctx) @game-state me-side
               {:overlays [:<>
-                          [build-start-box me-ident me-user me-hand prompt-state me-keep op-ident op-user op-keep me-quote op-quote side]
+                          [build-start-box me-side]
                           [build-decks-box game-state]
                           [build-win-box game-state]]
                :right-pane [:div.right-pane
