@@ -27,7 +27,8 @@
    [views.gameboard.settings :refer [settings-pane]]
    [views.gameboard.zoom :refer [card-implementation card-zoom-display]]
    [views.gameboard.card-menus :as card-menus]
-   [views.gameboard.log :refer [indicate-action log-entries log-messages show-decklists]]
+   [views.gameboard.log :refer [autosend? command-completions command-menu-button completions indicate-action input-completions
+                                log-entries log-messages message-completions message-menu-button show-decklists]]
    [views.status-bar :refer [in-game-buttons]]
    [views.utils :as utils]
    [web.app-state :as app-state]
@@ -69,8 +70,8 @@
 (defn- page-state
   "The user's page state in the game: :menu, their open card menu, :popups, the ids of their open
   popups, the boxes' :start-shown, :op-quote?, :display-decklists and :win-shown, as in
-  views.gameboard.boxes, the right pane's selected :tab, and :options they changed and may not have
-  saved."
+  views.gameboard.boxes, the right pane's selected :tab, :options they changed and may not have
+  saved, and the chat's :completions."
   [states username gameid]
   (let [state (get states username)]
     (if (= gameid (:gameid state)) state {:gameid gameid :menu {}})))
@@ -219,6 +220,19 @@
   (merge {:data-on:mouseover (str hovered-title " && " (zoom-get (str "'title=' + encodeURIComponent(" hovered-title ")")))}
          (when-not pin-zoom? {:data-on:mouseout (str hovered-title " && " zoom-clear)})))
 
+(def ^:private say
+  (str "$logPinned = true, @post('/next/game/say', " csrf "), $chat = ''"))
+
+(defn- choose-completion
+  "JS that chooses the completion in the li element, as the SPA's completion click and keys do.
+  send? is a JS expression of whether a command completion is sent too."
+  [li send? focus?]
+  (str li " && " li ".dataset.message != null && ($logPinned = true, $chatHi = -1, "
+       "@post('/next/game/say?msg=' + encodeURIComponent(" li ".dataset.message), " csrf ")); "
+       li " && " li ".dataset.message == null && ($chat = " li ".dataset.completion + ' ', $chatHi = -1, (" send? ") ? (" say ") : ("
+       (post-page {:clear-completions true})
+       (when focus? ", document.getElementById('log-text-input').focus()") "))"))
+
 (defn- activate
   "Handler attrs for an element that clicks, Enter and Space activate."
   [js]
@@ -263,6 +277,17 @@
         :card-zoom (let [[card] args]
                      (card-zoom-attrs card true pin-zoom?))
         :decklist-card (title-zoom-attrs pin-zoom?)
+        :command-menu {:data-on:click (str "$chatHi = -1, " (post-page {:completion-menu :commands}))}
+        :message-menu {:data-on:click (str "$chatHi = -1, " (post-page {:completion-menu :chat-messages}))}
+        :completions {:data-on:mouseleave "$chatHi = -1"}
+        :completion-match (let [[i {:keys [completion-text message]}] args]
+                            {:data-class:highlight (str "$chatHi === " i)
+                             :data-completion completion-text
+                             :data-message message
+                             :data-autosend (when (autosend? completion-text) "")})
+        :completion (let [[i] args]
+                      {:data-on:mouseover (str "$chatHi = " i)
+                       :data-on:click (choose-completion "el.parentElement" "el.parentElement.dataset.autosend != null" true)})
         :set-option (let [[k from] args]
                       {:data-on:change (post-option k from)})
         :save-options {:data-on:click (post-page {:save-options true})}
@@ -371,20 +396,43 @@
      :stats-tab :stats
      :viewer-id (:_id viewer)}))
 
+(def ^:private completion-keys
+  "The SPA's completions-key-down-handler."
+  (let [items "document.querySelectorAll('.log-text-input .command-match')"]
+    (str "window.nrN = " items ".length; "
+         "nrN && evt.key === 'ArrowDown' && (evt.preventDefault(), $chatHi = $chatHi < 0 ? 0 : ($chatHi + 1) % nrN); "
+         "nrN && evt.key === 'ArrowUp' && $chatHi >= 0 && (evt.preventDefault(), $chatHi = ($chatHi + nrN - 1) % nrN); "
+         "window.nrLi = nrN && ['Enter', ' ', 'ArrowRight', 'Tab'].includes(evt.key) && (nrN === 1 || $chatHi >= 0)"
+         " ? " items "[nrN === 1 ? 0 : $chatHi] : null; "
+         "nrLi && evt.preventDefault(); "
+         "nrLi && nrLi.dataset.message != null && evt.key !== 'Enter' && (window.nrLi = null); "
+         (choose-completion "nrLi" "evt.key === 'Enter' && nrLi.dataset.autosend != null" false))))
+
+(def ^:private complete-input
+  "The SPA's log-input-change-handler: completions for the input, or none."
+  (str "$chatHi = -1; "
+       "(el.value.startsWith('/') || document.querySelector('.log-text-input .command-matches-container')) && "
+       "@post('/next/game/page?a=' + encodeURIComponent('{:complete ' + JSON.stringify(el.value) + '}'), " csrf ")"))
+
 (defn- chat-input
-  "The SPA's log-input, without the command and message menus."
-  [ctx lobby]
-  [:div.log-text-input
+  "The SPA's log-input. The completions are page state, the highlighted one the $chatHi signal."
+  [{:keys [not-spectator?] :as ctx} lobby page]
+  [:div.log-text-input {:data-signals:chat-hi "-1"}
    [:div.form-container
-    [:form {:data-on:submit__prevent (str "$logPinned = true; @post('/next/game/say', " csrf "); $chat = ''")}
+    [:form {:data-on:submit__prevent say}
      [:input#log-text-input {:autocomplete "off"
                              :data-i18n-key :chat_placeholder
                              :placeholder (tr [:chat_placeholder "Say something..."])
                              :type "text"
-                             :data-bind:chat ""}]]]
+                             :data-bind:chat ""
+                             :data-on:keydown completion-keys
+                             :data-on:input complete-input}]]]
    [:div.log-actions
-    (indicate-action ctx (:not-spectator? ctx))]
-   (show-decklists ctx (:open-decklists lobby))])
+    (command-menu-button ctx not-spectator?)
+    (message-menu-button ctx not-spectator?)
+    (indicate-action ctx not-spectator?)]
+   (show-decklists ctx (:open-decklists lobby))
+   (completions ctx (get-in page [:completions :completions]) nil)])
 
 (def ^:private tabs
   [[:log [:log_game-log "Game Log"]]
@@ -399,9 +447,11 @@
 
 (defn- right-pane
   "The SPA's right pane, sized as nr.gameboard.pane-size does. runner-id is the card the resize
-  handles show. Every tab is in the page, so the log keeps its lines, and the selected one shows."
-  [{:keys [options not-spectator?] :as ctx} lobby log selected-tab runner-id]
+  handles show. Every tab is in the page, so the log keeps its lines, and the one selected in the
+  viewer's page state shows."
+  [{:keys [options not-spectator?] :as ctx} lobby log page runner-id]
   (let [{:keys [log-width log-top]} options
+        selected-tab (:tab page :log)
         max-width (- log-width 5)
         max-height (- log-top 10)
         ratio (/ 418 300)
@@ -428,7 +478,7 @@
                                          :aria-label "Scroll to bottom"}
            "↓"]]
          (when (or not-spectator? (not (:mutespectators lobby)))
-           (chat-input ctx lobby))]
+           (chat-input ctx lobby page))]
         :log selected-tab)
        (tab-root (settings-pane ctx) :settings selected-tab)
        (tab-root ((run-timing-pane)) :run-timing selected-tab)
@@ -568,7 +618,7 @@
                                     [decks-box (merge ctx (select-keys page [:display-decklists])) gs (:precon lobby)]
                                     [win-box (merge ctx (select-keys page [:win-shown])) gs]
                                     (key-handlers gs (boolean (:menu-source ctx)))]
-                         :right-pane (right-pane ctx lobby log (:tab page :log) (get-in gs [:runner :identity]))
+                         :right-pane (right-pane ctx lobby log page (get-in gs [:runner :identity]))
                          :timestamp (timestamp gs lobby)
                          :button-pane (when (or (:not-spectator? ctx)
                                                 (and (:spectator-view-hidden? ctx) spectate-side?))
@@ -756,16 +806,34 @@
                                                      (d*/close-sse! sse))})
       {:status 204})))
 
+(defn- completions-after
+  "The viewer's chat completions after the page change, as the SPA's log-input sets them."
+  [{:keys [completions]} {:keys [complete completion-menu clear-completions]} side chat-messages]
+  (cond
+    clear-completions nil
+    (string? complete) (try (input-completions complete @cards/all-cards side)
+                            ;; a spectator's card completions throw, as in the SPA, which then shows none
+                            (catch IllegalArgumentException _ nil))
+    completion-menu (when-not (= completion-menu (:source completions))
+                      {:source completion-menu
+                       :completions (case completion-menu
+                                      :commands (command-completions "/")
+                                      :chat-messages (message-completions chat-messages))})
+    :else completions))
+
 (defn page-handler
   "A change to the user's page state, and a command to send, see post-page. :save-options saves the
   options the viewer sees as theirs, as the SPA's settings tab does."
   [{{:keys [username] :as user} :user {:keys [a]} :params :as request}]
-  (when-let [{:keys [lobby]} (user-game user)]
+  (when-let [{:keys [lobby state-key]} (user-game user)]
     (let [{:keys [open close toggle command args] :as change} (edn/read-string a)
           toggle-in (fn [ids id] (if (contains? ids id) (disj ids id) (conj ids id)))
+          side (case state-key :corp-state :corp :runner-state :runner :spectator)
           states (update-page-state! username (:gameid lobby)
                                    (fn [state]
                                      (-> state
+                                         (assoc :completions (completions-after state change side
+                                                                                (:chat-messages (viewer-options user state))))
                                          (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab]))
                                          (update :options merge (settings/filter-valid-settings (:options change)))
                                          (update :popups #(cond-> (into (apply disj (set %) close) open)
@@ -829,12 +897,15 @@
   {:status 204})
 
 (defn say-handler
-  "Chat, through the websocket's handler: msg, or the chat input's signal."
+  "Chat, through the websocket's handler: msg, or the chat input's signal. Closes the chat
+  completions, as the SPA's send does."
   [{{:keys [username] :as user} :user {:keys [chat]} :body {:keys [msg]} :params}]
   (when-let [{:keys [lobby]} (user-game user)]
-    (when-let [message (not-empty (or msg chat))]
+    (update-page-state! username (:gameid lobby) assoc :completions nil)
+    (if-let [message (not-empty (or msg chat))]
       (ws/event-msg-handler {:id :game/say :uid username :ring-req {:user user}
-                             :?data {:gameid (:gameid lobby) :msg message}})))
+                             :?data {:gameid (:gameid lobby) :msg message}})
+      (push-later! lobby)))
   {:status 204})
 
 (defn content
