@@ -749,12 +749,11 @@
     (locking sse
       (swap! streams #(cond-> % (get-in % [username sse]) (assoc-in [username sse :log-count] nil))))))
 
-(defn push!
-  "Sends every MPA viewer in the lobby their new board. Called after each game update."
-  [{:keys [players spectators state]}]
+(defn- push-to!
+  "Sends the lobby's MPA viewers in uids their new board."
+  [{:keys [state]} uids]
   (try
-    (let [uids (keep :uid (concat players spectators))
-          subscribed (select-keys @streams uids)]
+    (let [subscribed (select-keys @streams uids)]
       (when (and (seq subscribed) state @state)
         (let [states (diffs/public-states state)]
           (doseq [[username sses] subscribed
@@ -764,6 +763,11 @@
             (send-stream! username sse game states)))))
     (catch Exception e
       (timbre/error e "next game push failed"))))
+
+(defn push!
+  "Sends every MPA viewer in the lobby their new board. Called after each game update."
+  [{:keys [players spectators] :as lobby}]
+  (push-to! lobby (keep :uid (concat players spectators))))
 
 (def ^:private leave-after-ms 60000)
 
@@ -828,9 +832,10 @@
   {:status 204})
 
 (defn- push-later!
-  "Pushes from the game thread, so it lands after the pushes of commands already sent."
-  [lobby]
-  (lobby/game-thread lobby (push! lobby)))
+  "Sends username their new board after a change to their page only. From the game thread, so it
+  lands after the pushes of commands already sent."
+  [lobby username]
+  (lobby/game-thread lobby (push-to! lobby [username])))
 
 (defn- find-card
   "The card in the game state gs from its keys, see card-for-click."
@@ -853,7 +858,7 @@
           (if (seq commands)
             (doseq [[command args] commands]
               (action! user command args))
-            (push-later! lobby))))))
+            (push-later! lobby username))))))
   {:status 204})
 
 (defn menu-handler
@@ -871,7 +876,7 @@
                                      :else (card-menus/close-menu menu)))
         (if (string? command)
           (action! user command args)
-          (push-later! lobby)))))
+          (push-later! lobby username)))))
   {:status 204})
 
 (def ^:private status-events
@@ -941,7 +946,7 @@
                                             :body (viewer-options user (page-state states username (:gameid lobby))))))
       (if (string? command)
         (action! user command args)
-        (push-later! lobby))))
+        (push-later! lobby username))))
   {:status 204})
 
 (def ^:private cards-and-flips
@@ -1001,7 +1006,7 @@
     (if-let [message (not-empty (or msg chat))]
       (ws/event-msg-handler {:id :game/say :uid username :ring-req {:user user}
                              :?data {:gameid (:gameid lobby) :msg message}})
-      (push-later! lobby)))
+      (push-later! lobby username)))
   {:status 204})
 
 (defn content
