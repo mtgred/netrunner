@@ -44,7 +44,7 @@
     (= :class k) (class-value v)
     (and (= :style k) (map? v)) (not-empty (str/join " " (for [[sk sv] v :when (some? sv)]
                                                            (str (name sk) ": " (css-value sk sv) ";"))))
-    (and (boolean? v) (or (= :value k) (re-find #"^(data|aria)-" (name k)))) (str v)
+    (and (boolean? v) (or (#{:value :draggable} k) (re-find #"^(data|aria)-" (name k)))) (str v)
     :else v))
 
 (defn- tag? [tag head]

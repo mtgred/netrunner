@@ -8,7 +8,7 @@
   (:require
    [clojure.core.async :as async]
    [clojure.edn :as edn]
-   [game.core.card :refer [get-card]]
+   [game.core.card :refer [get-card identity?]]
    [game.core.diffs :as diffs]
    [game.core.initializing :refer [card-implemented]]
    [hiccup2.core :as h]
@@ -241,11 +241,25 @@
                                               ".observe(el, {childList: true, subtree: true})")}
                              (title-zoom-attrs pin-zoom?))
         :button-pane (title-zoom-attrs pin-zoom?)
-        :card (let [[card {:keys [disable-click zoom?]}] args]
+        :card (let [[card {:keys [disable-click draggable? zoom?]}] args]
                 (merge (card-zoom-attrs card zoom? pin-zoom?)
                        (when (and player? (not disable-click))
                          (activate (str "@post('/next/game/card?c=" (url-encode (pr-str (card-menus/card-for-click card)))
-                                        "&shift=' + evt.shiftKey, " csrf ")")))))
+                                        "&shift=' + evt.shiftKey, " csrf ")")))
+                       (when (and player? draggable?)
+                         {:draggable true
+                          :data-on:dragstart (str "evt.target.classList.add('dragged')"
+                                                  (when-not (identity? card)
+                                                    (str "; evt.dataTransfer.setData('card', '" (url-encode (pr-str (command-card card))) "')")))
+                          :data-on:dragend "evt.target.classList.remove('dragged')"})))
+        :drop-area (let [[server] args]
+                     {:data-on:drop (str "evt.target.classList.remove('dragover'); "
+                                         "evt.dataTransfer.getData('card') && @post('/next/game/action?a="
+                                         (url-encode (str "{:command \"move\" :args {:server " (pr-str server) " :card "))
+                                         "' + evt.dataTransfer.getData('card') + '" (url-encode "}}") "', " csrf ")")
+                      :data-on:dragenter "evt.target.classList.add('dragover')"
+                      :data-on:dragleave "evt.target.classList.remove('dragover')"
+                      :data-on:dragover "evt.preventDefault()"})
         :card-zoom (let [[card] args]
                      (card-zoom-attrs card true pin-zoom?))
         :decklist-card (title-zoom-attrs pin-zoom?)
