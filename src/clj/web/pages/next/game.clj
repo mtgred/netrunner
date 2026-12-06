@@ -22,6 +22,7 @@
    [views.gameboard.button-pane :refer [button-pane]]
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.log :refer [log-entries log-messages]]
+   [views.status-bar :refer [in-game-buttons]]
    [views.utils :as utils]
    [web.app-state :as app-state]
    [web.ws :as ws]
@@ -265,15 +266,19 @@
 
 (defn- html [x] (str (h/html (layout/expand x))))
 
+(def ^:private status-ctx
+  {:on (fn [element] {:data-on:click (str "@post('/next/game/status?e=" (name element) "', " csrf ")")})})
+
 (defonce ^:private streams (atom {}))
 
 (defn- send-board!
   "Morphs the board, then sends the log lines this stream hasn't seen: all of them when log-count is
   nil. Returns the log size sent."
-  [sse viewer game states log-count]
+  [sse viewer {:keys [lobby] :as game} states log-count]
   (let [{:keys [ctx gs] :as view} (game-view viewer game states)
         log (vec (:log gs))]
     (d*/patch-elements! sse (html (render view nil)) {d*/selector "#main .gameview"})
+    (d*/patch-elements! sse (html [:div#status [:div (in-game-buttons status-ctx viewer lobby nil)]]))
     (cond
       (or (nil? log-count) (< (count log) log-count))
       (d*/patch-elements! sse (html [:<> (log-entries ctx log)]) {d*/selector "#log-messages" d*/patch-mode d*/pm-inner})
@@ -408,6 +413,24 @@
           (action! user command args)
           (push-later! lobby)))))
   {:status 204})
+
+(def ^:private status-events
+  {"concede" :game/concede "leave-game" :game/leave "mute-spectators" :game/mute-spectators})
+
+(defn status-handler
+  "A top bar button, e, through the websocket's handler. Leaving then goes to /next/play."
+  [{{:keys [username] :as user} :user {:keys [e]} :params :as request}]
+  (let [id (status-events e)
+        {:keys [lobby]} (user-game user)]
+    (when (and id lobby)
+      (let [ret (ws/event-msg-handler {:id id :uid username :ring-req (select-keys request [:user :system/db])
+                                       :?data {:gameid (:gameid lobby)}})]
+        (when (future? ret) @ret)))
+    (if (= :game/leave id)
+      (layout/sse-response request {hk-gen/on-open (fn [sse]
+                                                     (d*/redirect! sse "/next/play")
+                                                     (d*/close-sse! sse))})
+      {:status 204})))
 
 (defn choice-handler
   "A prompt's answer from an input, see post-choice."

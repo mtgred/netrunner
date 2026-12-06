@@ -51,4 +51,5 @@
            ["/action" {:post #'game/action-handler}]
            ["/choice" {:post #'game/choice-handler}]
            ["/card" {:post #'game/card-handler}]
-           ["/menu" {:post #'game/menu-handler}]])))
+           ["/menu" {:post #'game/menu-handler}]
+           ["/status" {:post #'game/status-handler}]])))
