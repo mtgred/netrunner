@@ -450,7 +450,8 @@
   (app-state/deregister-user! uid)
   (lobby/lobby-thread
     (let [{:keys [started state] :as lobby} (app-state/uid->lobby uid)]
-      (when (and started state)
+      ;; An MPA page with the game open keeps the user in it, see next-game/streaming?
+      (when (and started state (not (next-game/streaming? uid)))
         ;; The game will not exist if this is the last player to leave.
         (when-let [lobby? (lobby/leave-lobby! db user uid nil lobby)]
           (handle-message-and-send-diffs!

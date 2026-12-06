@@ -1,8 +1,11 @@
 (ns web.pages.next.game
   "The game board. Each viewer's board is rendered from their side's public state, and an SSE stream
   morphs it after every game update. The log is left out of the morph: new lines are appended.
-  Commands go to the websocket's handlers through POSTs. Each player's open card menu is kept here."
+  Commands go to the websocket's handlers through POSTs. Each player's open card menu is kept here.
+  An open stream keeps the user in the game, as the websocket does: they leave when neither is
+  back within leave-after-ms."
   (:require
+   [clojure.core.async :as async]
    [clojure.edn :as edn]
    [game.core.card :refer [get-card]]
    [game.core.diffs :as diffs]
@@ -303,12 +306,36 @@
     (catch Exception e
       (timbre/error e "next game push failed"))))
 
+(def ^:private leave-after-ms 60000)
+
+(defonce ^:private gone (atom {}))
+
+(defn streaming?
+  "Whether the user has their game open in an MPA page."
+  [username]
+  (boolean (seq (get @streams username))))
+
+(defn- leave-later!
+  "Leaves the user's game as the websocket's close does, unless they have a stream or the websocket
+  again in leave-after-ms."
+  [request username]
+  (let [token (Object.)]
+    (swap! gone assoc username token)
+    (async/go
+      (async/<! (async/timeout leave-after-ms))
+      (when (and (identical? token (get @gone username))
+                 (not (streaming? username))
+                 (not (contains? (set (ws/connected-uids)) username)))
+        (swap! gone dissoc username)
+        (ws/event-msg-handler {:id :chsk/uidport-close :uid username :ring-req request})))))
+
 (defn stream-handler
   "A long-lived SSE stream of the user's board."
   [{viewer :user :as request}]
   (layout/sse-response
     request
     {hk-gen/on-open (fn [sse]
+                      (swap! gone dissoc (:username viewer))
                       (swap! streams assoc-in [(:username viewer) sse] {:viewer viewer})
                       (when-let [{:keys [lobby] :as game} (user-game viewer)]
                         (lobby/game-thread
@@ -320,7 +347,9 @@
      hk-gen/on-close (fn [sse _]
                        (swap! streams (fn [s]
                                         (let [s (update s (:username viewer) dissoc sse)]
-                                          (cond-> s (empty? (get s (:username viewer))) (dissoc (:username viewer)))))))}))
+                                          (cond-> s (empty? (get s (:username viewer))) (dissoc (:username viewer))))))
+                       (when-not (streaming? (:username viewer))
+                         (leave-later! request (:username viewer))))}))
 
 (defn- action!
   "Runs a game command through the websocket's handler, which only takes it from a player."
@@ -403,7 +432,7 @@
      (let [states (diffs/public-states (get-in game [:lobby :state]))
            view (game-view viewer game states)]
        (render view (get-in view [:gs :log])))
-     [:div {:data-init "@get('/next/game/stream', {retry: 'always', retryMaxCount: Infinity})"}]]
+     [:div {:data-init "@get('/next/game/stream', {retry: 'always', retryMaxCount: Infinity, openWhenHidden: true})"}]]
     [:div.page-container
      [:div.panel.content-page.blue-shade
       [:h3 "No game in progress"]
