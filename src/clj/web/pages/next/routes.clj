@@ -46,4 +46,7 @@
                                               (layout/page-with-toast request "/cards" next-path (cards/content request) toast))
                                      :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/game/stream" {:get #'game/stream-handler :middleware [auth/wrap-authentication-required]}]
-          ["/next/game/say" {:post #'game/say-handler :middleware [wrap-anti-forgery auth/wrap-authentication-required]}])))
+          ["/next/game" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
+           ["/say" {:post #'game/say-handler}]
+           ["/action" {:post #'game/action-handler}]
+           ["/choice" {:post #'game/choice-handler}]])))

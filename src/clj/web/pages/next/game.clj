@@ -1,17 +1,21 @@
 (ns web.pages.next.game
   "The game board. Each viewer's board is rendered from their side's public state, and an SSE stream
   morphs it after every game update. The log is left out of the morph: new lines are appended.
-  Only chat for now: games are played from the SPA."
+  Commands go to the websocket's handlers through POSTs. Card clicks and menus are SPA only for now."
   (:require
+   [clojure.edn :as edn]
    [game.core.diffs :as diffs]
    [hiccup2.core :as h]
    [jinteki.cards :as cards]
    [jinteki.i18n :refer [tr tr-span]]
    [jinteki.settings :as settings]
+   [jinteki.utils :refer [str->int]]
+   [ring.util.codec :refer [url-encode]]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [starfederation.datastar.clojure.api :as d*]
    [taoensso.timbre :as timbre]
    [views.gameboard.board :refer [board]]
+   [views.gameboard.button-pane :refer [button-pane]]
    [views.gameboard.log :refer [log-entries log-messages]]
    [views.utils :as utils]
    [web.app-state :as app-state]
@@ -44,14 +48,87 @@
   (when timestamp
     [:span {:data-text (str "'[' + new Date(" (inst-ms timestamp) ").toLocaleTimeString().replace(/\\s\\w*/g, '') + ']'")}]))
 
-(defn- on [element & _]
-  (case element
-    :log-messages {:id "log-messages"
-                   :data-on:scroll "$logPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15"
-                   :data-init (str "el.scrollTop = el.scrollHeight;"
-                                   " new MutationObserver(() => $logPinned && (el.scrollTop = el.scrollHeight))"
-                                   ".observe(el, {childList: true, subtree: true})")}
-    nil))
+(def ^:private csrf
+  "{headers: {'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken}}")
+
+(defn- card-for-click
+  "The keys the server finds a card by, as the SPA's send-command sends them."
+  [card]
+  (cond-> (select-keys card [:cid :zone :side :host :type])
+    (:host card) (update :host card-for-click)))
+
+(defn- post-action
+  "JS that sends a game command, like the SPA's send-command. Args go as EDN so keywords survive.
+  With shift?, the event's shift key goes as :shift-key-held."
+  ([command args] (post-action command args false))
+  ([command args shift?]
+   (let [args (cond-> args (:card args) (update :card card-for-click))]
+     (str "@post('/next/game/action?" (when shift? "shift=' + evt.shiftKey + '&")
+          "a=" (url-encode (pr-str {:command command :args args})) "', " csrf ")"))))
+
+(defn- post-choice
+  "JS that answers the prompt with the value of the value-js expression, a number unless text?."
+  [eid value-js text?]
+  (str "@post('/next/game/choice?eid=" (url-encode (pr-str eid)) (when text? "&text=true")
+       "&v=' + encodeURIComponent(" value-js "), " csrf ")"))
+
+(defn- activate
+  "Handler attrs for an element that clicks, Enter and Space activate."
+  [js]
+  {:data-on:click js
+   :data-on:keydown (str "evt.key === 'Enter' && " js)
+   :data-on:keyup (str "evt.key === ' ' && " js)})
+
+(defn- on-fn
+  "Handler attrs for the elements of the shared views. Only players get commands."
+  [gs]
+  (let [player? (not= :spectator (:side gs))
+        eid (get-in gs [(:side gs) :prompt-state :eid])]
+    (fn [element & args]
+      (case element
+        :log-messages {:id "log-messages"
+                       :data-on:scroll "$logPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15"
+                       :data-init (str "el.scrollTop = el.scrollHeight;"
+                                       " new MutationObserver(() => $logPinned && (el.scrollTop = el.scrollHeight))"
+                                       ".observe(el, {childList: true, subtree: true})")}
+        (when player?
+          (case element
+            :command (let [[command command-args] args]
+                       {:data-on:click (post-action command command-args)})
+            :end-turn {:data-on:click (post-action "end-turn" nil)}
+            :start-turn {:data-on:click (post-action "start-turn" nil)}
+            :run-menu {:data-on:click (post-action "generate-runnable-zones" nil)}
+            :run (let [[server] args]
+                   (activate (post-action "run" {:server server})))
+            :fire-subroutine (let [[ice i] args]
+                               (when (= :corp (:side gs))
+                                 (activate (post-action "subroutine" {:card ice :subroutine i}))))
+            :choice (let [[uuid] args]
+                      {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
+            :submit-number {:data-on:click (post-choice eid "document.getElementById('credit').value" false)}
+            :submit-on-enter (let [[selector] args]
+                               {:data-on:keyup (str "evt.key === 'Enter' && document.querySelector('" selector "').click()")})
+            :select-card (let [[card] args]
+                           {:data-on:click (post-action "select" {:card card :eid eid} true)})
+            :bad-pub {:data-on:click (post-action "bad-pub-choice" {:eid eid} true)}
+            :trace-beat (let [[n] args]
+                          {:data-on:click (str "document.getElementById('credit').value = '" n "'")})
+            nil))))))
+
+(defn- card-title-prompt
+  "The SPA's card title prompt, without its completions."
+  [gs]
+  (let [eid (get-in gs [(:side gs) :prompt-state :eid])
+        player? (not= :spectator (:side gs))]
+    (fn [_choices]
+      [:div
+       [:div.card-title-select
+        [:input#card-title {:placeholder "Enter a card title"
+                            :autocomplete "off"
+                            :data-init "el.focus()"
+                            :data-on:keydown "evt.key === 'Enter' && document.getElementById('card-submit').click()"}]]
+       [:button#card-submit (when player? {:data-on:click (post-choice eid "document.getElementById('card-title').value" true)})
+        [tr-span [:game_ok "OK"]]]])))
 
 (defn- board-ctx
   "What the SPA's board-ctx and log read from its game-state and app-state."
@@ -66,8 +143,10 @@
      :icon-hovered nil
      :options (merge (settings/defaults) (settings/filter-valid-settings (:options viewer)))
      :users {:corp (get-in gs [:corp :user]) :runner (get-in gs [:runner :user])}
-     :on on
+     :on (on-fn gs)
      :card-menus (constantly nil)
+     :menu-source nil
+     :card-title-prompt (card-title-prompt gs)
      :card-patterns (card-patterns @cards/all-cards)
      :log-time log-time
      :replay? false
@@ -76,9 +155,6 @@
      :hand-ordering {}
      :stats-tab :stats
      :viewer-id (:_id viewer)}))
-
-(def ^:private csrf
-  "{headers: {'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken}}")
 
 (defn- chat-input []
   [:div.log-text-input
@@ -133,12 +209,16 @@
      :me-side (case state-key
                 :runner-state :runner
                 :runner-spect-state :runner
-                :corp)}))
+                :corp)
+     :spectate-side? (contains? #{:corp-spect-state :runner-spect-state} state-key)}))
 
 (defn- render
   "The viewer's board, with these log lines."
-  [{:keys [ctx gs lobby me-side]} log]
-  (board ctx gs me-side {:right-pane (right-pane ctx lobby log)}))
+  [{:keys [ctx gs lobby me-side spectate-side?]} log]
+  (board ctx gs me-side {:right-pane (right-pane ctx lobby log)
+                         :button-pane (when (or (:not-spectator? ctx)
+                                                (and (:spectator-view-hidden? ctx) spectate-side?))
+                                        [button-pane ctx gs me-side])}))
 
 (defn- html [x] (str (h/html (layout/expand x))))
 
@@ -196,6 +276,27 @@
                        (swap! streams (fn [s]
                                         (let [s (update s (:username viewer) dissoc sse)]
                                           (cond-> s (empty? (get s (:username viewer))) (dissoc (:username viewer)))))))}))
+
+(defn- action!
+  "Runs a game command through the websocket's handler, which only takes it from a player."
+  [{:keys [username] :as user} command args]
+  (when-let [{:keys [lobby]} (user-game user)]
+    (ws/event-msg-handler {:id :game/action :uid username :ring-req {:user user}
+                           :?data {:gameid (:gameid lobby) :command command :args args}})))
+
+(defn action-handler
+  "A game command, as EDN in a, see post-action."
+  [{user :user {:keys [a shift]} :params}]
+  (let [{:keys [command args]} (edn/read-string a)]
+    (when (string? command)
+      (action! user command (cond-> args (some? shift) (assoc :shift-key-held (= "true" shift))))))
+  {:status 204})
+
+(defn choice-handler
+  "A prompt's answer from an input, see post-choice."
+  [{user :user {:keys [eid v text]} :params}]
+  (action! user "choice" {:eid (edn/read-string eid) :choice (if text v (str->int v))})
+  {:status 204})
 
 (defn say-handler
   "Chat, through the websocket's handler."
