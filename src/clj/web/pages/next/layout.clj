@@ -1,5 +1,6 @@
 (ns web.pages.next.layout
   (:require
+   [clojure.string :as str]
    [hiccup2.core :as h]
    [ring.middleware.anti-forgery :as anti-forgery]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
@@ -10,6 +11,29 @@
    [web.utils :refer [html-response]]
    [web.versions :refer [frontend-version]]))
 
+(def ^:private unitless-css
+  #{:animation-iteration-count :column-count :flex :flex-grow :flex-shrink :font-weight :line-height
+    :opacity :order :orphans :widows :z-index :zoom})
+
+(defn- css-value [k v]
+  (if (number? v)
+    (let [d (double v)
+          n (if (== d (Math/rint d)) (str (long d)) (str d))]
+      (if (or (zero? d) (unitless-css k) (str/starts-with? (name k) "--")) n (str n "px")))
+    (name v)))
+
+(defn- class-value [v]
+  (cond
+    (or (nil? v) (false? v)) nil
+    (sequential? v) (not-empty (str/join " " (keep #(when % (name %)) v)))
+    (keyword? v) (name v)
+    :else (str v)))
+
+(def ^:private attr-names
+  "Attributes that React renders under another name."
+  {:tab-index :tabindex :auto-complete :autocomplete :auto-focus :autofocus :read-only :readonly
+   :max-length :maxlength :spell-check :spellcheck :html-for :for})
+
 (defn- attr
   "The value React would render for the attribute, nil to drop it.
   TODO(spa removal): update existing attr values to plain hiccup and remove this."
@@ -17,6 +41,9 @@
   (cond
     (fn? v) nil
     (#{:key :ref} k) nil
+    (= :class k) (class-value v)
+    (and (= :style k) (map? v)) (not-empty (str/join " " (for [[sk sv] v :when (some? sv)]
+                                                           (str (name sk) ": " (css-value sk sv) ";"))))
     (and (boolean? v) (re-find #"^(data|aria)-" (name k))) (str v)
     :else v))
 
@@ -33,12 +60,12 @@
                      (when (fn? result)
                        (throw (ex-info "Views must be form-1 components" {:component head})))
                      (expand result))
-        (= :<> head) (map expand args)
+        (= :<> head) (map expand (cond-> args (map? (first args)) rest))
         (keyword? head) (let [[attrs children] (if (map? (first args))
                                                  [(first args) (rest args)]
                                                  [nil args])]
                           (into (if attrs
-                                  [head (into {} (keep (fn [[k v]] (some->> (attr k v) (vector k)))) attrs)]
+                                  [head (into {} (keep (fn [[k v]] (some->> (attr k v) (vector (attr-names k k))))) attrs)]
                                   [head])
                                 (map expand children)))
         :else (mapv expand x)))
