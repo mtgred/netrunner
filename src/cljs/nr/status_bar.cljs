@@ -8,7 +8,8 @@
    [jinteki.i18n :refer [tr tr-span]]
    [nr.ws :as ws]
    [nr.zoom :as zoom]
-   [reagent.core :as r]))
+   [reagent.core :as r]
+   [views.status-bar :refer [in-game-buttons]]))
 
 (defn current-game-count [user games connected?]
   (r/with-let [c (r/track (fn [] (count (filter-games @user @games (:visible-formats @app-state)))))]
@@ -17,24 +18,12 @@
      (when (not @connected?)
        [:a.reconnect-button {:on-click #(ws/chsk-reconnect!)} [tr-span [:game_attempt-reconnect "Attempt reconnect"]]])]))
 
-(defn in-game-buttons [user current-game gameid]
-  (when (and (:started @current-game)
-             (not= "local-replay" @gameid))
-    (let [user-id (-> @user :_id)
-          is-player (some #(= user-id (-> % :user :_id)) (:players @current-game))]
-      [:div.float-right
-       (when is-player
-         [:a.concede-button {:on-click #(concede)}
-          [tr-span [:game_concede "Concede"]]])
-       [:a.leave-button {:on-click #(leave-game)}
-        (if (:replay @current-game)
-          [tr-span [:game_leave-replay "Leave replay"]]
-          [tr-span [:game_leave "Leave game"]])]
-       (when is-player
-         [:a.mute-button {:on-click #(mute-spectators)}
-          (if (:mute-spectators @current-game)
-            [tr-span [:game_unmute "Unmute spectators"]]
-            [tr-span [:game_mute "Mute spectators"]])])])))
+(def ^:private in-game-ctx
+  {:on (fn [element]
+         {:on-click (case element
+                      :concede #(concede)
+                      :leave-game #(leave-game)
+                      :mute-spectators #(mute-spectators))})})
 
 (defn replay-and-spectator-buttons [gameid]
   (when (not (nil? @gameid))
@@ -73,6 +62,6 @@
     [:div
      [zoom/zoom-controls]
      [current-game-count user games connected?]
-     [in-game-buttons user current-game gameid]
+     [in-game-buttons in-game-ctx @user @current-game @gameid]
      [replay-and-spectator-buttons gameid]
      [spectator-list current-game]]))
