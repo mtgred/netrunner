@@ -16,7 +16,7 @@
                                       card-preview-mouse-out
                                       card-preview-mouse-over
                                       put-game-card-in-channel zoom-channel]]
-   [nr.gameboard.log :as game-log :refer [find-matches reset-completions]]
+   [nr.gameboard.log :as game-log :refer [reset-completions]]
    [nr.gameboard.replay :refer [replay-panel]]
    [nr.gameboard.right-pane :refer [content-pane]]
    [nr.gameboard.state :refer [game-state not-spectator? replay-side]]
@@ -29,6 +29,7 @@
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.zoom :as zoom-view]
    [views.gameboard.card :as card-view]
+   [views.gameboard.log :refer [find-matches]]
    [views.gameboard.zones :refer [remote->num]]
    [nr.ws :as ws]
    [reagent.core :as r]))

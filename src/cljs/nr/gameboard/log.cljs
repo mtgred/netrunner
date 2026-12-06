@@ -1,7 +1,6 @@
 (ns nr.gameboard.log
   (:require
    [clojure.string :as string]
-   [jinteki.utils :refer [command-info]]
    [jinteki.cards :refer [all-cards]]
    [nr.appstate :refer [app-state current-gameid]]
    [nr.gameboard.actions :refer [send-command]]
@@ -14,14 +13,6 @@
    [reagent.core :as r]
    [reagent.dom :as rdom]
    [views.gameboard.log :as log-view]))
-
-(def commands (distinct (map :name command-info)))
-(def command-info-map (->> command-info
-                           (map (fn [info] [(:name info) (select-keys info [:has-args :usage :help])]))
-                           (into {})))
-
-(def common-commands
-  (->> command-info (filter :common?) (map :name) distinct sort))
 
 (defn scrolled-to-end?
   [el tolerance]
@@ -54,38 +45,6 @@
                                 (swap! app-state update-in [:display-decklists] not))})}
    (get-in @app-state [:current-game :open-decklists])])
 
-(defn fuzzy-match-score
-  "Matches if all characters in input appear in target in order.
-  Score is sum of matched indices, lower is a better match. Scoring is case insensitive.
-  Unicode NFKD normalization (see https://www.unicode.org/reports/tr15/) is also used to allow fuzzy matching against composite unicode glyphs.
-    e.g. Poétrï decomposes to [ P o e <accent> t r i <umlaut> ]
-  TODO: some cards use 1337, which we could account for too (e.g. D4v1d)"
-  [input target]
-  (let [input  (-> input  string/lower-case (.normalize "NFKD"))
-        target (-> target string/lower-case (.normalize "NFKD"))]
-    (loop [curr-input (first input)
-           rest-input (rest input)
-           target-index (string/index-of target curr-input 0)
-           score target-index]
-      (when target-index
-        (if (not (seq rest-input))
-          score
-          (let [next-index (string/index-of target (first rest-input) (inc target-index))]
-            (recur
-              (first rest-input)
-              (rest rest-input)
-              next-index
-              (+ score (or next-index 0)))))))))
-
-(defn find-matches
-  ([potential-matches pattern]
-     (->> potential-matches
-       (map (fn [target] {:match target :score (fuzzy-match-score pattern target)}))
-       (filter :score)
-       (sort-by :score)
-       (take 10)
-       (map :match))))
-
 (defn show-completions? [s]
   (seq (:completions s)))
 
@@ -107,19 +66,6 @@
 (defn fill-completion [state completion-text]
   (swap! state assoc :msg (str completion-text " "))
   (reset-completions state))
-
-(defn is-command? [completion]
-  (contains? command-info-map completion))
-
-(defn has-args? [completion]
-  (some? (get-in command-info-map [completion :has-args])))
-
-(defn autosend? [completion]
-  ;; Commands with arguments do not autosend
-  (if (and (is-command? completion) (has-args? completion))
-    false
-    ;; Other completion types (commands with no args, card completions) do autosend
-    true))
 
 (defn completions-key-down-handler
   [state e]
@@ -147,90 +93,49 @@
               ;; commands
               (do (fill-completion state completion-text)
                   ;; auto send when no args needed
-                  (when (and (= key "Enter") (autosend? completion-text))
+                  (when (and (= key "Enter") (log-view/autosend? completion-text))
                     (send-msg state))))))
         ;; else
         nil))))
 
 (defn complete-command [state input]
-  (let [matches (if (= input "/")
-                  common-commands
-                  (find-matches commands input))]
-    (set-completions! state :commands
-                      (mapv (fn [match] {:completion-text match
-                                         :display-text (get-in command-info-map [match :usage])})
-                            matches))))
+  (set-completions! state :commands (log-view/command-completions input)))
 
 (defn complete-chat-messages
   [state]
   (set-completions! state :chat-messages
-                    (mapv (fn [msg] {:display-text msg
-                                     :on-select #(do (reset-completions state)
-                                                     (send-text msg))})
-                          (remove string/blank? (get-in @app-state [:options :chat-messages])))))
-
-(defn filter-side [[card-name card-info]]
-  (case (:side @game-state)
-    :corp   (= (:side card-info) "Corp")
-    :runner (= (:side card-info) "Runner")))
-
-(defn complete-cardname [state full-input card-input]
-  (let [cardnames (->> @all-cards
-                       (filter filter-side)
-                       keys)
-        matches (find-matches cardnames card-input)
-        complete #(string/replace full-input card-input %)]
-    (swap! state assoc :completions
-           (->> matches
-                (mapv (fn [match] {:completion-text (complete match) :display-text match}))))))
-
-(defn complete-identity [state full-input card-input]
-  (let [cardnames (->> @all-cards
-                       (filter filter-side)
-                       (filter (fn [[_ {type :type}]] (= type "Identity")))
-                       keys)
-        matches (find-matches cardnames card-input)
-        complete #(string/replace full-input card-input %)]
-    (swap! state assoc :completions
-           (->> matches
-                (mapv (fn [match] {:completion-text (complete match) :display-text match}))))))
+                    (mapv (fn [{:keys [message] :as completion}]
+                            (assoc completion :on-select #(do (reset-completions state)
+                                                              (send-text message))))
+                          (log-view/message-completions (get-in @app-state [:options :chat-messages])))))
 
 (defn log-input-change-handler
   [state e]
   (reset-completions state)
-  (let [input (-> e .-target .-value)
-        starts-with? #(string/starts-with? input %)]
-    (cond
-      (starts-with? "/summon ") (let [card (string/replace input #"/summon " "")]
-                                     (complete-cardname state input card))
-      (starts-with? "/replace-id ") (let [card (string/replace input #"/replace-id " "")]
-                                         (complete-identity state input card))
-      (= "/" (first input)) (complete-command state input))
-     
+  (let [input (-> e .-target .-value)]
+    (when-let [{:keys [source completions]} (log-view/input-completions input @all-cards (:side @game-state))]
+      (set-completions! state source completions))
     (swap! state assoc :msg input)))
 
 (defn completions [!input-ref state]
-  (when (show-completions? @state)
-    [:div.command-matches-container.panel.blue-shade
-     {:on-mouse-leave #(swap! state dissoc :completion-highlight)}
-     [:ul.command-matches
-      (doall (map-indexed
-               (fn [i {:keys [completion-text display-text on-select]}]
-                 [:li.command-match
-                  {:key (or completion-text display-text)
-                   :class (when (= i (:completion-highlight @state)) "highlight")}
-                  [:span {:on-mouse-over #(swap! state assoc :completion-highlight i)
-                          :on-click #(if on-select
-                                       ;; chat messages
-                                       (on-select)
-                                       ;; commands
-                                       (do
-                                         (fill-completion state completion-text)
-                                         (if (autosend? completion-text)
-                                           (send-msg state)
-                                           (.focus @!input-ref))))}
-                         display-text]])
-               (:completions @state)))]]))
+  [log-view/completions
+   {:on (fn [element & args]
+          (case element
+            :completions {:on-mouse-leave #(swap! state dissoc :completion-highlight)}
+            :completion-match nil
+            :completion (let [[i {:keys [completion-text on-select]}] args]
+                          {:on-mouse-over #(swap! state assoc :completion-highlight i)
+                           :on-click #(if on-select
+                                        ;; chat messages
+                                        (on-select)
+                                        ;; commands
+                                        (do
+                                          (fill-completion state completion-text)
+                                          (if (log-view/autosend? completion-text)
+                                            (send-msg state)
+                                            (.focus @!input-ref))))})))}
+   (:completions @state)
+   (:completion-highlight @state)])
 
 (defn- toggle-completions
   "Opens the completion menu with open-fn, or closes it if source is already shown."
@@ -241,22 +146,17 @@
 
 (defn command-menu-button
   [state]
-  (when (not-spectator?)
-    [:button.command-menu-button
-     {:on-click #(do (.preventDefault %)
-                     (toggle-completions state :commands (fn [] (complete-command state "/"))))
-      :key "Command menu"
-      :title (tr [:game_command-menu "Commands"])}
-     "/"]))
+  [log-view/command-menu-button
+   {:on (fn [_] {:on-click #(do (.preventDefault %)
+                                (toggle-completions state :commands (fn [] (complete-command state "/"))))})}
+   (not-spectator?)])
 
 (defn message-menu-button
   [state]
-  (when (not-spectator?)
-    [:button.message-menu-button
-     {:on-click #(do (.preventDefault %)
-                     (toggle-completions state :chat-messages (fn [] (complete-chat-messages state))))
-      :key "Messages"}
-     (tr [:game_chat-messages "Messages"])]))
+  [log-view/message-menu-button
+   {:on (fn [_] {:on-click #(do (.preventDefault %)
+                                (toggle-completions state :chat-messages (fn [] (complete-chat-messages state))))})}
+   (not-spectator?)])
 
 (defn log-input []
   (let [current-game (r/cursor app-state [:current-game])
