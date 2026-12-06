@@ -16,6 +16,7 @@
    [jinteki.cards :as cards]
    [jinteki.i18n :refer [tr tr-element tr-span]]
    [jinteki.settings :as settings]
+   [jinteki.sounds :refer [new-sounds pick-sound]]
    [jinteki.utils :refer [str->int]]
    [ring.util.codec :refer [url-encode]]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
@@ -705,29 +706,40 @@
 
 (defonce ^:private streams (atom {}))
 
+(defn- play-sounds-js
+  "JS that plays sounds as nr.sounds' play-sfx does, at volume, 0 to 100."
+  [sounds volume]
+  (str "{ const ext = new Audio().canPlayType('audio/ogg') ? '.ogg' : '.mp3'; "
+       "[" (str/join ", " (map pr-str sounds)) "].forEach(s => { const a = new Audio('/sound/' + s + ext); "
+       "a.volume = " (/ (double volume) 100) "; a.play().catch(() => {}) }) }"))
+
 (defn- send-board!
-  "Morphs the board, then sends the log lines this stream hasn't seen: all of them when log-count is
-  nil. Returns the log size sent."
-  [sse viewer {:keys [lobby] :as game} states log-count]
+  "Morphs the board, plays the sounds queued after sfx-id, then sends the log lines this stream
+  hasn't seen: all of them when log-count is nil. Returns the log size and last sfx id sent."
+  [sse viewer {:keys [lobby] :as game} states {:keys [log-count sfx-id]}]
   (let [{:keys [ctx gs] :as view} (game-view viewer game states)
+        {:keys [sounds sounds-volume] :as options} (:options ctx)
         log (vec (:log gs))]
     (d*/patch-elements! sse (html (render view nil)) {d*/selector "#main .gameview"})
     (d*/patch-elements! sse (html (status-bar viewer lobby)))
+    (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) (new-sounds sfx-id (:sfx gs))))))]
+      (d*/execute-script! sse (play-sounds-js picked sounds-volume)))
     (cond
       (or (nil? log-count) (< (count log) log-count))
       (d*/patch-elements! sse (html (log-messages ctx log)) {d*/selector "#log-messages" d*/patch-mode d*/pm-replace})
       (< log-count (count log))
       (d*/patch-elements! sse (html [:<> (log-entries ctx (subvec log log-count))]) {d*/selector "#log-messages" d*/patch-mode d*/pm-append}))
-    (count log)))
+    {:log-count (count log)
+     :sfx-id (or (:sfx-current-id gs) sfx-id)}))
 
 (defn- send-stream!
   "Sends the stream its board. Locked, since pushes and the stream's open run on different threads,
   and a lost update to the log count would lose log lines."
   [username sse game states]
   (locking sse
-    (when-let [{:keys [viewer log-count]} (get-in @streams [username sse])]
-      (let [n (send-board! sse viewer game states log-count)]
-        (swap! streams #(cond-> % (get-in % [username sse]) (assoc-in [username sse :log-count] n)))))))
+    (when-let [{:keys [viewer] :as stream} (get-in @streams [username sse])]
+      (let [sent (send-board! sse viewer game states stream)]
+        (swap! streams #(cond-> % (get-in % [username sse]) (update-in [username sse] merge sent)))))))
 
 (defn- resend-log!
   "Makes the user's streams send the whole log with their next board, as options change how it
