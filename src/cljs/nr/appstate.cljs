@@ -28,17 +28,7 @@
 (defn- load-visible-formats
   "Loading visible formats from localStorage"
   []
-  (let [default-visible-formats #{"standard"
-                                  "system-gateway"
-                                  "quick-draft"
-                                  "core"
-                                  "throwback"
-                                  "startup"
-                                  "eternal"
-                                  "preconstructed"
-                                  "chimera"
-                                  "casual"}
-        visible (ls/load "visible-formats" default-visible-formats)
+  (let [visible (ls/load "visible-formats" settings/default-visible-formats)
         unseen (get-new-formats!)]
     (if (seq unseen)
       (let [visible (set/union visible unseen)]
