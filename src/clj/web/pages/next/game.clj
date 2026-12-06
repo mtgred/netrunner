@@ -29,7 +29,7 @@
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.log :refer [autosend? command-completions command-menu-button completions indicate-action input-completions
                                 log-entries log-messages message-completions message-menu-button show-decklists]]
-   [views.status-bar :refer [in-game-buttons]]
+   [views.status-bar :refer [game-count in-game-buttons spectator-list zoom-controls]]
    [views.utils :as utils]
    [web.app-state :as app-state]
    [web.auth :as auth]
@@ -627,7 +627,34 @@
 (defn- html [x] (str (h/html (layout/expand x))))
 
 (def ^:private status-ctx
-  {:on (fn [element] {:data-on:click (str "@post('/next/game/status?e=" (name element) "', " csrf ")")})})
+  {:on (fn [element]
+         {:data-on:click (case element
+                           :zoom-out "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() - nrZoomStep)"
+                           :zoom-reset (str "nrSetZoom(" settings/zoom-default ")")
+                           :zoom-in "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() + nrZoomStep)"
+                           (str "@post('/next/game/status?e=" (name element) "', " csrf ")"))})})
+
+(defn- game-count-of
+  "The lobby games the SPA's top bar counts for user. The SPA hides the formats the user hid on
+  that device, the MPA only those hidden by default."
+  [user]
+  (let [games (lobby/filter-lobby-list (lobby/sorted-lobbies (app-state/get-lobbies)) user)]
+    (count (if (= "tournament" (:room (first games)))
+             games
+             (filter #(or (contains? (:players %) (:username user))
+                          (contains? settings/default-visible-formats (:format %)))
+                     games)))))
+
+(defn- status-bar
+  "The SPA's top bar in a game. The zoom is the device's, so the browser shows it and morphs skip it."
+  [viewer lobby]
+  [:div#status
+   [:div
+    (let [[tag & children] (zoom-controls status-ctx settings/zoom-default)]
+      (into [tag {:data-ignore-morph "" :data-init "nrZoomControls()"}] children))
+    (game-count status-ctx (game-count-of viewer) true)
+    (in-game-buttons status-ctx viewer lobby nil)
+    (spectator-list (lobby/lobby-summary lobby true))]])
 
 (defonce ^:private streams (atom {}))
 
@@ -638,7 +665,7 @@
   (let [{:keys [ctx gs] :as view} (game-view viewer game states)
         log (vec (:log gs))]
     (d*/patch-elements! sse (html (render view nil)) {d*/selector "#main .gameview"})
-    (d*/patch-elements! sse (html [:div#status [:div (in-game-buttons status-ctx viewer lobby nil)]]))
+    (d*/patch-elements! sse (html (status-bar viewer lobby)))
     (cond
       (or (nil? log-count) (< (count log) log-count))
       (d*/patch-elements! sse (html (log-messages ctx log)) {d*/selector "#log-messages" d*/patch-mode d*/pm-replace})
