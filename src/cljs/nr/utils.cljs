@@ -234,12 +234,6 @@
     (let [h (.-scrollTop node)]
       (reset! scroll-top-atom h))))
 
-(defn image-or-face [card]
-  (cond
-    (:images card) (:images card)
-    (:face card) (get-in card [:faces (:face card) :images])
-    :else (get-in card [:faces :front :images])))
-
 (defn time-span-string [delta]
   (let [days (Math/floor (/ delta (* 60 60 24)))
         delta (mod delta (* 60 60 24))

@@ -18,7 +18,7 @@
    [jinteki.card-backs :as card-backs]
    [jinteki.cards :refer [all-cards]]
    [jinteki.preconstructed :refer [matchup-by-key]]
-   [jinteki.utils :refer [add-cost-to-label get-image-path is-tagged? select-non-nil-keys
+   [jinteki.utils :refer [add-cost-to-label get-image-path image-or-face is-tagged? select-non-nil-keys
                           str->int] :as utils]
    [nr.appstate :refer [app-state current-gameid]]
    [nr.cardbrowser :refer [card-as-text]]
@@ -38,7 +38,7 @@
    [jinteki.i18n :refer [tr tr-data tr-game-prompt tr-side tr-element tr-span]]
    [nr.utils :refer [card-colors-class card-colors-custom-style
                      checkbox-button cond-button
-                     image-or-face map-longest precon-decklist-links
+                     map-longest precon-decklist-links
                      render-message]]
    [views.utils :refer [banned-span render-icons]]
    [nr.ws :as ws]

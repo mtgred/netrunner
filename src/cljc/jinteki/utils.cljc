@@ -394,6 +394,12 @@
 (def buildable-format->slug
   (dissoc format->slug "Preconstructed" "Chimera"))
 
+(defn image-or-face [card]
+  (cond
+    (:images card) (:images card)
+    (:face card) (get-in card [:faces (:face card) :images])
+    :else (get-in card [:faces :front :images])))
+
 (defn get-image-path
   "Image search priority: Resolution > Language > Art. Always returns an array."
   ([images lang res art] (get-image-path images lang res art 0))

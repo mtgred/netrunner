@@ -5,13 +5,12 @@
    [cljs.core.async :refer [<! chan put!] :as async]
    [clojure.string :as s]
    [jinteki.cards :refer [all-cards] :as cards]
-   [jinteki.utils :refer [get-image-path]]
+   [jinteki.utils :refer [get-image-path image-or-face]]
    [nr.account]
    [nr.ajax :refer [GET]]
    [nr.appstate :refer [app-state]]
    [nr.local-storage :as ls]
-   [nr.utils :refer [image-or-face
-                     non-game-toast
+   [nr.utils :refer [non-game-toast
                      set-scroll-top store-scroll-top
                      tr-non-game-toast]]
    [reagent.core :as r]
