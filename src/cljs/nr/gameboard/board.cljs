@@ -11,7 +11,6 @@
    [jinteki.utils :refer [str->int] :as utils]
    [nr.appstate :refer [app-state current-gameid]]
    [nr.cardbrowser :refer [card-as-text]]
-   [nr.end-of-game-stats :refer [build-game-stats]]
    [nr.gameboard.actions :refer [send-command]]
    [nr.gameboard.card-preview :refer [card-highlight-mouse-out
                                       card-highlight-mouse-over
@@ -25,13 +24,15 @@
    [nr.sounds :refer [update-audio]]
    [jinteki.i18n :refer [tr-side tr-element tr-span]]
    [nr.utils :refer [card-patterns cond-button
-                     map-longest precon-decklist-links
+                     precon-decklist-links
                      render-message]]
    [views.gameboard.board :as board-view]
    [views.gameboard.button-pane :as button-pane-view]
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.card :as card-view :refer [card-side]]
    [views.gameboard.zones :refer [remote->num]]
+   [views.end-of-game-stats :refer [build-game-stats]]
+   [views.utils :refer [map-longest]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 

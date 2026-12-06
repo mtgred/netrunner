@@ -8,7 +8,7 @@
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [authenticated] :as auth]
    [views.avatar :refer [avatar]]
-   [nr.end-of-game-stats :refer [build-game-stats]]
+   [views.end-of-game-stats :refer [build-game-stats]]
    [jinteki.i18n :refer [tr tr-format tr-room-type tr-side]]
    [nr.utils :refer [day-word-with-time-formatter format-date-time
                      notnum->zero safe-divide player-highlight-option-class

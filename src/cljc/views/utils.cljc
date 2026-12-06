@@ -15,6 +15,14 @@
   (when (= "custom" card-colors)
     (into {} (map (fn [[k v]] [(str "--card-" (name k)) v])) card-custom-colors)))
 
+(defn map-longest
+  [f default & colls]
+  (lazy-seq
+    (when (some seq colls)
+      (cons
+        (apply f (map #(if (seq %) (first %) default) colls))
+        (apply map-longest f default (map rest colls))))))
+
 (defn bounded-memoize
   "memoize, but on the JVM it keeps only the most recently used results, since the server renders
   for every user and game."

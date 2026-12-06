@@ -1,6 +1,6 @@
-(ns nr.end-of-game-stats
+(ns views.end-of-game-stats
   (:require [jinteki.i18n :refer [tr tr-side tr-element]]
-            [nr.utils :refer [map-longest]]))
+            [views.utils :refer [map-longest]]))
 
 (defn computed-stat
   [s stat-tr key transform]

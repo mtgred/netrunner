@@ -63,14 +63,6 @@
   (when el
     (set! (.-scrollTop el) (.-scrollHeight el))))
 
-(defn map-longest
-  [f default & colls]
-  (lazy-seq
-    (when (some seq colls)
-      (cons
-        (apply f (map #(if (seq %) (first %) default) colls))
-        (apply map-longest f default (map rest colls))))))
-
 (defn card-patterns-impl []
   (views/card-patterns (:all-cards-and-flips @app-state)))
 
