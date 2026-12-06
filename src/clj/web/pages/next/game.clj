@@ -323,6 +323,46 @@
      (when (:menu-source ctx)
        [:div {:data-on:click__window (str "evt.target.closest('.menu-container') || @post('/next/game/menu', " csrf ")")}])]))
 
+(defn- space-command
+  "What the SPA's space key sends, as handle-key-up decides it."
+  [gs]
+  (let [side (:side gs)
+        {:keys [click prompt-state]} (get gs side)
+        {:keys [run encounters active-player end-turn]} gs
+        phase-12 (or (:runner-phase-12 gs) (:corp-phase-12 gs))]
+    (when (not= :spectator side)
+      (cond
+        (or run encounters) (when (and (or (not prompt-state) (= :run (:prompt-type prompt-state)))
+                                       (not= side (or (:no-action run) (:no-action encounters))))
+                              (post-action "continue" nil))
+        prompt-state nil
+        (pos? click) (post-action "credit" nil)
+        (and (= active-player side) (not phase-12) (zero? click) (not end-turn)) (post-menu {:command "end-turn"})
+        (and (= active-player side) phase-12) (post-action "end-phase-12" nil)
+        (and (not= active-player side) end-turn) (post-action "start-turn" nil)))))
+
+(defn- key-handlers
+  "The SPA's handle-key-down and handle-key-up. menu? is whether a card menu is open, so number
+  keys pick its items instead of the button pane's."
+  [gs menu?]
+  (let [focusable "(document.activeElement.type != null || document.activeElement.getAttribute('tabindex') != null)"
+        text-input "document.activeElement.type === 'text'"
+        num-key "/^[0-9]$/.test(evt.key)"
+        num-el (str "[...((document.querySelector('.active-menu') || document.querySelector('.button-pane'))"
+                    "?.getElementsByTagName('" (if menu? "li" "button") "') ?? [])][(+evt.key + 9) % 10]")]
+    [:div {:data-on:keydown__window
+           (str "evt.key === 'Escape' && (document.activeElement.blur()" (when menu? (str ", " (post-menu nil))) "); "
+                "evt.key === 'Enter' && !" focusable " && (document.getElementById('log-text-input')?.focus(), evt.preventDefault()); "
+                "evt.key === '/' && !(" text-input ") && document.getElementById('log-text-input') && "
+                "(document.getElementById('log-text-input').focus(), document.getElementById('log-text-input').value = '', $chat = ''); "
+                num-key " && !(" text-input ") && " num-el "?.focus()")
+           :data-on:keyup__window
+           (str (when-let [command (space-command gs)]
+                  (str "evt.key === ' ' && !(" text-input ") && !" focusable " && " command "; "))
+                "evt.key === 'Alt' && !(" text-input ") && evt.preventDefault(); "
+                num-key " && !(" text-input ") && " num-el " === document.activeElement"
+                " && (document.activeElement.click(), document.activeElement.blur())")}]))
+
 (defn- viewer-gs
   "The game state the viewer sees, with their :side, as the SPA's game-state."
   [viewer {:keys [state-key]} states]
@@ -354,7 +394,8 @@
   (board ctx gs me-side {:overlays [:<>
                                     [start-box (merge ctx (select-keys page [:start-shown :op-quote?]) {:flip-start-cards? true})
                                      gs me-side]
-                                    [win-box (merge ctx (select-keys page [:win-shown])) gs]]
+                                    [win-box (merge ctx (select-keys page [:win-shown])) gs]
+                                    (key-handlers gs (boolean (:menu-source ctx)))]
                          :right-pane (right-pane ctx lobby log)
                          :button-pane (when (or (:not-spectator? ctx)
                                                 (and (:spectator-view-hidden? ctx) spectate-side?))
