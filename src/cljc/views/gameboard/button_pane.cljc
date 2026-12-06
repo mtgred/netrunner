@@ -11,6 +11,7 @@
    [game.core.card :refer [basic-action? get-title in-play-area? in-scored? installed? rezzed?]]
    [jinteki.i18n :refer [tr tr-element tr-game-prompt tr-side tr-span]]
    [views.gameboard.card :refer [card-view playable?]]
+   [views.gameboard.card-menus :refer [menu-item]]
    [views.utils :refer [banned-span render-icons] :as utils]))
 
 (defn- on [ctx & args] (apply (:on ctx) args))
@@ -28,11 +29,6 @@
   (if on-cond
     [:button.on (merge {:key on-text} (apply on ctx on-args)) on-text]
     [:button.off (merge {:key off-text} (apply on ctx on-args)) off-text]))
-
-(defn menu-item
-  "An item of a card menu."
-  [ctx label & on-args]
-  [:li (merge {:tab-index 0} (apply on ctx on-args)) label])
 
 (defn- get-run-ices [gs]
   (let [server (-> (:run gs)

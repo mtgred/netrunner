@@ -5,15 +5,10 @@
    [cljc.java-time.instant :as inst]
    [cljc.java-time.temporal.chrono-unit :as chrono]
    [cljs.core.async :refer [<! chan put!] :as async]
-   [clojure.string :as s :refer [capitalize ends-with? starts-with?]]
-   [game.core.card :refer [active? agenda? asset? can-be-advanced?
-                           corp-installable-type? corp? faceup?
-                           get-counters get-title ice? identity?
-                           in-discard? in-hand? operation? program? rezzed? runner?
-                           upgrade?]]
+   [clojure.string :as s :refer [capitalize]]
+   [game.core.card :refer [get-title identity?]]
    [jinteki.preconstructed :refer [matchup-by-key]]
-   [jinteki.utils :refer [add-cost-to-label select-non-nil-keys
-                          str->int] :as utils]
+   [jinteki.utils :refer [str->int] :as utils]
    [nr.appstate :refer [app-state current-gameid]]
    [nr.cardbrowser :refer [card-as-text]]
    [nr.end-of-game-stats :refer [build-game-stats]]
@@ -28,15 +23,15 @@
    [nr.gameboard.right-pane :refer [content-pane]]
    [nr.gameboard.state :refer [game-state not-spectator? replay-side]]
    [nr.sounds :refer [update-audio]]
-   [jinteki.i18n :refer [tr-game-prompt tr-side tr-element tr-span]]
+   [jinteki.i18n :refer [tr-side tr-element tr-span]]
    [nr.utils :refer [card-patterns cond-button
                      map-longest precon-decklist-links
                      render-message]]
    [views.gameboard.board :as board-view]
    [views.gameboard.button-pane :as button-pane-view]
-   [views.gameboard.card :as card-view :refer [card-side playable?]]
+   [views.gameboard.card-menus :as card-menus]
+   [views.gameboard.card :as card-view :refer [card-side]]
    [views.gameboard.zones :refer [remote->num]]
-   [views.utils :refer [banned-span render-icons]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 
@@ -63,167 +58,22 @@
 
 (defn- prompt-eid [side] (get-in @game-state [side :prompt-state :eid]))
 
-(defn- any-prompt-open?
-  [side]
-  (if (= side :corp)
-    @corp-prompt-state
-    @runner-prompt-state))
-
 (defonce button-channel (chan))
 
 (defn open-card-menu
   ([source] (open-card-menu source nil))
   ([source ghost]
-   (swap! card-menu assoc :source source :ghost ghost)))
+   (swap! card-menu card-menus/open-menu source ghost)))
 
 (defn close-card-menu []
-  (swap! card-menu dissoc :source :keep-menu-open))
+  (swap! card-menu card-menus/close-menu))
 
-(defn action-list
-  [{:keys [zone advancementcost current-advancement-requirement] :as card}]
-  (r/with-let [active-player (r/cursor game-state [:active-player])
-               side (r/cursor game-state [:side])]
-    (cond->> []
-      ;; advance
-      (can-be-advanced? card)
-      (cons "advance")
-      ;; score
-      (and (agenda? card)
-           (#{:servers :onhost} (first zone))
-           (= (keyword @active-player) @side)
-           (>= (get-counters card :advancement)
-               (or current-advancement-requirement advancementcost)))
-      (cons "score")
-      ;; trash
-      (or (ice? card) (program? card))
-      (cons "trash")
-      ;; rez
-      (and (or (asset? card) (ice? card) (upgrade? card))
-           (not (rezzed? card)))
-      (cons "rez")
-      ;; derez
-      (and (or (asset? card) (ice? card) (upgrade? card))
-           (rezzed? card))
-      (cons "derez"))))
-
-(def click-card-keys
-  [:cid :side :host :type :zone :ghost :flashback-fake-in-hand])
-
-(defn card-for-click [card]
-  (select-non-nil-keys
-    (if (:host card) (update card :host card-for-click) card)
-    click-card-keys))
-
-(defn handle-abilities
-  [side {:keys [abilities corp-abilities runner-abilities subroutines facedown] :as card}]
-  (let [actions (action-list card)
-        c (+ (count actions) (count abilities))
-        card-side (card-side card)]
-    (swap! card-menu dissoc :keep-menu-open)
-    (when-not (and (= card-side :runner) facedown)
-      (cond
-
-        ;; Toggle abilities panel
-        (or (< 1 c)
-            (pos? (+ (count corp-abilities)
-                     (count runner-abilities)
-                     (count subroutines)))
-            (some #{"rez" "derez" "advance" "trash"} actions)
-            (and (corp? card)
-                 (not (faceup? card))))
-        (do (when (= side card-side)
-              (if (and (= (:cid card) (:source @card-menu))
-                       (= (:ghost card) (:ghost @card-menu)))
-                (close-card-menu)
-                (open-card-menu (:cid card) (:ghost card))))
-            (when (and (= :runner card-side)
-                       (= :corp side)
-                       corp-abilities)
-              (if (= (:cid card) (:source @card-menu))
-                (close-card-menu)
-                (open-card-menu (:cid card) (:ghost card))))
-            (when (and (= :corp card-side)
-                       (= :runner side)
-                       (or subroutines runner-abilities))
-              (if (= (:cid card) (:source @card-menu))
-                (close-card-menu)
-                (open-card-menu (:cid card) (:ghost card)))))
-
-        ;; Trigger first (and only) ability / action
-        (and (= c 1)
-             (= side card-side))
-        (if (= (count abilities) 1)
-          (when (playable? (first abilities))
-            (send-command "ability" {:card (card-for-click card) :ability 0}))
-          (send-command (first actions) {:card (card-for-click card)}))))))
-
-(defn- prompt-button-from-card?
-  [clicked-card {:keys [card msg prompt-type choices] :as prompt-state}]
-  (when-not (or (some #{:counter :card-title :number} choices)
-                (= :credit choices)
-                (= :trace prompt-type))
-    (some (fn [{:keys [_ uuid value]}]
-            (when (= (:cid value) (:cid clicked-card)) uuid))
-          choices)))
-
-(defn send-play-command [{:keys [zone] :as card} shift-key-held]
-  (if (and (in-discard? card) (:flashback-fake-in-hand card))
-    (send-command "flashback" {:card (card-for-click card) :shift-key-held shift-key-held})
-    (send-command "play" {:card (card-for-click card) :shift-key-held shift-key-held})))
-
-(defn handle-card-click [{:keys [zone] :as card} shift-key-held]
-  (let [side (:side @game-state)]
-    (when (not-spectator?)
-      (cond
-        ;; Selecting card
-        (= :select (get-in @game-state [side :prompt-state :prompt-type]))
-        (send-command "select" {:card (card-for-click card) :eid (prompt-eid side) :shift-key-held shift-key-held})
-
-        ;; A selectable card is clicked outside of a select prompt (ie it's a button on a choices prompt)
-        (contains? (into #{} (get-in @game-state [side :prompt-state :selectable])) (:cid card))
-        (send-command "choice" {:eid (prompt-eid side) :choice {:uuid (prompt-button-from-card? card (get-in @game-state [side :prompt-state]))}})
-
-        ;; Card is an identity of player's side
-        (and (identity? card)
-             (= side (card-side card)))
-        (handle-abilities side card)
-
-        ;; Runner clicking on a runner card
-        (and (= side :runner)
-             (runner? card)
-             (not (any-prompt-open? side))
-             (or (and (in-hand? card)
-                      (playable? card))
-                 (:playable-as-if-in-hand card)
-                 (and (in-discard? card)
-                      (:flashback-playable card))))
-        (send-play-command (card-for-click card) shift-key-held)
-
-        ;; Corp clicking on a corp card
-        (and (= side :corp)
-             (corp? card)
-             (not (any-prompt-open? side))
-             (or (and (in-hand? card)
-                      (playable? card))
-                 (and (in-discard? card)
-                      (operation? card)
-                      (:flashback-fake-in-hand card)
-                      (:flashback-playable card))))
-        (if (operation? card)
-          (send-play-command (card-for-click card) shift-key-held)
-          (if (= (:cid card) (:source @card-menu))
-            (do (send-command "generate-install-list" nil)
-                (close-card-menu))
-            (do (send-command "generate-install-list" {:card (card-for-click card)
-                                                       :shift-key-held shift-key-held})
-                (open-card-menu (:cid card)))))
-
-        :else
-        (case (first zone)
-          (:current :onhost :play-area :scored :servers :rig)
-          (handle-abilities side card)
-          ; else
-          nil)))))
+(defn handle-card-click [card shift-key-held]
+  (when (not-spectator?)
+    (let [{:keys [menu commands]} (card-menus/card-click @game-state @card-menu card shift-key-held)]
+      (reset! card-menu menu)
+      (doseq [[command args] commands]
+        (send-command command args)))))
 
 (defn spectate-side []
   (let [corp-specs (get-in @app-state [:current-game :corp-spectators])
@@ -328,6 +178,12 @@
                    {:on-click #(send-command "change" {:key key :delta delta})})
     :gameplay-option (let [[key] args]
                        {:on-change #(send-command "set-property" {:key key :value (.. % -target -checked)})})
+    :menu-command (let [[command command-args keep-menu-open] args]
+                    (activate #(do (send-command command command-args)
+                                   (if keep-menu-open
+                                     (swap! card-menu assoc :keep-menu-open keep-menu-open)
+                                     (close-card-menu)))))
+    :menu-close {:on-click #(close-card-menu)}
     :button-pane {:on-mouse-over #(card-preview-mouse-over % zoom-channel)
                   :on-mouse-out #(card-preview-mouse-out % zoom-channel)}
     :card-highlight (let [[card] args]
@@ -435,265 +291,16 @@
         [card-zoom zoomed-card img-side]]
        [card-implementation zoomed-card]])))
 
-(defn- card-menu-item
-  "Creates a li item for a card menu using the given id and key.
-   Performs the function provided on click or pressing the Enter or Space keys"
-  ([label func] (card-menu-item label func true))
-  ([label func enabled]
-   (if enabled
-     [:li {:tab-index 0
-           :on-click func
-           :on-key-down #(when (= "Enter" (.-key %))
-                           (func))
-           :on-key-up #(when (= " " (.-key %))
-                         (func))}
-      label]
-     [:li.disabled label])))
+(defn- open-card-menu-view [ctx card]
+  (let [menu @card-menu]
+    (when (= (:cid card) (:source menu))
+      (let [gs @game-state]
+        (if (card-menus/menu-expired? gs menu card)
+          (do (close-card-menu) nil)
+          [card-menus/card-menu ctx gs menu card])))))
 
-(defn server-menu
-  "The pop-up on a card in hand when clicked"
-  [card]
-  (r/with-let [install-list (r/cursor game-state [:corp :install-list])]
-    (let [active-menu? (= (:cid card) (:source @card-menu))]
-      (when (and @install-list active-menu?)
-        [:div.panel.blue-shade.servers-menu {:class "active-menu"
-                                             :style {:display "inline"}}
-         [:ul (doall
-               (map-indexed
-                (fn [_ label]
-                  ^{:key label}
-                  [card-menu-item (if (:cid label)
-                                    (:title label)
-                                    (tr-game-prompt label))
-                   #(do (close-card-menu)
-                        (if (= "Expend" label)
-                          (send-command "expend" {:card card :server label})
-                          (send-command "play" {:card card :server label})))])
-                @install-list))]]))))
-
-(defn list-abilities
-  [ab-type card abilities]
-  (doall
-    (map-indexed
-      (fn [i ab]
-        (let [command (case ab-type
-                        :runner "runner-ability"
-                        :corp "corp-ability"
-                        :ability (if (:dynamic ab) "dynamic-ability" "ability"))
-              args (merge {:card card}
-                          (if (:dynamic ab)
-                            (select-keys ab [:dynamic :source :index])
-                            {:ability i}))]
-          ^{:key i}
-          [card-menu-item (render-icons (add-cost-to-label ab))
-           #(do (send-command command args)
-                (if (:keep-menu-open ab)
-                  (swap! card-menu assoc :keep-menu-open (keyword (:keep-menu-open ab)))
-                  (close-card-menu)))
-           (:playable ab)]))
-      abilities)))
-
-(defn check-keep-menu-open
-  [card player keep-menu-open]
-  (let [{:keys [credit click hand]} @player
-        keep-menu-open (case @keep-menu-open
-                        :while-credits-left
-                        (pos? credit)
-
-                        :while-clicks-left
-                        (pos? click)
-
-                        :while-2-clicks-left
-                        (>= click 2)
-
-                        :while-3-clicks-left
-                        (>= click 3)
-
-                        :while-4-clicks-left
-                        (>= click 4)
-
-                        :while-cards-in-hand
-                        (not-empty hand)
-
-                        :while-power-tokens-left
-                        (pos? (get-counters card :power))
-
-                        :while-2-power-tokens-left
-                        (>= (get-counters card :power) 2)
-
-                        :while-3-power-tokens-left
-                        (>= (get-counters card :power) 3)
-
-                        :while-5-power-tokens-left
-                        (>= (get-counters card :power) 5)
-
-                        :while-advancement-tokens-left
-                        (pos? (get-counters card :advancement))
-
-                        :while-agenda-tokens-left
-                        (pos? (get-counters card :agenda))
-
-                        :while-virus-tokens-left
-                        (pos? (get-counters card :virus))
-
-                        :while-2-virus-tokens-left
-                        (>= (get-counters card :virus) 2)
-
-                        :if-abilities-available
-                        (pos? (+ (count (:corp-abilities card))
-                                 (count (:runner-abilities card))
-                                 (count (remove #(or (starts-with? (:label % "") "Toggle auto-resolve on")
-                                                     (ends-with? (:label % "") "(start of turn)"))
-                                                (:abilities card)))))
-
-                        :for-agendas
-                        (or (some #(= "score" %) (action-list card))          ; can score
-                            (not (zero? click))) ; clicks left
-
-                        :forever true
-
-                         #_:else
-                        false)]
-    (when-not keep-menu-open (close-card-menu))
-    keep-menu-open))
-
-(defn runner-abs [card runner-abilities subroutines title]
-  (when (= (:cid card) (:source @card-menu))
-    [:div.panel.blue-shade.runner-abilities.active-menu {:style {:display "inline"}}
-     [:button.win-right {:on-click #(close-card-menu) :type "button"} "✘"]
-     (when (or (seq runner-abilities)
-               (seq subroutines))
-       [:span.float-center [tr-span [:game_abilities "Abilities"]] ":"])
-     [:ul
-      (list-abilities :runner card runner-abilities)
-      (when (seq subroutines)
-        [card-menu-item [tr-span [:game_let-subs-fire "Let unbroken subroutines fire"]]
-         #(do (send-command "system-msg"
-                            {:msg (str "indicates to fire all unbroken subroutines on " title)})
-              (close-card-menu))])]
-     (when (seq subroutines)
-       [:span.float-center [tr-span [:game_subs "Subroutines"]] ":"])
-     (doall
-       (map-indexed
-         (fn [i sub]
-           [:span {:style {:display "block"}
-                   :key i}
-            [:span (cond (:broken sub)
-                         {:class :disabled
-                          :style {:font-style :italic}}
-                         (false? (:resolve sub))
-                         {:class :dont-resolve
-                          :style {:text-decoration :line-through}})
-             (render-icons (str " [Subroutine]" " " (:label sub)))]
-            [:span.float-right
-             (cond (:broken sub) [banned-span]
-                   (:fired sub) "✅")]])
-         subroutines))]))
-
-(defn corp-abs [card corp-abilities]
-  (when (= (:cid card) (:source @card-menu))
-    [:div.panel.blue-shade.corp-abilities.active-menu {:style {:display "inline"}}
-     [:button.win-right {:on-click #(close-card-menu) :type "button"} "✘"]
-     (when (seq corp-abilities)
-       [:span.float-center [tr-span [:game_abilities "Abilities"]] ":"])
-     [:ul (list-abilities :corp card corp-abilities)]]))
-
-(defn card-abilities [card abilities subroutines]
-  (r/with-let [gs-side (r/cursor game-state [:side])
-               gs-player (r/cursor game-state [@gs-side])
-               keep-menu-open (r/cursor card-menu [:keep-menu-open])]
-    (let [actions (action-list card)]
-      (when (and (= (:cid card) (:source @card-menu))
-                 (= (:ghost card) (:ghost @card-menu))
-                 (or (nil? (:keep-menu-open @card-menu))
-                     (check-keep-menu-open card gs-player keep-menu-open))
-                 (or (pos? (+ (count actions)
-                              (count abilities)
-                              (count subroutines)))
-                     (some #{"derez" "rez" "advance" "trash"} actions)
-                     (= type "ICE")))
-        [:div.panel.blue-shade.abilities.active-menu {:style {:display "inline"}}
-         [:button.win-right {:on-click #(close-card-menu) :type "button"} "✘"]
-         (when (seq actions)
-           [:span.float-center [tr-span [:game_actions "Actions"]] ":"])
-         (when (seq actions)
-           [:ul
-            (doall
-             (map-indexed
-              (fn [_ action]
-                (let [keep-menu-open (case action
-                                       "derez" false
-                                       "rez" :if-abilities-available
-                                       "trash" false
-                                       "advance" :for-agendas
-                                       "score" false
-                                       false)]
-                  ^{:key action}
-                  [card-menu-item (tr-game-prompt action)
-                   #(do (send-command action {:card card})
-                        (if keep-menu-open
-                          (swap! card-menu assoc :keep-menu-open keep-menu-open)
-                          (close-card-menu)))]))
-              actions))])
-         (when (or (seq abilities)
-                   (and (active? card)
-                        (seq (remove #(or (:fired %) (:broken %)) subroutines))))
-           [:span.float-center [tr-span [:game_abilities "Abilities"]] ":"])
-         [:ul
-          (when (seq abilities)
-            (list-abilities :ability card abilities))
-          (when (and (active? card)
-                     (seq (remove #(or (:fired %) (:broken %)) subroutines)))
-            [card-menu-item [tr-span [:game_fire-unbroken "Fire unbroken subroutines"]]
-             #(do (send-command "unbroken-subroutines" {:card card})
-                  (close-card-menu))])]
-         (when (seq subroutines)
-           [:span.float-center [tr-span [:game_subs "Subroutines"]] ":"])
-         (when (seq subroutines)
-           [:ul
-            (doall
-             (map-indexed
-              (fn [i sub]
-                (let [fire-sub #(do (send-command "subroutine" {:card card
-                                                                :subroutine i})
-                                    (close-card-menu))]
-                  [:li {:key i
-                        :tab-index 0
-                        :on-click fire-sub
-                        :on-key-down #(when (= "Enter" (.-key %))
-                                        (fire-sub))
-                        :on-key-up #(when (= " " (.-key %))
-                                      (fire-sub))}
-                   [:span (cond (:broken sub)
-                                {:class :disabled
-                                 :style {:font-style :italic}}
-                                (false? (:resolve sub))
-                                {:class :dont-resolve
-                                 :style {:text-decoration :line-through}})
-                    (render-icons (str " [Subroutine] " (:label sub)))]
-                   [:span.float-right
-                    (cond (:broken sub) [banned-span]
-                          (:fired sub) "✅")]]))
-              subroutines))])]))))
-
-(defn- card-menus [{:keys [side]} {:keys [abilities runner-abilities subroutines corp-abilities] :as card}]
-  (let [title (get-title card)]
-    (cond
-      ;; install list
-      (and (in-hand? card)
-           (corp-installable-type? card))
-      [server-menu card]
-      ;; subroutines and runner abilities
-      (and (= :runner side)
-           (pos? (+ (count runner-abilities) (count subroutines))))
-      [runner-abs card runner-abilities subroutines title]
-      ;; corp abilities
-      (and (= :corp side)
-           (pos? (count corp-abilities)))
-      [corp-abs card corp-abilities]
-      ;; regular card abilities
-      (= (card-side card) side)
-      [card-abilities card abilities subroutines])))
+(defn- card-menus [ctx card]
+  [open-card-menu-view ctx card])
 
 (def ^:private board-ctx-options
   [:card-language :card-resolution :show-alt-art :pin-base-art :card-back-display :stacked-cards
