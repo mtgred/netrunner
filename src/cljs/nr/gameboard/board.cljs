@@ -6,11 +6,11 @@
    [cljc.java-time.temporal.chrono-unit :as chrono]
    [cljs.core.async :refer [<! chan put!] :as async]
    [clojure.string :as s]
-   [game.core.card :refer [get-title identity?]]
+   [game.core.card :refer [identity?]]
+   [jinteki.cards :refer [all-cards]]
    [jinteki.preconstructed :refer [matchup-by-key]]
    [jinteki.utils :refer [str->int] :as utils]
    [nr.appstate :refer [app-state current-gameid]]
-   [nr.cardbrowser :refer [card-as-text]]
    [nr.gameboard.actions :refer [send-command]]
    [nr.gameboard.card-preview :refer [card-highlight-mouse-out
                                       card-highlight-mouse-over
@@ -30,6 +30,7 @@
    [views.gameboard.boxes :as boxes]
    [views.gameboard.button-pane :as button-pane-view]
    [views.gameboard.card-menus :as card-menus]
+   [views.gameboard.zoom :as zoom-view]
    [views.gameboard.card :as card-view]
    [views.gameboard.zones :refer [remote->num]]
    [views.utils :refer [map-longest]]
@@ -144,6 +145,7 @@
                   :on-mouse-leave #(reset! icon-hovered nil)})
     :card-img {:onLoad #(-> % .-target js/$ .show)
                :onError #(-> % .-target js/$ .hide)}
+    :zoom-img {:onLoad #(-> % .-target js/$ .show)}
     :card-zoom (let [[card] args]
                  {:on-mouse-enter #(put-game-card-in-channel card zoom-channel)
                   :on-mouse-leave #(put! zoom-channel false)})
@@ -247,32 +249,21 @@
 
 (defn card-implementation [zoom-card]
   (r/with-let [log-width (r/cursor app-state [:options :log-width])]
-    (when-let [card @zoom-card]
-      (let [implemented (:implementation card)]
-        (case implemented
-          (:full "full") nil
-          [:div.panel.blue-shade.implementation {:style {:right @log-width}}
-           (if implemented
-             [:span.impl-msg implemented]
-             [tr-element :span.unimplemented [:game_unimplemented "Unimplemented"]])])))))
+    [zoom-view/card-implementation @zoom-card @log-width]))
 
 (defn card-zoom-display
   [zoom-card img-side]
   (r/with-let [pin (r/cursor app-state [:options :pin-zoom])
                card-zoom-type (r/cursor app-state [:options :card-zoom])]
-    (when-let [card @zoom-card]
-      [:<>
-       [:div.card-preview.blue-shade
-        {:on-click #(reset! img-side (not @img-side))}
-        (let [url (card-view/image-url (board-ctx) card {:zoom? true})
-              show-img (= "image" (or @card-zoom-type "image"))]
-          (if (and url (if show-img @img-side (not @img-side)))
-            [:img {:src url :alt (get-title card) :onLoad #(-> % .-target js/$ .show)}]
-            [card-as-text card false]))]
-       (when (or @pin false)
-         [:button.win-right {:on-click #(reset! zoom-card false)
-                             :type "button"}
-          "✘"])])))
+    [zoom-view/card-zoom-display
+     (assoc (board-ctx)
+            :all-cards @all-cards
+            :on (fn [element & args]
+                  (case element
+                    :zoom-flip {:on-click #(reset! img-side (not @img-side))}
+                    :zoom-unpin {:on-click #(reset! zoom-card false)}
+                    (apply on element args))))
+     @zoom-card {:img-side? @img-side :zoom-type @card-zoom-type :pin? @pin}]))
 
 (defn card-zoom [zoom-card img-side]
   (if @zoom-card
