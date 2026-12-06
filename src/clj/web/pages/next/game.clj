@@ -23,6 +23,7 @@
    [views.gameboard.board :refer [board]]
    [views.gameboard.boxes :refer [decks-box start-box win-box]]
    [views.gameboard.button-pane :refer [button-pane]]
+   [views.gameboard.diagrams :refer [run-timing-pane turn-timing-pane]]
    [views.gameboard.zoom :refer [card-implementation card-zoom-display]]
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.log :refer [indicate-action log-entries log-messages show-decklists]]
@@ -301,9 +302,20 @@
     (indicate-action ctx (:not-spectator? ctx))]
    (show-decklists ctx (:open-decklists lobby))])
 
+(def ^:private tabs
+  [[:log [:log_game-log "Game Log"]]
+   [:run-timing [:log_run-timing "Run Timing"]]
+   [:turn-timing [:log_turn-timing "Turn Timing"]]])
+
+(defn- tab-root
+  "A tab's root element, hidden unless it's the selected tab."
+  [[tag & body] tab selected]
+  (into [tag (when (not= tab selected) {:style {:display "none"}})] body))
+
 (defn- right-pane
-  "The SPA's right pane with only the log tab, sized as nr.gameboard.pane-size does."
-  [{:keys [options not-spectator?] :as ctx} lobby log]
+  "The SPA's right pane, sized as nr.gameboard.pane-size does, without the resize handles. Every
+  tab is in the page, so the log keeps its lines, and the selected one shows."
+  [{:keys [options not-spectator?] :as ctx} lobby log selected-tab]
   (let [{:keys [log-width log-top]} options
         max-width (- log-width 5)
         max-height (- log-top 10)
@@ -315,19 +327,24 @@
      [:div.card-zoom {:style {:width zoom-width :height zoom-height} :data-ignore-morph ""}]
      [:div.content-pane {:style {:left 0 :top log-top :height "auto" :width log-width}}
       [:div.panel.panel-top.blue-shade.selector
-       [:a [tr-span [:log_game-log "Game Log"]]]]
+       (for [[tab label] tabs]
+         [:a {:data-on:click (post-page {:tab tab})} [tr-span label]])]
       [:div.panel.blue-shade.panel-bottom.content
-       [:div.log
-        [:div.log-scroll-to-bottom-wrapper {:data-ignore-morph "" :data-signals:log-pinned "true"}
-         (log-messages ctx log)
-         [:button.log-scroll-to-bottom {:style {:display "none"}
-                                        :data-show "!$logPinned"
-                                        :data-on:click "document.getElementById('log-messages').scrollTop = 1e9; $logPinned = true"
-                                        :title "Scroll to bottom"
-                                        :aria-label "Scroll to bottom"}
-          "↓"]]
-        (when (or not-spectator? (not (:mutespectators lobby)))
-          (chat-input ctx lobby))]]]
+       (tab-root
+        [:div.log
+         [:div.log-scroll-to-bottom-wrapper {:data-ignore-morph "" :data-signals:log-pinned "true"}
+          (log-messages ctx log)
+          [:button.log-scroll-to-bottom {:style {:display "none"}
+                                         :data-show "!$logPinned"
+                                         :data-on:click "document.getElementById('log-messages').scrollTop = 1e9; $logPinned = true"
+                                         :title "Scroll to bottom"
+                                         :aria-label "Scroll to bottom"}
+           "↓"]]
+         (when (or not-spectator? (not (:mutespectators lobby)))
+           (chat-input ctx lobby))]
+        :log selected-tab)
+       (tab-root ((run-timing-pane)) :run-timing selected-tab)
+       (tab-root ((turn-timing-pane)) :turn-timing selected-tab)]]
      (when (:menu-source ctx)
        [:div {:data-on:click__window (str "evt.target.closest('.menu-container') || @post('/next/game/menu', " csrf ")")}])]))
 
@@ -463,7 +480,7 @@
                                     [decks-box (merge ctx (select-keys page [:display-decklists])) gs (:precon lobby)]
                                     [win-box (merge ctx (select-keys page [:win-shown])) gs]
                                     (key-handlers gs (boolean (:menu-source ctx)))]
-                         :right-pane (right-pane ctx lobby log)
+                         :right-pane (right-pane ctx lobby log (:tab page :log))
                          :timestamp (timestamp gs lobby)
                          :button-pane (when (or (:not-spectator? ctx)
                                                 (and (:spectator-view-hidden? ctx) spectate-side?))
@@ -652,7 +669,7 @@
       (update-page-state! username (:gameid lobby)
                           (fn [state]
                             (-> state
-                                (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists]))
+                                (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab]))
                                 (update :popups #(cond-> (into (apply disj (set %) close) open)
                                                    toggle (toggle-in toggle))))))
       (if (string? command)
