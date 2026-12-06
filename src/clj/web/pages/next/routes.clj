@@ -45,4 +45,5 @@
           ["/next/cards/select-art" {:post #(let [[request toast] (cards/save-art %)]
                                               (layout/page-with-toast request "/cards" next-path (cards/content request) toast))
                                      :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
-          ["/next/game/stream" {:get #'game/stream-handler :middleware [auth/wrap-authentication-required]}])))
+          ["/next/game/stream" {:get #'game/stream-handler :middleware [auth/wrap-authentication-required]}]
+          ["/next/game/say" {:post #'game/say-handler :middleware [wrap-anti-forgery auth/wrap-authentication-required]}])))
