@@ -50,7 +50,7 @@
 (migrate-legacy-localStorage-keys!)
 
 (def app-state
-  (let [js-user (js->clj js/user :keywordize-keys true)]
+  (let [js-user (js->clj (or (.-user js/window) #js {}) :keywordize-keys true)]
     (r/atom {:active-page "/"
              :user js-user
              :options (let [defaults (settings/defaults)
