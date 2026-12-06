@@ -24,12 +24,14 @@
    [views.gameboard.boxes :refer [decks-box start-box win-box]]
    [views.gameboard.button-pane :refer [button-pane]]
    [views.gameboard.diagrams :refer [run-timing-pane turn-timing-pane]]
+   [views.gameboard.settings :refer [settings-pane]]
    [views.gameboard.zoom :refer [card-implementation card-zoom-display]]
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.log :refer [indicate-action log-entries log-messages show-decklists]]
    [views.status-bar :refer [in-game-buttons]]
    [views.utils :as utils]
    [web.app-state :as app-state]
+   [web.auth :as auth]
    [web.ws :as ws]
    [web.lobby :as lobby]
    [web.pages.next.layout :as layout]))
@@ -66,8 +68,9 @@
 
 (defn- page-state
   "The user's page state in the game: :menu, their open card menu, :popups, the ids of their open
-  popups, and the start and win boxes' :start-shown, :op-quote? and :win-shown, as in
-  views.gameboard.boxes."
+  popups, the boxes' :start-shown, :op-quote?, :display-decklists and :win-shown, as in
+  views.gameboard.boxes, the right pane's selected :tab, and :options they changed and may not have
+  saved."
   [states username gameid]
   (let [state (get states username)]
     (if (= gameid (:gameid state)) state {:gameid gameid :menu {}})))
@@ -112,6 +115,17 @@
   set, and popups to :open, :close and :toggle."
   [change]
   (str "@post('/next/game/page?a=" (url-encode (pr-str change)) "', " csrf ")"))
+
+(defn- post-option
+  "JS that sets the option k in the viewer's page state from the input's checked or value, as the
+  shared settings tab's :set-option."
+  [k from]
+  (str "@post('/next/game/page?a=' + encodeURIComponent('{:options {" k " ' + "
+       (case from
+         :checked "el.checked"
+         :value "JSON.stringify(el.value)"
+         :high-res "(el.checked ? '\"high\"' : '\"default\"')")
+       " + '}}'), " csrf ")"))
 
 (defn- close-popup
   "The SPA's close-popup: the command that goes with closing it."
@@ -188,6 +202,10 @@
         :card-zoom (let [[card] args]
                      (card-zoom-attrs card true pin-zoom?))
         :decklist-card (title-zoom-attrs pin-zoom?)
+        :set-option (let [[k from] args]
+                      {:data-on:change (post-option k from)})
+        :save-options {:data-on:click (post-page {:save-options true})}
+        :reset-pane-size {:data-on:click (post-page {:options (select-keys (settings/defaults) [:log-width :log-top])})}
         :show-decklists {:data-on:click (post-page {:display-decklists (not display-decklists)})}
         :start-ident (let [[op?] args]
                        {:data-on:click (post-page {:op-quote? op?})})
@@ -255,12 +273,17 @@
        [:button#card-submit (when player? {:data-on:click (post-choice eid "document.getElementById('card-title').value" true)})
         [tr-span [:game_ok "OK"]]]])))
 
+(defn- viewer-options
+  "The viewer's options, with the changes in their page state that aren't saved."
+  [viewer page]
+  (merge (settings/defaults) (settings/filter-valid-settings (:options viewer)) (:options page)))
+
 (defn- board-ctx
   "What the SPA's board-ctx and log read from its game-state and app-state. menu is the viewer's
   open card menu, close-menu! closes it."
   [viewer gs {:keys [menu] :as page} close-menu!]
   (let [spectator? (= :spectator (:side gs))
-        options (merge (settings/defaults) (settings/filter-valid-settings (:options viewer)))]
+        options (viewer-options viewer page)]
     {:side (:side gs)
      :not-spectator? (not spectator?)
      :spectator-view-hidden? (boolean (and (get-in gs [:options :spectatorhands]) spectator?))
@@ -304,6 +327,7 @@
 
 (def ^:private tabs
   [[:log [:log_game-log "Game Log"]]
+   [:settings [:log_settings "Settings"]]
    [:run-timing [:log_run-timing "Run Timing"]]
    [:turn-timing [:log_turn-timing "Turn Timing"]]])
 
@@ -343,6 +367,7 @@
          (when (or not-spectator? (not (:mutespectators lobby)))
            (chat-input ctx lobby))]
         :log selected-tab)
+       (tab-root (settings-pane ctx) :settings selected-tab)
        (tab-root ((run-timing-pane)) :run-timing selected-tab)
        (tab-root ((turn-timing-pane)) :turn-timing selected-tab)]]
      (when (:menu-source ctx)
@@ -517,6 +542,14 @@
       (let [n (send-board! sse viewer game states log-count)]
         (swap! streams #(cond-> % (get-in % [username sse]) (assoc-in [username sse :log-count] n)))))))
 
+(defn- resend-log!
+  "Makes the user's streams send the whole log with their next board, as options change how it
+  renders."
+  [username]
+  (doseq [sse (keys (get @streams username))]
+    (locking sse
+      (swap! streams #(cond-> % (get-in % [username sse]) (assoc-in [username sse :log-count] nil))))))
+
 (defn push!
   "Sends every MPA viewer in the lobby their new board. Called after each game update."
   [{:keys [players spectators state]}]
@@ -661,17 +694,24 @@
       {:status 204})))
 
 (defn page-handler
-  "A change to the user's page state, and a command to send, see post-page."
-  [{{:keys [username] :as user} :user {:keys [a]} :params}]
+  "A change to the user's page state, and a command to send, see post-page. :save-options saves the
+  options the viewer sees as theirs, as the SPA's settings tab does."
+  [{{:keys [username] :as user} :user {:keys [a]} :params :as request}]
   (when-let [{:keys [lobby]} (user-game user)]
     (let [{:keys [open close toggle command args] :as change} (edn/read-string a)
-          toggle-in (fn [ids id] (if (contains? ids id) (disj ids id) (conj ids id)))]
-      (update-page-state! username (:gameid lobby)
-                          (fn [state]
-                            (-> state
-                                (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab]))
-                                (update :popups #(cond-> (into (apply disj (set %) close) open)
-                                                   toggle (toggle-in toggle))))))
+          toggle-in (fn [ids id] (if (contains? ids id) (disj ids id) (conj ids id)))
+          states (update-page-state! username (:gameid lobby)
+                                   (fn [state]
+                                     (-> state
+                                         (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab]))
+                                         (update :options merge (settings/filter-valid-settings (:options change)))
+                                         (update :popups #(cond-> (into (apply disj (set %) close) open)
+                                                            toggle (toggle-in toggle))))))]
+      (when (:options change)
+        (resend-log! username))
+      (when (:save-options change)
+        (auth/update-profile-handler (assoc (select-keys request [:user :system/db])
+                                            :body (viewer-options user (page-state states username (:gameid lobby))))))
       (if (string? command)
         (action! user command args)
         (push-later! lobby))))
