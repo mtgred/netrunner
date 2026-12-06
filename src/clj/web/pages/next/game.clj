@@ -13,7 +13,7 @@
    [game.core.initializing :refer [card-implemented]]
    [hiccup2.core :as h]
    [jinteki.cards :as cards]
-   [jinteki.i18n :refer [tr tr-span]]
+   [jinteki.i18n :refer [tr tr-element tr-span]]
    [jinteki.settings :as settings]
    [jinteki.utils :refer [str->int]]
    [ring.util.codec :refer [url-encode]]
@@ -363,6 +363,64 @@
                 num-key " && !(" text-input ") && " num-el " === document.activeElement"
                 " && (document.activeElement.click(), document.activeElement.blur())")}]))
 
+(defn- local-time
+  "A translated span with the instant t as its :timestamp, shown as the browser's local time."
+  [resource t]
+  (update (tr-element :span.float-center resource {:timestamp (str t)}) 1 assoc
+          :data-ignore-morph ""
+          :data-init (str "const t = new Date(el.dataset.i18nParamTimestamp).toLocaleTimeString(); "
+                          "el.textContent = el.textContent.replace(el.dataset.i18nParamTimestamp, t); "
+                          "el.dataset.i18nParamTimestamp = t")))
+
+(defn- html-str [x] (pr-str (str (h/html (layout/expand x)))))
+
+(defn- game-timer
+  "The SPA's time-remaining when there's a timer of minutes, else its match-duration, ticking in the
+  browser."
+  [start-date minutes]
+  (let [start-ms (inst-ms start-date)
+        tick (if minutes
+               (str "const t = Math.floor((" (+ start-ms (* minutes 60000)) " - Date.now()) / 1000), "
+                    "m = Math.abs(Math.trunc(t / 60)), s = Math.abs(t) % 60, "
+                    "c = t > 0 ? (m <= 2 ? ' red' : m <= 5 ? ' yellow' : '') : ' danger'; "
+                    "el.nrTimer = '<span class=\"float-center timer' + c + '\">' + (t > 0 ? '' : '-') + m + "
+                    (html-str [tr-span [:game_minutes "m:"]]) " + s + "
+                    (html-str [tr-span [:game_seconds-remaining "s remaining"]]) " + '</span>'; ")
+               (str "const t = Math.floor((Date.now() - " start-ms ") / 1000), "
+                    "m = Math.abs(Math.trunc(t / 60)), s = Math.abs(t) % 60; "
+                    "el.nrTimer = '<span class=\"float-center timer\">' + m + "
+                    (html-str [tr-span [:game_minutes "m:"]]) " + s + "
+                    (html-str [tr-span [:game_seconds "s"]]) " + '</span>'; "))
+        toggle (str "window.nrHideTimer = !window.nrHideTimer; "
+                    "el.closest('.timestamp').querySelector('.pm').textContent = window.nrHideTimer ? '+' : '-'; "
+                    "const w = el.closest('.timestamp').querySelector('.pm + span'); "
+                    "w.innerHTML = window.nrHideTimer ? '' : w.nrTimer")]
+    [:<>
+     [:span.pm {:data-on:click toggle :data-ignore-morph ""} "-"]
+     [:span {:data-on:click toggle :data-ignore-morph ""
+             :data-init "el.nrTimer = el.innerHTML"
+             :data-on-interval (str tick "el.innerHTML = window.nrHideTimer ? '' : el.nrTimer")}
+      (when-not minutes
+        [:span.float-center.timer [tr-span [:game_minutes "m:"]] [tr-span [:game_seconds "s"]]])]]))
+
+(defn- timestamp
+  "The SPA's starting-timestamp: the round end in a tournament round, else the game start and timer."
+  [gs lobby]
+  (let [round-end (when (and (lobby/maybe-round-end-time lobby) (not (:excluded? lobby)))
+                    (java.time.Instant/ofEpochMilli (+ (inst-ms (lobby/maybe-round-end-time lobby))
+                                                       (* 60000 (or (:time-extension lobby) 0)))))
+        extension (or (:time-extension lobby) 0)]
+    (if round-end
+      [:div.panel.blue-shade.timestamp
+       (assoc-in (local-time [:game_round-end "Round end"] round-end) [1 :id] (str "round-end-" (inst-ms round-end)))
+       (when (pos? extension)
+         [tr-element :span.float-center
+          [:game_round-extension (str "(includes " extension "m time extension)")]
+          {:extension extension}])]
+      [:div.panel.blue-shade.timestamp
+       (local-time [:game_game-start "Game start"] (:start-date gs))
+       (game-timer (:start-date gs) (get-in gs [:options :timer]))])))
+
 (defn- viewer-gs
   "The game state the viewer sees, with their :side, as the SPA's game-state."
   [viewer {:keys [state-key]} states]
@@ -397,6 +455,7 @@
                                     [win-box (merge ctx (select-keys page [:win-shown])) gs]
                                     (key-handlers gs (boolean (:menu-source ctx)))]
                          :right-pane (right-pane ctx lobby log)
+                         :timestamp (timestamp gs lobby)
                          :button-pane (when (or (:not-spectator? ctx)
                                                 (and (:spectator-view-hidden? ctx) spectate-side?))
                                         [button-pane ctx gs me-side])}))
