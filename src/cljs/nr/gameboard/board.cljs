@@ -32,13 +32,12 @@
    [nr.gameboard.state :refer [game-state not-spectator? replay-side]]
    [nr.sounds :refer [update-audio]]
    [jinteki.i18n :refer [tr tr-game-prompt tr-side tr-element tr-span]]
-   [nr.utils :refer [card-colors-class card-colors-custom-style
-                     checkbox-button cond-button
+   [nr.utils :refer [checkbox-button cond-button
                      map-longest precon-decklist-links
                      render-message]]
+   [views.gameboard.board :as board-view]
    [views.gameboard.card :as card-view :refer [card-side playable?]]
-   [views.gameboard.stats :as stats]
-   [views.gameboard.zones :as zones :refer [remote->num]]
+   [views.gameboard.zones :refer [remote->num]]
    [views.utils :refer [banned-span render-icons]]
    [nr.ws :as ws]
    [reagent.core :as r]))
@@ -722,7 +721,9 @@
 
 (def ^:private board-ctx-options
   [:card-language :card-resolution :show-alt-art :pin-base-art :card-back-display :stacked-cards
-   :archives-sorted :heap-sorted :sides-overlap :ghost-trojans :runner-board-order :player-stats-icons])
+   :archives-sorted :heap-sorted :sides-overlap :ghost-trojans :runner-board-order :player-stats-icons
+   :background :custom-bg-url :card-colors :card-custom-colors :card-unplayable-fade-out
+   :card-hover-movement :labeled-unrezzed-cards :labeled-cards])
 
 (defn- board-ctx []
   {:side @gs-side
@@ -1733,15 +1734,7 @@
         corp (r/cursor game-state [:corp])
         runner (r/cursor game-state [:runner])
         active-player (r/cursor game-state [:active-player])
-        zoom-card (r/cursor app-state [:zoom])
-        background (r/cursor app-state [:options :background])
-        custom-bg-url (r/cursor app-state [:options :custom-bg-url])
-        card-colors (r/cursor app-state [:options :card-colors])
-        card-custom-colors (r/cursor app-state [:options :card-custom-colors])
-        labeled-unrezzed-cards (r/cursor app-state [:options :labeled-unrezzed-cards])
-        labeled-cards (r/cursor app-state [:options :labeled-cards])
-        card-unplayable-fade-out (r/cursor app-state [:options :card-unplayable-fade-out])
-        card-hover-movement (r/cursor app-state [:options :card-hover-movement])]
+        zoom-card (r/cursor app-state [:zoom])]
 
     (go (while true
           (let [zoom (<! zoom-channel)]
@@ -1787,145 +1780,45 @@
        :reagent-render
        (fn []
          (when (and @corp @runner @side true)
-          (let [me-side (if (= :spectator @side)
-                          (or (spectate-side) :corp)
-                          @side)
+           (let [me-side (if (= :spectator @side)
+                           (or (spectate-side) :corp)
+                           @side)
                  op-side (utils/other-side me-side)
                  me (r/cursor game-state [me-side])
                  opponent (r/cursor game-state [op-side])
-                 ;; hands
                  me-hand (r/cursor game-state [me-side :hand])
-                 me-hand-count (r/cursor game-state [me-side :hand-count])
-                 op-hand (r/cursor game-state [op-side :hand])
-                 op-hand-count (r/cursor game-state [op-side :hand-count])
-                 me-hand-size (r/cursor game-state [me-side :hand-size])
-                 op-hand-size (r/cursor game-state [op-side :hand-size])
-                 ;; decks
-                 me-deck (r/cursor game-state [me-side :deck])
-                 me-deck-count (r/cursor game-state [me-side :deck-count])
-                 op-deck (r/cursor game-state [op-side :deck])
-                 op-deck-count (r/cursor game-state [op-side :deck-count])
-                 ;; discards
-                 me-discard (r/cursor game-state [me-side :discard])
-                 op-discard (r/cursor game-state [op-side :discard])
-                 ;; user settings
                  me-user (r/cursor game-state [me-side :user])
                  op-user (r/cursor game-state [op-side :user])
-                 ;; prompts
-                 me-prompt (r/cursor game-state [me-side :prompt])
                  prompt-state (r/cursor game-state [me-side :prompt-state])
-                 ;; identity cards
                  me-ident (r/cursor game-state [me-side :identity])
                  op-ident (r/cursor game-state [op-side :identity])
-                 ;; score areas
-                 me-scored (r/cursor game-state [me-side :scored])
-                 op-scored (r/cursor game-state [op-side :scored])
-                 me-agenda-point (r/cursor game-state [me-side :agenda-point])
-                 op-agenda-point (r/cursor game-state [op-side :agenda-point])
-                 me-agenda-point-req (r/cursor game-state [me-side :agenda-point-req])
-                 op-agenda-point-req (r/cursor game-state [op-side :agenda-point-req])
-                 ;; servers
-                 corp-servers (r/cursor game-state [:corp :servers])
-                 runner-rig (r/cursor game-state [:runner :rig])
-                 sfx (r/cursor game-state [:sfx])
-                 ctx (board-ctx)]
-             [:div.gameview
-              [:div {:class [:gameboard
-                             (card-colors-class @card-colors)
-                             (when (and (not= @side :spectator) @card-unplayable-fade-out) :card-unplayable-fade-out)
-                             (when (and (not= @side :spectator) @card-hover-movement) :card-hover-movement)
-                             (when @labeled-unrezzed-cards :show-unrezzed-card-labels)
-                             (when @labeled-cards :show-card-labels)]
-                     :style (card-colors-custom-style {:card-colors @card-colors
-                                                       :card-custom-colors @card-custom-colors})}
-               (let [me-keep (r/cursor game-state [me-side :keep])
-                     op-keep (r/cursor game-state [op-side :keep])
-                     me-quote (r/cursor game-state [me-side :quote])
-                     op-quote (r/cursor game-state [op-side :quote])]
-                 [build-start-box me-ident me-user me-hand prompt-state me-keep op-ident op-user op-keep me-quote op-quote side])
-
-               [build-decks-box game-state]
-               [build-win-box game-state]
-
-               [:div {:class (if (:replay @game-state)
-                               (case @replay-side
-                                 :runner (get-in @game-state [:runner :user :options :background] "lobby-bg")
-                                 :corp (get-in @game-state [:corp :user :options :background] "lobby-bg")
-                                 :spectator @background)
-                               @background)
-                         :style (if (= @background "custom-bg")
-                                  {:background (str "url(\"" @custom-bg-url "\")")
-                                   :background-size "cover"}
-                                  {})}]
-
-               [:div.right-pane
-                [card-zoom-view zoom-card]
-
-                (if (:replay @game-state)
-                  [content-pane :log :settings :notes :notes-shared]
-                  [content-pane :log :settings :run-timing :turn-timing])]
-
-               [:div.centralpane
-                (if (= op-side :corp)
-                  [zones/board-view-corp ctx me-side @op-ident @op-deck @op-deck-count @op-hand @op-hand-count @op-discard @corp-servers @run]
-                  [zones/board-view-runner ctx me-side @op-ident @op-deck @op-deck-count @op-hand @op-hand-count @op-discard @runner-rig @run @corp-servers])
-                (if (= me-side :corp)
-                  [zones/board-view-corp ctx me-side @me-ident @me-deck @me-deck-count @me-hand @me-hand-count @me-discard @corp-servers @run]
-                  [zones/board-view-runner ctx me-side @me-ident @me-deck @me-deck-count @me-hand @me-hand-count @me-discard @runner-rig @run @corp-servers])]
-
-               [:div.leftpane
-                [:div.opponent
-                 [zones/hand-view ctx op-side @op-hand @op-hand-size @op-hand-count true (= @side :spectator) nil]]
-
-                [:div.inner-leftpane
-                 [:div.left-inner-leftpane
-                  [:div
-                   ^{:key [:opponent op-side]} [stats/stats-view ctx @opponent]
-                   [zones/scored-view ctx @op-scored @op-agenda-point @op-agenda-point-req false]]
-                  [:div
-                   [zones/scored-view ctx @me-scored @me-agenda-point @me-agenda-point-req true]
-                   ^{:key [:me me-side]} [stats/stats-view ctx @me]]]
-
-                 [:div.right-inner-leftpane
-                  (let [op-rfg (r/cursor game-state [op-side :rfg])
-                        op-set-aside (r/cursor game-state [op-side :set-aside])
-                        op-destroyed (r/cursor game-state [op-side :destroyed])
-                        op-current (r/cursor game-state [op-side :current])
-                        op-play-area (r/cursor game-state [op-side :play-area])
-                        last-revealed (r/cursor game-state [:last-revealed])
-                        me-rfg (r/cursor game-state [me-side :rfg])
-                        me-set-aside (r/cursor game-state [me-side :set-aside])
-                        me-destroyed (r/cursor game-state [me-side :destroyed])
-                        me-current (r/cursor game-state [me-side :current])
-                        me-play-area (r/cursor game-state [me-side :play-area])]
-                    [:div
-                     (when-not (:replay @game-state)
-                       [starting-timestamp @start-date @timer])
-                     [zones/rfg-view ctx @op-rfg [:game_rfg "Removed from the game"] [:rfg op-side]]
-                     [zones/rfg-view ctx @me-rfg [:game_rfg "Removed from the game"] [:rfg me-side]]
-                     [zones/rfg-view ctx @op-set-aside [:game_set-aside "Set aside"] nil]
-                     [zones/rfg-view ctx @me-set-aside [:game_set-aside "Set aside"] nil]
-                     [zones/rfg-view ctx @op-destroyed [:game_destroyed "Destroyed"] nil]
-                     [zones/rfg-view ctx @me-destroyed [:game_destroyed "Destroyed"] nil]
-                     [zones/play-area-view ctx @op-user [:game_play-area "Play Area"] @op-play-area]
-                     [zones/play-area-view ctx @me-user [:game_play-area "Play Area"] @me-play-area]
-                     [zones/rfg-view ctx @op-current [:game_current "Current"] nil]
-                     [zones/rfg-view ctx @me-current [:game_current "Current"] nil]
-                     [zones/rfg-view ctx @last-revealed [:game_last-revealed "Last Revealed"] nil true]])
-                  (when (or (not= @side :spectator)
-                            (and (spectator-view-hidden?) (spectate-side)))
-                    [button-pane {:side me-side :active-player active-player :run run :encounters encounters
-                                  :end-turn end-turn :runner-phase-12 runner-phase-12
-                                  :corp-phase-12 corp-phase-12 :corp corp :runner runner
-                                  :runner-post-discard runner-post-discard
-                                  :corp-post-discard corp-post-discard
-                                  :me me :opponent opponent :prompt-state prompt-state}])]]
-
-                [:div.me
-                 [zones/hand-view ctx me-side @me-hand @me-hand-size @me-hand-count true true @me-discard]]]]
-              (when (:replay @game-state)
-                [:div.bottompane
-                 [replay-panel]])])))})))
+                 me-keep (r/cursor game-state [me-side :keep])
+                 op-keep (r/cursor game-state [op-side :keep])
+                 me-quote (r/cursor game-state [me-side :quote])
+                 op-quote (r/cursor game-state [op-side :quote])]
+             [board-view/board (board-ctx) @game-state me-side
+              {:overlays [:<>
+                          [build-start-box me-ident me-user me-hand prompt-state me-keep op-ident op-user op-keep me-quote op-quote side]
+                          [build-decks-box game-state]
+                          [build-win-box game-state]]
+               :right-pane [:div.right-pane
+                            [card-zoom-view zoom-card]
+                            (if (:replay @game-state)
+                              [content-pane :log :settings :notes :notes-shared]
+                              [content-pane :log :settings :run-timing :turn-timing])]
+               :timestamp (when-not (:replay @game-state)
+                            [starting-timestamp @start-date @timer])
+               :button-pane (when (or (not= @side :spectator)
+                                      (and (spectator-view-hidden?) (spectate-side)))
+                              [button-pane {:side me-side :active-player active-player :run run :encounters encounters
+                                            :end-turn end-turn :runner-phase-12 runner-phase-12
+                                            :corp-phase-12 corp-phase-12 :corp corp :runner runner
+                                            :runner-post-discard runner-post-discard
+                                            :corp-post-discard corp-post-discard
+                                            :me me :opponent opponent :prompt-state prompt-state}])
+               :bottom (when (:replay @game-state)
+                         [:div.bottompane
+                          [replay-panel]])}])))})))
 
 (defonce sfx (r/track #(select-keys @game-state [:sfx :sfx-current-id])))
 (defonce trigger-sfx (r/track! #(update-audio @sfx)))

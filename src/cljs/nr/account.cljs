@@ -12,10 +12,11 @@
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [valid-email?]]
    [views.avatar :refer [avatar]]
+   [views.utils :refer [card-colors-class card-colors-custom-style]]
    [nr.local-storage :as ls]
    [nr.sounds :refer [bespoke-sounds play-sfx random-sound select-random-from-grouping]]
    [jinteki.i18n :as i18n :refer [tr tr-span tr-element tr-format]]
-   [nr.utils :refer [card-colors-class card-colors-custom-style format-date-time
+   [nr.utils :refer [format-date-time
                      ISO-ish-formatter non-game-toast
                      set-scroll-top store-scroll-top tr-non-game-toast]]
    [jinteki.card-backs :as card-backs]
