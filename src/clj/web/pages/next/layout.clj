@@ -47,6 +47,22 @@
     (and (boolean? v) (re-find #"^(data|aria)-" (name k))) (str v)
     :else v))
 
+(defn- tag? [tag head]
+  (and (keyword? head) (re-find (re-pattern (str "^" tag "(?:[#.]|$)")) (name head))))
+
+(defn- select-option
+  "Marks the option with value v as selected, as React does for a select's value."
+  [v x]
+  (cond
+    (and (vector? x) (tag? "option" (first x)))
+    (let [[head & args] x
+          [attrs children] (if (map? (first args)) [(first args) (rest args)] [{} args])]
+      (if (= (str v) (str (:value attrs)))
+        (into [head (assoc attrs :selected "")] children)
+        x))
+    (seq? x) (map #(select-option v %) x)
+    :else x))
+
 (defn expand
   "Turns reagent hiccup into plain hiccup: calls fn components, splices :<> fragments, and renders
   attributes as React would.
@@ -63,11 +79,14 @@
         (= :<> head) (map expand (cond-> args (map? (first args)) rest))
         (keyword? head) (let [[attrs children] (if (map? (first args))
                                                  [(first args) (rest args)]
-                                                 [nil args])]
+                                                 [nil args])
+                              value (when (tag? "select" head) (or (:value attrs) (:default-value attrs)))
+                              attrs (cond-> attrs (tag? "select" head) (dissoc :value :default-value))]
                           (into (if attrs
                                   [head (into {} (keep (fn [[k v]] (some->> (attr k v) (vector (attr-names k k))))) attrs)]
                                   [head])
-                                (map expand children)))
+                                (cond->> (map expand children)
+                                  (some? value) (map #(select-option value %)))))
         :else (mapv expand x)))
     (seq? x) (map expand x)
     :else x))
