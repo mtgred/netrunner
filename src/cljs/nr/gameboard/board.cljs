@@ -5,7 +5,7 @@
    [cljc.java-time.instant :as inst]
    [cljc.java-time.temporal.chrono-unit :as chrono]
    [cljs.core.async :refer [<! chan put!] :as async]
-   [clojure.string :as s :refer [capitalize ends-with? join split
+   [clojure.string :as s :refer [capitalize ends-with? join
                                  starts-with?]]
    [game.core.card :refer [active? agenda? asset? basic-action?
                            can-be-advanced?
@@ -14,7 +14,6 @@
                            in-discard? in-hand? in-play-area? in-scored?
                            installed? operation? program? rezzed? runner?
                            upgrade?]]
-   [game.core.servers :refer [target-server zone->sort-key]]
    [jinteki.preconstructed :refer [matchup-by-key]]
    [jinteki.utils :refer [add-cost-to-label is-tagged? select-non-nil-keys
                           str->int] :as utils]
@@ -28,7 +27,6 @@
                                       card-preview-mouse-over
                                       put-game-card-in-channel zoom-channel]]
    [nr.gameboard.log :as game-log :refer [find-matches reset-completions]]
-   [nr.gameboard.player-stats :refer [stat-controls stats-view]]
    [nr.gameboard.replay :refer [replay-panel]]
    [nr.gameboard.right-pane :refer [content-pane]]
    [nr.gameboard.state :refer [game-state not-spectator? replay-side]]
@@ -38,12 +36,14 @@
                      checkbox-button cond-button
                      map-longest precon-decklist-links
                      render-message]]
-   [views.gameboard.card :as card-view :refer [card-side graveyard-highlight-card? playable?]]
+   [views.gameboard.card :as card-view :refer [card-side playable?]]
+   [views.gameboard.stats :as stats]
+   [views.gameboard.zones :as zones :refer [remote->num]]
    [views.utils :refer [banned-span render-icons]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 
-(declare card-ctx)
+(declare board-ctx)
 
 (defonce board-dom (atom {}))
 (defonce card-menu (r/atom {}))
@@ -52,6 +52,8 @@
 (defonce runner-prompt-state (r/cursor game-state [:runner :prompt-state]))
 
 (defonce icon-hovered (r/atom {}))
+(defonce hand-ordering (r/atom {}))
+(defonce stats-tab (r/atom :stats))
 
 (defonce ^:private gs-side (r/cursor game-state [:side]))
 (defonce ^:private encounter-ice (r/cursor game-state [:encounters :ice]))
@@ -282,6 +284,14 @@
     (when-not (identity? card)
       (send-command "move" {:card card :server server}))))
 
+(defn close-popup [event ref msg shuffle? deck?]
+  (-> ref js/$ .fadeOut)
+  (cond
+    shuffle? (send-command "shuffle" {:close "true"})
+    deck? (send-command "close-deck")
+    msg (send-command "system-msg" {:msg msg}))
+  (.stopPropagation event))
+
 (defn- on
   "Handler attrs for the elements of the shared game board views."
   [element & args]
@@ -307,46 +317,54 @@
                :onError #(-> % .-target js/$ .hide)}
     :card-zoom (let [[card] args]
                  {:on-mouse-enter #(put-game-card-in-channel card zoom-channel)
-                  :on-mouse-leave #(put! zoom-channel false)})))
-
-(defn remote->num [server]
-  (-> server str (split #":remote") last str->int))
+                  :on-mouse-leave #(put! zoom-channel false)})
+    :drop-area (let [[server] args]
+                 {:on-drop #(handle-drop % server)
+                  :on-drag-enter #(-> % .-target js/$ (.addClass "dragover"))
+                  :on-drag-leave #(-> % .-target js/$ (.removeClass "dragover"))
+                  :on-drag-over #(.preventDefault %)})
+    :popup (let [[id] args]
+             {:ref #(swap! board-dom assoc id %)})
+    :popup-toggle (let [[id] args]
+                    {:on-click #(-> (get @board-dom id) js/$ .fadeToggle)})
+    :popup-close (let [[id msg shuffle? deck?] args]
+                   {:on-click #(close-popup % (get @board-dom id) msg shuffle? deck?)})
+    :deck (let [[side] args]
+            {:on-click #(let [popup-display (-> (get @board-dom [:deck side]) .-style .-display)]
+                          (if (or (empty? popup-display)
+                                  (= "none" popup-display))
+                            (-> (get @board-dom [:deck-menu side]) js/$ .toggle)
+                            (close-popup % (get @board-dom [:deck side]) "stops looking at their deck" false true)))})
+    :deck-shuffle (let [[side] args]
+                    {:on-click #(do (send-command "shuffle")
+                                    (-> (get @board-dom [:deck-menu side]) js/$ .fadeOut))})
+    :deck-show (let [[side] args]
+                 {:on-click #(do (-> (get @board-dom [:deck side]) js/$ .fadeIn)
+                                 (-> (get @board-dom [:deck-menu side]) js/$ .fadeOut)
+                                 (send-command "view-deck"))})
+    :hand-sort (let [[side] args]
+                 {:on-click (fn [] (swap! hand-ordering update side #(case % :title :type :type :natural :title)))})
+    :stats-tab (let [[tab] args]
+                 {:on-click #(reset! stats-tab tab)})
+    :stat-change (let [[key delta] args]
+                   {:on-click #(send-command "change" {:key key :delta delta})})
+    :gameplay-option (let [[key] args]
+                       {:on-change #(send-command "set-property" {:key key :value (.. % -target -checked)})})))
 
 (defn remote->name [server]
   (let [num (remote->num server)]
     [tr-span [:game_server "Server"] {:num num}]))
 
-(defn remote->str-name [server]
-  (let [num (remote->num server)]
-   (tr [:game_server "Server"] {:num num})))
-
-(defn get-remotes [servers]
-  (->> servers
-       (remove #(#{:hq :rd :archives} (first %)))
-       (sort-by #(zone->sort-key (first %)))))
-
 (defn facedown-card
   "Image element of a facedown card"
   ([side] (facedown-card side [] nil))
   ([side class-list alt-alt-text]
-   (card-view/facedown-card (card-ctx) side class-list alt-alt-text)))
-
-(defn sort-archives
-  [cards] (->> cards (sort-by get-title) (sort-by #(not (faceup? %)))))
-
-(defn sort-heap
-  [cards] (sort-by get-title cards))
-
-(defn sort-archives?
-  [] (get-in @app-state [:options :archives-sorted] false))
-
-(defn sort-heap?
-  [] (get-in @app-state [:options :heap-sorted] false))
+   (card-view/facedown-card (board-ctx) side class-list alt-alt-text)))
 
 (defn card-img
   "Build an image of the card (is always face-up). Only shows the zoomed card image, does not do any interaction."
   [card]
-  (card-view/card-img (card-ctx) card))
+  (card-view/card-img (board-ctx) card))
 
 (defn card-implementation [zoom-card]
   (r/with-let [log-width (r/cursor app-state [:options :log-width])]
@@ -367,7 +385,7 @@
       [:<>
        [:div.card-preview.blue-shade
         {:on-click #(reset! img-side (not @img-side))}
-        (let [url (card-view/image-url (card-ctx) card {:zoom? true})
+        (let [url (card-view/image-url (board-ctx) card {:zoom? true})
               show-img (= "image" (or @card-zoom-type "image"))]
           (if (and url (if show-img @img-side (not @img-side)))
             [:img {:src url :alt (get-title card) :onLoad #(-> % .-target js/$ .show)}]
@@ -702,10 +720,11 @@
       (= (card-side card) side)
       [card-abilities card abilities subroutines])))
 
-(def ^:private card-ctx-options
-  [:card-language :card-resolution :show-alt-art :pin-base-art :card-back-display :stacked-cards])
+(def ^:private board-ctx-options
+  [:card-language :card-resolution :show-alt-art :pin-base-art :card-back-display :stacked-cards
+   :archives-sorted :heap-sorted :sides-overlap :ghost-trojans :runner-board-order :player-stats-icons])
 
-(defn- card-ctx []
+(defn- board-ctx []
   {:side @gs-side
    :not-spectator? (not-spectator?)
    :spectator-view-hidden? (spectator-view-hidden?)
@@ -713,512 +732,21 @@
    :encounter-ice @encounter-ice
    :button-card @button-card
    :icon-hovered @icon-hovered
-   :options (select-keys @options card-ctx-options)
+   :options (select-keys @options board-ctx-options)
    :users {:corp @corp-user :runner @runner-user}
    :on on
-   :card-menus card-menus})
+   :card-menus card-menus
+   :replay? (boolean (:replay @game-state))
+   :replay-side @replay-side
+   :local-replay? (is-replay?)
+   :hand-ordering @hand-ordering
+   :stats-tab @stats-tab
+   :viewer-id (if (:replay @game-state)
+                (get-in @game-state [@replay-side :user :_id])
+                (-> @app-state :user :_id))})
 
 (defn card-view [card flipped disable-click]
-  (card-view/card-view (card-ctx) card flipped disable-click))
-
-(defn drop-area [server hmap]
-  (merge hmap {:on-drop #(handle-drop % server)
-               :on-drag-enter #(-> % .-target js/$ (.addClass "dragover"))
-               :on-drag-leave #(-> % .-target js/$ (.removeClass "dragover"))
-               :on-drag-over #(.preventDefault %)
-               :data-server server}))
-
-(defn close-popup [event ref msg shuffle? deck?]
-  (-> ref js/$ .fadeOut)
-  (cond
-    shuffle? (send-command "shuffle" {:close "true"})
-    deck? (send-command "close-deck")
-    msg (send-command "system-msg" {:msg msg}))
-  (.stopPropagation event))
-
-(defn label [cursor opts]
-  (let [fn (or (:fn opts) count)
-        classes (str (when (pos? (count cursor)) "darkbg ")
-                     (:classes opts))]
-    [:div.header {:class classes}
-     (if (:tr-vec opts) [tr-span (:tr-vec opts) (:tr-params opts)] (:name opts))
-     (when-not (:hide-cursor opts) (str " (" (fn cursor) ")"))]))
-
-(defn- this-user?
-  [user]
-  (if (:replay @game-state)
-    (= (get-in @game-state [@replay-side :user :_id]) (:_id user))
-    (= (:_id user) (-> @app-state :user :_id))))
-
-(defn replay-opponent-hand?
-  "Returns true when a hand belongs to the opponent in a player-side replay view."
-  [replay? view-side hand-side]
-  (and replay?
-       (contains? #{:corp :runner} view-side)
-       (not= view-side hand-side)))
-
-(defn build-hand-card-view
-  [hand size wrapper-class hide-cards?]
-  [:div
-   (doall
-     (map-indexed
-       (fn [i card]
-         [:div {:key (or (:cid card) i)
-                :class (str wrapper-class)
-                :style {:left (when (< 1 size) (* (/ 320 (dec size)) i)) :z-index i}}
-          (cond
-            hide-cards?
-            [facedown-card (card-side card)]
-            (spectator-view-hidden?)
-            [card-view (dissoc card :new :selected)]
-            (:cid card)
-            [card-view card]
-            :else
-            [facedown-card (card-side card)])])
-       hand))])
-
-(defn hand-view []
-  (let [s (r/atom {})
-        ordering (r/atom :natural)]
-    (fn [side hand hand-size hand-count popup popup-direction discard]
-      (let [flashbacks (if discard (map #(assoc % :flashback-fake-in-hand true) (filter :flashback-playable @discard))
-                           [])
-            printed-size (if (nil? @hand-count) (count @hand) @hand-count)
-            size (+ printed-size (count flashbacks))
-            sorted-hand (case @ordering
-                          :natural @hand
-                          :title (sort-by :title @hand)
-                          :type (sort-by (juxt :type :title) @hand))
-            filled-hand (concat (map #(dissoc % :flashback) sorted-hand)
-                                flashbacks
-                                (repeat (- size (+ (count @hand) (count flashbacks))) {:side (if (= :corp side) "Corp" "Runner")}))]
-        [:div.hand-container
-         [:div.hand-controls
-          [:div.panel.blue-shade.hand
-           (drop-area (if (= :corp side) "HQ" "the Grip") {:class (when (> size 6) "squeeze")})
-           [build-hand-card-view filled-hand size "card-wrapper"
-            (replay-opponent-hand? (:replay @game-state) @replay-side side)]
-           [label filled-hand {:name (if (= :corp side)
-                                       [tr-span [:game_hq "HQ"]]
-                                       [tr-span [:game_grip "Grip"]])
-                               :fn (fn [_] (str printed-size "/" (:total @hand-size)))}]]
-          (when popup
-            [:div.hand-controls
-             [:div.panel.blue-shade.hand-expand
-              {:on-click #(-> (:hand-popup @s) js/$ .fadeToggle)}
-              "+"]
-             [:div.panel.blue-shade.hand-sort
-              {:on-click (fn [] (reset! ordering (case @ordering :natural :title :title :type :type :natural)))}
-              (case @ordering
-                :natural "#"
-                :title "t"
-                :type "y")]])]
-         (when popup
-           [:div.panel.blue-shade.popup {:ref #(swap! s assoc :hand-popup %) :class popup-direction}
-            [:div
-             [:a {:on-click #(close-popup % (:hand-popup @s) nil false false)} [tr-span [:game_close "Close"]]]
-             [tr-element :label [:game_card-count] {:cnt size}]
-             (let [{:keys [total]} @hand-size]
-               (stat-controls :hand-size [tr-element :div.hand-size [:game_max-hand "Max hand size"] {:total total}]))
-             [build-hand-card-view filled-hand size "card-popup-wrapper"
-              (replay-opponent-hand? (:replay @game-state) @replay-side side)]]])]))))
-
-(defn show-deck [event ref]
-  (-> ((keyword (str ref "-content")) @board-dom) js/$ .fadeIn)
-  (-> ((keyword (str ref "-menu")) @board-dom) js/$ .fadeOut)
-  (send-command "view-deck"))
-
-(defn- melies-marker [identity server-name]
-  (when (= (:melies-target @identity) server-name)
-    [:div.melies-marker "M"]))
-
-(defn identity-view [render-side identity hand-count]
-  (let [is-runner (= :runner render-side)
-        hand-count-str (str " (" hand-count ")")
-        title (if is-runner
-                [:game_grip-count (str "Grip" hand-count-str)]
-                [:game_hq-count (str "HQ" hand-count-str)])]
-    [:div.blue-shade.identity
-     [card-view @identity]
-     [melies-marker identity "HQ"]
-     [:div.header {:class "darkbg server-label"}
-      ;; TODO - can the tr take in hand count?
-      [tr-span title {:cnt hand-count}]]]))
-
-(defn deck-view [render-side player-side identity deck deck-count]
-  (fn [render-side player-side identity deck deck-count]
-    (let [is-runner (= :runner render-side)
-          deck-count-number (if (nil? @deck-count) (count @deck) @deck-count)
-          tr-vec (if is-runner
-                   [:game_stack-count (str "Stack (" deck-count-number ")")]
-                   [:game_rnd-count (str "R&D (" deck-count-number ")")])
-          title (tr (if is-runner [:game_stack "Stack"] [:game_rnd "R&D"]) {:cnt deck-count-number})
-          ref (if is-runner "stack" "rd")
-          menu-ref (keyword (str ref "-menu"))
-          content-ref (keyword (str ref "-content"))]
-      ;; deck-count is only sent to live games and does not exist in the replay
-      [:div.deck-container (drop-area title {})
-       [:div.blue-shade.deck {:on-click (when (and (= render-side player-side) (not-spectator?))
-                                          #(let [popup-display (-> (content-ref @board-dom) .-style .-display)]
-                                             (if (or (empty? popup-display)
-                                                     (= "none" popup-display))
-                                               (-> (menu-ref @board-dom) js/$ .toggle)
-                                               (close-popup % (content-ref @board-dom) "stops looking at their deck" false true))))}
-        (when (pos? deck-count-number)
-          [facedown-card (card-side @identity) ["bg"] nil])
-        [melies-marker identity "R&D"]
-        ;; todo - again, can we pass the server count into the tr?
-        [:div.header {:class "darkbg server-label"}
-         [tr-span tr-vec {:cnt deck-count-number}]]]
-       (when (and (= render-side player-side) (not (is-replay?)))
-         [:div.panel.blue-shade.menu {:ref #(swap! board-dom assoc menu-ref %)}
-          [:div {:on-click #(do (send-command "shuffle")
-                                (-> (menu-ref @board-dom) js/$ .fadeOut))}
-           [tr-span [:game_shuffle "Shuffle"]]]
-          [:div {:on-click #(show-deck % ref)}
-           [tr-span [:game_show "Show"]]]])
-       (when (and (= render-side player-side) (not (is-replay?)))
-         [:div.panel.blue-shade.popup {:ref #(swap! board-dom assoc content-ref %)}
-          [:div
-           [:a {:on-click #(close-popup % (content-ref @board-dom) "stops looking at their deck" false true)}
-            [tr-span [:game_close "Close"]]]
-           [:a {:on-click #(close-popup % (content-ref @board-dom) "stops looking at their deck" true true)}
-            [tr-span [:game_close-shuffle "Close & Shuffle"]]]]
-          (doall
-            (for [card @deck]
-              ^{:key (:cid card)}
-              [card-view card]))])])))
-
-(defn discard-view-runner [player-side discard]
-  (let [s (r/atom {})]
-    (fn [player-side discard]
-      [:div.discard-container (drop-area "Heap" {})
-       [:div.blue-shade.discard {:on-click #(-> (:popup @s) js/$ .fadeToggle)}
-        (when-not (empty? @discard)
-          [card-view (last @discard) nil true])
-        [:div.header {:class (str "server-label "
-                                  (if (some graveyard-highlight-card? @discard)
-                                    "graveyard-highlight-bg"
-                                    "darkbg"))}
-         [tr-span [:game_heap "Heap"] {:cnt (count @discard)}]]]
-       [:div.panel.blue-shade.popup {:ref #(swap! s assoc :popup %)
-                                     :class (if (= player-side :runner) "me" "opponent")}
-        [:div
-         [:a {:on-click #(close-popup % (:popup @s) nil false false)}
-          [tr-span [:game_close "Close"]]]]
-        (doall
-          (for [card (if (sort-heap?) (sort-heap @discard) @discard)]
-            ^{:key (:cid card)}
-            [card-view card]))]])))
-
-(defn discard-view-corp [player-side identity discard]
-  (let [s (r/atom {})]
-    (fn [player-side identity discard]
-      (let [draw-card #(if (faceup? %1)
-                         [card-view %1 nil %2]
-                         (if (or (= player-side :corp)
-                                 (spectator-view-hidden?))
-                           [:div.unseen [card-view %1 nil %2]]
-                           [facedown-card :corp]))]
-        [:div.discard-container (drop-area "Archives" {})
-         [:div.blue-shade.discard {:on-click #(-> (:popup @s) js/$ .fadeToggle)}
-          (when-not (empty? @discard)
-            [:<> {:key "discard"} (draw-card (last @discard) true)])
-          [melies-marker identity "Archives"]
-          [:div.header {:class (str "server-label "
-                                    (if (some (if (or (= player-side :corp) (spectator-view-hidden?))
-                                                graveyard-highlight-card?
-                                                (every-pred graveyard-highlight-card? :seen))
-                                              @discard)
-                                      "graveyard-highlight-bg"
-                                      "darkbg"))}
-           (let [total (count @discard)
-                 face-up (count (filter faceup? @discard))]
-             [tr-span [:game_archives "Archives"]
-              {:faceup face-up
-               :facedown (- total face-up)}])]]
-         [:div.panel.blue-shade.popup {:ref #(swap! s assoc :popup %)
-                                       :class (if (= player-side :corp) "me" "opponent")}
-          [:div
-           [:a {:on-click #(close-popup % (:popup @s) nil false false)}
-            [tr-span [:game_close "Close"]]]
-           [:label (let [d @discard
-                         total (count d)
-                         face-up (count (filter faceup? d))]
-                     [tr-span [:game_face-down-count]
-                      {:total total
-                       :facedown (- total face-up)}])]]
-          (doall
-            (for [[idx c] (map-indexed vector (if (sort-archives?) (sort-archives @discard) @discard))]
-              ^{:key idx}
-              [:div (draw-card c false)]))]]))))
-
-(defn rfg-view
-  ([cards tr-vec popup] (rfg-view cards tr-vec popup nil))
-  ([cards tr-vec popup noclick]
-   (let [dom (atom {})]
-     (fn [cards tr-vec popup]
-       (when-not (empty? @cards)
-         (let [size (count @cards)]
-           [:div.panel.blue-shade.rfg {:class (when (> size 2) "squeeze")
-                                       :on-click (when popup #(-> (:rfg-popup @dom) js/$ .fadeToggle))}
-            (doall
-              (map-indexed (fn [i card]
-                             [:div.card-wrapper {:key i
-                                                 :style {:left (when (> size 1) (* (/ 128 size) i))}}
-                              [:div [card-view card nil noclick]]])
-                           @cards))
-            [label @cards {:tr-vec tr-vec}]
-            (when popup
-              [:div.panel.blue-shade.popup {:ref #(swap! dom assoc :rfg-popup %)
-                                            :class "opponent"}
-               [:div
-                [:a {:on-click #(close-popup % (:rfg-popup @dom) nil false false)} [tr-span [:game_close "Close"]]]
-                [tr-element :label [:game_card-count] {:cnt size}]]
-               (doall
-                 (for [c @cards]
-                   ^{:key (:cid c)}
-                   [card-view c]))])]))))))
-
-(defn play-area-view [user tr-vec cards]
-  (fn [user tr-vec cards]
-    (let [size (count @cards)]
-      (when (pos? size)
-        [:div.panel.blue-shade.rfg {:class (when (> size 2) "squeeze")}
-         (doall
-           (map-indexed (fn [i card]
-                          [:div.card-wrapper {:key i
-                                              :style {:left (when (> size 1) (* (/ 128 size) i))}}
-                           (if (or (:seen card)
-                                   (this-user? @user))
-                             [card-view card]
-                             [facedown-card (card-side card)])])
-                        @cards))
-         [label @cards {:tr-vec tr-vec}]]))))
-
-(defn scored-view [scored agenda-point agenda-point-req me?]
-  (let [size (count @scored)
-        ctrl (if me? stat-controls (fn [key content] content))
-        point-req @agenda-point-req]
-    [:div.panel.blue-shade.scored.squeeze
-     (doall
-       (map-indexed (fn [i card]
-                      [:div.card-wrapper {:key i
-                                          :style {:left (when (> size 1) (* (/ 128 (dec size)) i))}}
-                       [:div [card-view card]]])
-                    @scored))
-     [label @scored {:tr-vec [:game_scored-area "Scored Area"]}]
-     [:div.stats-area
-      (ctrl :agenda-point (if (= 7 point-req)
-                            [tr-element :div [:game_agenda-count] {:agenda-point @agenda-point}]
-                            [tr-element :div [:game_agenda-count-with-req] {:agenda-point @agenda-point
-                                                                            :agenda-point-req point-req}]))]]))
-
-
-(defn run-arrow [run]
-  (let [phase (:phase run)
-        klass (cond
-                (= :movement phase) "movement"
-                (= :approach-ice phase) "approach"
-                (= :encounter-ice phase) "encounter"
-                :else "")]
-    [:div.run-arrow [:div {:class klass}]]))
-
-(defn server-view [{:keys [key server central-view run]} opts]
-  (let [content (:content server)
-        ices (:ices server)
-        run-pos (:position run)
-        current-ice (when (and run (pos? run-pos) (<= run-pos (count ices)))
-                      (nth ices (dec run-pos)))
-        max-hosted (apply max (map #(count (:hosted %)) ices))]
-    [:div.server
-     [:div.ices {:style {:width (when (pos? max-hosted)
-                                  (+ 84 3 (* 42 (dec max-hosted))))}}
-      (when-let [run-card (:source-card run)]
-        [:div.run-card [card-img run-card]])
-      (doall
-        (for [ice (reverse ices)]
-          [:div.ice {:key (:cid ice)
-                     :class (when (not-empty (:hosted ice)) "host")
-                     ; Since CSS flex display does not work correctly on rotated objects
-                     ; (and we're doing a lot of rotating in our front end), this hack is
-                     ; necessary to align ice with hosted cards. -- lostgeek, 17.04.2021
-                     :style {:left (when (not-empty (:hosted ice)) (* 21 (dec (count (:hosted ice)))))}}
-           (let [flipped (not (:rezzed ice))]
-             [card-view ice flipped])
-           (when (and current-ice (= (:cid current-ice) (:cid ice)))
-             [run-arrow run])]))
-      (when (and run (not current-ice))
-        [run-arrow run])]
-     [:div.content
-      (when central-view
-        central-view)
-      (when (not-empty content)
-        (doall
-          (for [card content]
-            (let [is-first (= card (first content))
-                  flipped (not (faceup? card))]
-              [:div.server-card {:key (:cid card)
-                                 :class (str (when central-view "central ")
-                                             (when (or central-view
-                                                       (and (< 1 (count content)) (not is-first)))
-                                               "shift"))}
-               [card-view card flipped]]))))
-      (if central-view
-        [label content (assoc opts :classes "server-label" :hide-cursor true)]
-        [label content (assoc opts :classes "server-label" :hide-cursor true :name (str (tr [:game_server "Server"] {:num key})) :tr-vec [:game_server "Server"] :tr-params {:num key})])]]))
-
-(defn stacked-label [cursor similar-servers opts]
-  (let [similar-server-names (->> similar-servers
-                                  (map first)
-                                  (map remote->str-name))
-        full-server-names (cons (get-in opts [:opts :name]) similar-server-names)
-        numbers (map #(second (split % " ")) full-server-names)]
-    [label full-server-names (assoc opts
-                                        :classes "server-label"
-                                        :name (str "Servers " (join ", " numbers))
-                                        :tr-vec [:game_server "Server"]
-                                        :tr-params {:num (join ", " numbers)}
-                                        :hide-cursor true)]))
-
-(defn stacked-view [{:keys [key server similar-servers central-view run]} opts]
-  (let [content (apply conj
-                       (:content server)
-                       ; this unfolds all servers and picks the first item in it
-                       ; since this creates a sequence, we need to apply it to conj
-                       (map #(-> % second :content first) similar-servers))
-        ices (:ices server)
-        run-pos (:position run)
-        current-ice (when (and run (pos? run-pos) (<= run-pos (count ices)))
-                      (nth ices (dec run-pos)))]
-    [:div.server
-     [:div.ices
-      (when-let [run-card (:source-card run)]
-        [:div.run-card [card-img run-card]])
-      (when (and run (not current-ice))
-        [run-arrow run])]
-     [:div.content
-      [:div.stacked
-       (doall (for [card content]
-                (let [is-first (= card (first content))
-                      flipped (not (faceup? card))]
-                  [:div.server-card {:key (:cid card)
-                                     :class (str (when (and (< 1 (count content)) (not is-first))
-                                                   "shift"))}
-                   [card-view card flipped]])))
-       [stacked-label content similar-servers opts]]]]))
-
-(defn compare-servers-for-stacking [s1 s2]
-  (let [ss1 (second s1)
-        ss2 (second s2)]
-    (and (= (-> ss1 :content first :normalizedtitle)
-           (-> ss2 :content first :normalizedtitle))
-      (not= s1 s2)
-      (empty? (:ices ss1))
-      (empty? (:ices ss2))
-      (= 1 (count (:content ss1)))
-      (= 1 (count (:content ss2)))
-      (-> ss1 :content first asset?)
-      (-> ss2 :content first asset?)
-      (-> ss1 :content first :rezzed)
-      (-> ss2 :content first :rezzed)
-      (-> ss1 :content first :hosted empty?)
-      (-> ss2 :content first :hosted empty?))))
-
-(defn board-view-corp [player-side identity deck deck-count hand hand-count discard servers run]
-  (let [run-target (target-server @run)
-        side-class (if (= player-side :runner) "opponent" "me")
-        hand-count-number (if (nil? @hand-count) (count @hand) @hand-count)]
-    [:div.outer-corp-board {:class [side-class
-                                    (when (get-in @app-state [:options :sides-overlap]) "overlap")]}
-     [:div.corp-board {:class side-class}
-      (doall
-        (for [server (reverse (get-remotes @servers))
-              :let [[server-name content] server
-                    num (remote->num server-name)
-                    similar-servers (filter #(compare-servers-for-stacking server %) (get-remotes @servers))
-                    all-servers (conj similar-servers server)]
-              :when (or (empty? similar-servers)            ; it is a normal server-view
-                      (not (get-in @app-state [:options :stacked-cards] false)) ; we're not in stacked mode
-                      ; otherwise only show one view for the stacked remote
-                      (< num (remote->num (first (first similar-servers)))))]
-          (if (or (empty? similar-servers)
-                (not (get-in @app-state [:options :stacked-cards] false)))
-            [server-view {:key num
-                          :server content
-                          :run (when (= server-name run-target) @run)}
-             {:opts {:name (remote->str-name (first server))}}]
-            [stacked-view {:key num
-                           :server content
-                           :similar-servers similar-servers
-                           :run (when
-                                  (some #(= run-target (first %)) all-servers)
-                                  @run)}
-             {:opts {:name (remote->str-name server-name)}}])))
-      [server-view {:key "hq"
-                    :server (:hq @servers)
-                    :central-view [identity-view :corp identity hand-count-number]
-                    :run (when (= :hq run-target) @run)}]
-      [server-view {:key "rd"
-                    :server (:rd @servers)
-                    :central-view [deck-view :corp player-side identity deck deck-count]
-                    :run (when (= :rd run-target) @run)}]
-      [server-view {:key "archives"
-                    :server (:archives @servers)
-                    :central-view [discard-view-corp player-side identity discard]
-                    :run (when (= :archives run-target) @run)}]]]))
-
-(defn- ghost-card
-  "recursively ghosts a card and all hosted cards"
-  [card]
-  (let [hosted (map ghost-card (:hosted card))]
-    (assoc card :ghost true :hosted hosted)))
-
-(defn- find-hosted-programs
-  "finds all programs hosted on ice, and makes them have the 'ghost' key"
-  [servers]
-  (let [servers (concat [(:archives @servers) (:rd @servers) (:hq @servers)] (map second (get-remotes @servers)))
-        ices (mapcat :ices servers)
-        hosted (mapcat :hosted ices)
-        hosted-programs (filter program? hosted)]
-    (map ghost-card hosted-programs)))
-
-(defn board-view-runner [player-side identity deck deck-count hand hand-count discard rig run servers]
-  (let [is-me (= player-side :runner)
-        hand-count-number (if (nil? @hand-count) (count @hand) @hand-count)
-        centrals [:div.runner-centrals
-                  [discard-view-runner player-side discard]
-                  [deck-view :runner player-side identity deck deck-count]
-                  [identity-view :runner identity hand-count-number]]
-        runner-f (if (and (not is-me)
-                          (= "irl" (get-in @app-state [:options :runner-board-order])))
-                   reverse
-                   seq)]
-    [:div.runner-board {:class [(if is-me "me" "opponent")
-                                (when (get-in @app-state [:options :sides-overlap]) "overlap")]}
-     (when-not is-me centrals)
-     (let [hosted-programs (when (get-in @app-state [:options :ghost-trojans])
-                             (find-hosted-programs servers))]
-       (doall
-         (for [zone (runner-f [:program :hardware :resource :facedown])]
-           ^{:key zone}
-           [:div
-            (if (get-in @app-state [:options :stacked-cards] false)
-                                        ; stacked mode
-              (let [cards (get @rig zone)
-                    cards (if (= zone :program)
-                            (concat cards hosted-programs)
-                            cards)
-                    distinct-cards (vals (group-by get-title cards))]
-                (card-view/show-distinct-cards (card-ctx) distinct-cards))
-                                        ; not in stacked mode
-              (doall (for [c (if (= zone :program)
-                               (concat (get @rig zone) hosted-programs)
-                               (get @rig zone))]
-                       ^{:key (:cid c)}
-                       [:div.card-wrapper {:class (when (playable? c) "playable")}
-                        [card-view c]])))])))
-       (when is-me centrals)]))
+  (card-view/card-view (board-ctx) card flipped disable-click))
 
 (defn build-win-box
   "Builds the end of game pop up game end"
@@ -1324,7 +852,7 @@
            [:div.box
             [:div.start-game.ident.column
              {:class (case @my-keep :mulligan "mulligan-me" :keep "keep-me" "")}
-             (when-let [url (card-view/image-url (card-ctx) @my-ident)]
+             (when-let [url (card-view/image-url (board-ctx) @my-ident)]
                [:img {:src     url :alt (get-title @my-ident) :onLoad #(-> % .-target js/$ .show)
                       :class   (when @visible-quote "selected")
                       :onClick #(reset! visible-quote true)}])]
@@ -1338,7 +866,7 @@
                 (str "\"" @op-quote "\""))]]
             [:div.start-game.ident.column
              {:class (case @op-keep :mulligan "mulligan-op" :keep "keep-op" "")}
-             (when-let [url (card-view/image-url (card-ctx) @op-ident)]
+             (when-let [url (card-view/image-url (board-ctx) @op-ident)]
                [:img {:src url
                       :alt (get-title @op-ident)
                       :onLoad #(-> % .-target js/$ .show)
@@ -1356,9 +884,9 @@
                                                   :key (str (:cid card) "-" i "-" @mulliganed)}
                            [:div.flipper
                             [:div.card-back
-                             [:img.start-card {:src (card-view/facedown-card-url (card-ctx) (card-side @my-ident))}]]
+                             [:img.start-card {:src (card-view/facedown-card-url (board-ctx) (card-side @my-ident))}]]
                             [:div.card-front
-                             (when-let [url (card-view/image-url (card-ctx) card)]
+                             (when-let [url (card-view/image-url (board-ctx) card)]
                                [:div {:on-mouse-enter #(put-game-card-in-channel card zoom-channel)
                                       :on-mouse-leave #(put! zoom-channel false)}
                                 [:img.start-card {:src url :alt title
@@ -2299,7 +1827,8 @@
                  ;; servers
                  corp-servers (r/cursor game-state [:corp :servers])
                  runner-rig (r/cursor game-state [:runner :rig])
-                 sfx (r/cursor game-state [:sfx])]
+                 sfx (r/cursor game-state [:sfx])
+                 ctx (board-ctx)]
              [:div.gameview
               [:div {:class [:gameboard
                              (card-colors-class @card-colors)
@@ -2338,24 +1867,24 @@
 
                [:div.centralpane
                 (if (= op-side :corp)
-                  [board-view-corp me-side op-ident op-deck op-deck-count op-hand op-hand-count op-discard corp-servers run]
-                  [board-view-runner me-side op-ident op-deck op-deck-count op-hand op-hand-count op-discard runner-rig run corp-servers])
+                  [zones/board-view-corp ctx me-side @op-ident @op-deck @op-deck-count @op-hand @op-hand-count @op-discard @corp-servers @run]
+                  [zones/board-view-runner ctx me-side @op-ident @op-deck @op-deck-count @op-hand @op-hand-count @op-discard @runner-rig @run @corp-servers])
                 (if (= me-side :corp)
-                  [board-view-corp me-side me-ident me-deck me-deck-count me-hand me-hand-count me-discard corp-servers run]
-                  [board-view-runner me-side me-ident me-deck me-deck-count me-hand me-hand-count me-discard runner-rig run corp-servers])]
+                  [zones/board-view-corp ctx me-side @me-ident @me-deck @me-deck-count @me-hand @me-hand-count @me-discard @corp-servers @run]
+                  [zones/board-view-runner ctx me-side @me-ident @me-deck @me-deck-count @me-hand @me-hand-count @me-discard @runner-rig @run @corp-servers])]
 
                [:div.leftpane
                 [:div.opponent
-                 [hand-view op-side op-hand op-hand-size op-hand-count (atom nil) (= @side :spectator)]]
+                 [zones/hand-view ctx op-side @op-hand @op-hand-size @op-hand-count true (= @side :spectator) nil]]
 
                 [:div.inner-leftpane
                  [:div.left-inner-leftpane
                   [:div
-                   ^{:key [:opponent op-side]} [stats-view opponent]
-                   [scored-view op-scored op-agenda-point op-agenda-point-req false]]
+                   ^{:key [:opponent op-side]} [stats/stats-view ctx @opponent]
+                   [zones/scored-view ctx @op-scored @op-agenda-point @op-agenda-point-req false]]
                   [:div
-                   [scored-view me-scored me-agenda-point me-agenda-point-req true]
-                   ^{:key [:me me-side]} [stats-view me]]]
+                   [zones/scored-view ctx @me-scored @me-agenda-point @me-agenda-point-req true]
+                   ^{:key [:me me-side]} [stats/stats-view ctx @me]]]
 
                  [:div.right-inner-leftpane
                   (let [op-rfg (r/cursor game-state [op-side :rfg])
@@ -2372,17 +1901,17 @@
                     [:div
                      (when-not (:replay @game-state)
                        [starting-timestamp @start-date @timer])
-                     [rfg-view op-rfg [:game_rfg "Removed from the game"] true]
-                     [rfg-view me-rfg [:game_rfg "Removed from the game"] true]
-                     [rfg-view op-set-aside [:game_set-aside "Set aside"] false]
-                     [rfg-view me-set-aside [:game_set-aside "Set aside"] false]
-                     [rfg-view op-destroyed [:game_destroyed "Destroyed"] false]
-                     [rfg-view me-destroyed [:game_destroyed "Destroyed"] false]
-                     [play-area-view op-user [:game_play-area "Play Area"] op-play-area]
-                     [play-area-view me-user [:game_play-area "Play Area"] me-play-area]
-                     [rfg-view op-current [:game_current "Current"] false]
-                     [rfg-view me-current [:game_current "Current"] false]
-                     [rfg-view last-revealed [:game_last-revealed "Last Revealed"] false true]])
+                     [zones/rfg-view ctx @op-rfg [:game_rfg "Removed from the game"] [:rfg op-side]]
+                     [zones/rfg-view ctx @me-rfg [:game_rfg "Removed from the game"] [:rfg me-side]]
+                     [zones/rfg-view ctx @op-set-aside [:game_set-aside "Set aside"] nil]
+                     [zones/rfg-view ctx @me-set-aside [:game_set-aside "Set aside"] nil]
+                     [zones/rfg-view ctx @op-destroyed [:game_destroyed "Destroyed"] nil]
+                     [zones/rfg-view ctx @me-destroyed [:game_destroyed "Destroyed"] nil]
+                     [zones/play-area-view ctx @op-user [:game_play-area "Play Area"] @op-play-area]
+                     [zones/play-area-view ctx @me-user [:game_play-area "Play Area"] @me-play-area]
+                     [zones/rfg-view ctx @op-current [:game_current "Current"] nil]
+                     [zones/rfg-view ctx @me-current [:game_current "Current"] nil]
+                     [zones/rfg-view ctx @last-revealed [:game_last-revealed "Last Revealed"] nil true]])
                   (when (or (not= @side :spectator)
                             (and (spectator-view-hidden?) (spectate-side)))
                     [button-pane {:side me-side :active-player active-player :run run :encounters encounters
@@ -2393,7 +1922,7 @@
                                   :me me :opponent opponent :prompt-state prompt-state}])]]
 
                 [:div.me
-                 [hand-view me-side me-hand me-hand-size me-hand-count prompt-state true me-discard]]]]
+                 [zones/hand-view ctx me-side @me-hand @me-hand-size @me-hand-count true true @me-discard]]]]
               (when (:replay @game-state)
                 [:div.bottompane
                  [replay-panel]])])))})))
