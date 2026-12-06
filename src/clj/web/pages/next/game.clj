@@ -306,6 +306,10 @@
                         {:data-on:click (post-page {:toggle id})})
         :popup-close (let [[id msg shuffle? deck?] args]
                        {:data-on:click__stop (post-page (close-popup id msg shuffle? deck?))})
+        :card-img {:data-preserve-attr "style"
+                   :data-init "el.complete && !el.naturalWidth && (el.style.display = 'none')"
+                   :data-on:error "el.style.display = 'none'"
+                   :data-on:load "el.style.display === 'none' && el.removeAttribute('style')"}
         :card-icon (let [[source-cid] args]
                      {:data-on:mouseenter (post-page {:icon-hovered source-cid})
                       :data-on:mouseleave (post-page {:icon-hovered nil})})
