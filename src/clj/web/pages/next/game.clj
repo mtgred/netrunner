@@ -162,6 +162,53 @@
   (merge (when zoom? {:data-on:mouseenter (zoom-get (str "'" (card-query card) "'"))})
          (when-not pin-zoom? {:data-on:mouseleave zoom-clear})))
 
+(def ^:private pane-size-js
+  "Defines nrPaneSize(width, top), which sizes the right pane as nr.gameboard.pane-size's
+  resize-card-zoom does. The card zoom ignores morphs, so a size change has to go through it."
+  (str "window.nrPaneSize = (w, t, mw = w - 5, mh = t - 10, z = mh / mw > 418 / 300"
+       " ? [mw, Math.trunc(mw * 418 / 300)] : [Math.trunc(mh * 300 / 418), mh]) => ("
+       "Object.assign(document.querySelector('.card-zoom').style, {width: z[0] + 'px', height: z[1] + 'px'}), "
+       "document.querySelector('.right-pane').style.width = w + 'px', "
+       "Object.assign(document.querySelector('.content-pane').style, {left: '0', top: t + 'px', height: 'auto', width: w + 'px'}))"))
+
+(defn- post-pane-size
+  "JS that sizes the pane to the JS expressions width and top, and saves it in page state."
+  [width top]
+  (str "(nrPaneSize(" width ", " top "), "
+       "@post('/next/game/page?a=' + encodeURIComponent('{:options {:log-width ' + " width " + ' :log-top ' + " top " + '}}'), " csrf "))"))
+
+(def ^:private reset-pane-size
+  (let [{:keys [log-width log-top]} (settings/defaults)]
+    (post-pane-size log-width log-top)))
+
+(defn- resize-handle
+  "The SPA's right pane resize handle for dir, :w, :n or :nw. Dragging shows the runner-id card in
+  the zoom, and a double press resets the size."
+  [dir runner-id]
+  (let [w? (#{:w :nw} dir)
+        n? (#{:n :nw} dir)
+        r "window.nrResize"]
+    [:div {:class ["resize-handle" (str "resize-handle-" (name dir))]
+           :data-on:pointerdown
+           (str "evt.preventDefault(); "
+                "window.nrResizeDouble = evt.timeStamp - (window.nrResizeDown ?? -1e9) < 350; "
+                "window.nrResizeDown = evt.timeStamp; "
+                "window.nrResizeDouble && " reset-pane-size "; "
+                "!window.nrResizeDouble && (el.setPointerCapture(evt.pointerId), "
+                r " = {x: evt.clientX, y: evt.clientY, "
+                "w: parseFloat(document.querySelector('.content-pane').style.width), "
+                "t: parseFloat(document.querySelector('.content-pane').style.top)}"
+                (when runner-id (str ", " (zoom-get (str "'" (card-query runner-id) "'"))))
+                ")")
+           :data-on:pointermove
+           (str r " && (" r ".last = ["
+                (if w? (str "Math.max(100, Math.min(window.innerWidth - 300, " r ".w - (evt.clientX - " r ".x)))") (str r ".w"))
+                ", "
+                (if n? (str "Math.max(0, Math.min(window.innerHeight - 100, " r ".t + (evt.clientY - " r ".y)))") (str r ".t"))
+                "], nrPaneSize(..." r ".last))")
+           :data-on:pointerup (str r " && (" r ".last && " (post-pane-size (str r ".last[0]") (str r ".last[1]")) ", " zoom-clear ", " r " = null)")
+           :data-on:pointercancel (str r " && (" zoom-clear ", " r " = null)")}]))
+
 (def ^:private hovered-title
   "The card title under the mouse, as the SPA's card-preview-mouse-over finds it."
   "(evt.target.dataset?.cardTitle || (evt.target.tagName === 'BUTTON' && evt.target.firstChild?.dataset?.cardTitle))")
@@ -205,7 +252,7 @@
         :set-option (let [[k from] args]
                       {:data-on:change (post-option k from)})
         :save-options {:data-on:click (post-page {:save-options true})}
-        :reset-pane-size {:data-on:click (post-page {:options (select-keys (settings/defaults) [:log-width :log-top])})}
+        :reset-pane-size {:data-on:click reset-pane-size}
         :show-decklists {:data-on:click (post-page {:display-decklists (not display-decklists)})}
         :start-ident (let [[op?] args]
                        {:data-on:click (post-page {:op-quote? op?})})
@@ -337,9 +384,9 @@
   (into [tag (when (not= tab selected) {:style {:display "none"}})] body))
 
 (defn- right-pane
-  "The SPA's right pane, sized as nr.gameboard.pane-size does, without the resize handles. Every
-  tab is in the page, so the log keeps its lines, and the selected one shows."
-  [{:keys [options not-spectator?] :as ctx} lobby log selected-tab]
+  "The SPA's right pane, sized as nr.gameboard.pane-size does. runner-id is the card the resize
+  handles show. Every tab is in the page, so the log keeps its lines, and the selected one shows."
+  [{:keys [options not-spectator?] :as ctx} lobby log selected-tab runner-id]
   (let [{:keys [log-width log-top]} options
         max-width (- log-width 5)
         max-height (- log-top 10)
@@ -347,9 +394,11 @@
         [zoom-width zoom-height] (if (> (/ max-height max-width) ratio)
                                    [max-width (int (* max-width ratio))]
                                    [(int (/ max-height ratio)) max-height])]
-    [:div.right-pane {:style {:width log-width}}
+    [:div.right-pane {:style {:width log-width} :data-init pane-size-js}
      [:div.card-zoom {:style {:width zoom-width :height zoom-height} :data-ignore-morph ""}]
      [:div.content-pane {:style {:left 0 :top log-top :height "auto" :width log-width}}
+      (for [dir [:w :n :nw]]
+        (resize-handle dir runner-id))
       [:div.panel.panel-top.blue-shade.selector
        (for [[tab label] tabs]
          [:a {:data-on:click (post-page {:tab tab})} [tr-span label]])]
@@ -505,7 +554,7 @@
                                     [decks-box (merge ctx (select-keys page [:display-decklists])) gs (:precon lobby)]
                                     [win-box (merge ctx (select-keys page [:win-shown])) gs]
                                     (key-handlers gs (boolean (:menu-source ctx)))]
-                         :right-pane (right-pane ctx lobby log (:tab page :log))
+                         :right-pane (right-pane ctx lobby log (:tab page :log) (get-in gs [:runner :identity]))
                          :timestamp (timestamp gs lobby)
                          :button-pane (when (or (:not-spectator? ctx)
                                                 (and (:spectator-view-hidden? ctx) spectate-side?))
@@ -707,7 +756,7 @@
                                          (update :options merge (settings/filter-valid-settings (:options change)))
                                          (update :popups #(cond-> (into (apply disj (set %) close) open)
                                                             toggle (toggle-in toggle))))))]
-      (when (:options change)
+      (when (seq (dissoc (:options change) :log-width :log-top))
         (resend-log! username))
       (when (:save-options change)
         (auth/update-profile-handler (assoc (select-keys request [:user :system/db])
