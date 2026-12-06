@@ -62,8 +62,9 @@
 (defonce ^:private page-states (atom {}))
 
 (defn- page-state
-  "The user's page state in the game: :menu, their open card menu, and the start and win boxes'
-  :start-shown, :op-quote? and :win-shown, as in views.gameboard.boxes."
+  "The user's page state in the game: :menu, their open card menu, :popups, the ids of their open
+  popups, and the start and win boxes' :start-shown, :op-quote? and :win-shown, as in
+  views.gameboard.boxes."
   [states username gameid]
   (let [state (get states username)]
     (if (= gameid (:gameid state)) state {:gameid gameid :menu {}})))
@@ -104,9 +105,19 @@
     (str "@post('/next/game/menu" (when change (str "?a=" (url-encode (pr-str change)))) "', " csrf ")")))
 
 (defn- post-page
-  "JS that changes the viewer's page state, see page-handler."
+  "JS that changes the viewer's page state, then sends command, if any. change has the box keys to
+  set, and popups to :open, :close and :toggle."
   [change]
   (str "@post('/next/game/page?a=" (url-encode (pr-str change)) "', " csrf ")"))
+
+(defn- close-popup
+  "The SPA's close-popup: the command that goes with closing it."
+  [id msg shuffle? deck?]
+  (merge {:close [id]}
+         (cond
+           shuffle? {:command "shuffle" :args {:close "true"}}
+           deck? {:command "close-deck"}
+           msg {:command "system-msg" :args {:msg msg}})))
 
 (defn- activate
   "Handler attrs for an element that clicks, Enter and Space activate."
@@ -116,8 +127,9 @@
    :data-on:keyup (str "evt.key === ' ' && " js)})
 
 (defn- on-fn
-  "Handler attrs for the elements of the shared views. Only players get commands."
-  [gs]
+  "Handler attrs for the elements of the shared views. Only players get commands. popups are the
+  ids of the viewer's open popups."
+  [gs popups]
   (let [player? (not= :spectator (:side gs))
         eid (get-in gs [(:side gs) :prompt-state :eid])]
     (fn [element & args]
@@ -131,6 +143,13 @@
                        {:data-on:click (post-page {:op-quote? op?})})
         :close-start-box {:data-on:click (post-page {:start-shown true})}
         :close-win-box {:data-on:click (post-page {:win-shown true})}
+        :popup (let [[id] args]
+                 (when (contains? popups id)
+                   {:style {:display "block"}}))
+        :popup-toggle (let [[id] args]
+                        {:data-on:click (post-page {:toggle id})})
+        :popup-close (let [[id msg shuffle? deck?] args]
+                       {:data-on:click__stop (post-page (close-popup id msg shuffle? deck?))})
         (when player?
           (case element
             :command (let [[command command-args] args]
@@ -144,6 +163,14 @@
             :menu-close {:data-on:click (post-menu nil)}
             :end-turn {:data-on:click (post-menu {:command "end-turn"})}
             :start-turn {:data-on:click (post-action "start-turn" nil)}
+            :deck (let [[side] args]
+                    {:data-on:click (post-page (if (contains? popups [:deck side])
+                                                 (close-popup [:deck side] "stops looking at their deck" false true)
+                                                 {:toggle [:deck-menu side]}))})
+            :deck-shuffle (let [[side] args]
+                            {:data-on:click (post-page {:close [[:deck-menu side]] :command "shuffle"})})
+            :deck-show (let [[side] args]
+                         {:data-on:click (post-page {:open [[:deck side]] :close [[:deck-menu side]] :command "view-deck"})})
             :start-choice (let [[eid uuid] args]
                             {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
             :say (let [[message] args]
@@ -184,7 +211,7 @@
 (defn- board-ctx
   "What the SPA's board-ctx and log read from its game-state and app-state. menu is the viewer's
   open card menu, close-menu! closes it."
-  [viewer gs menu close-menu!]
+  [viewer gs {:keys [menu popups]} close-menu!]
   (let [spectator? (= :spectator (:side gs))]
     {:side (:side gs)
      :not-spectator? (not spectator?)
@@ -195,7 +222,7 @@
      :icon-hovered nil
      :options (merge (settings/defaults) (settings/filter-valid-settings (:options viewer)))
      :users {:corp (get-in gs [:corp :user]) :runner (get-in gs [:runner :user])}
-     :on (on-fn gs)
+     :on (on-fn gs popups)
      :card-menus (fn [ctx card]
                    (when (= (:cid card) (:source menu))
                      (if (card-menus/menu-expired? gs menu card)
@@ -265,10 +292,10 @@
   "What the viewer's board is drawn from."
   [{:keys [username] :as viewer} {:keys [lobby state-key] :as game} states]
   (let [gs (viewer-gs viewer game states)
-        gameid (:gameid lobby)]
-    {:ctx (board-ctx viewer gs (menu-of username gameid)
-                     #(set-menu! username gameid (card-menus/close-menu (menu-of username gameid))))
-     :page (page-state @page-states username gameid)
+        gameid (:gameid lobby)
+        page (page-state @page-states username gameid)]
+    {:ctx (board-ctx viewer gs page #(set-menu! username gameid (card-menus/close-menu (menu-of username gameid))))
+     :page page
      :gs gs
      :lobby lobby
      :me-side (case state-key
@@ -460,11 +487,20 @@
       {:status 204})))
 
 (defn page-handler
-  "A change to the user's page state, see post-page."
+  "A change to the user's page state, and a command to send, see post-page."
   [{{:keys [username] :as user} :user {:keys [a]} :params}]
   (when-let [{:keys [lobby]} (user-game user)]
-    (update-page-state! username (:gameid lobby) merge (select-keys (edn/read-string a) [:start-shown :op-quote? :win-shown]))
-    (push-later! lobby))
+    (let [{:keys [open close toggle command args] :as change} (edn/read-string a)
+          toggle-in (fn [ids id] (if (contains? ids id) (disj ids id) (conj ids id)))]
+      (update-page-state! username (:gameid lobby)
+                          (fn [state]
+                            (-> state
+                                (merge (select-keys change [:start-shown :op-quote? :win-shown]))
+                                (update :popups #(cond-> (into (apply disj (set %) close) open)
+                                                   toggle (toggle-in toggle))))))
+      (if (string? command)
+        (action! user command args)
+        (push-later! lobby))))
   {:status 204})
 
 (defn choice-handler
