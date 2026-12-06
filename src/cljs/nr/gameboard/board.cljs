@@ -5,20 +5,18 @@
    [cljc.java-time.instant :as inst]
    [cljc.java-time.temporal.chrono-unit :as chrono]
    [cljs.core.async :refer [<! chan put!] :as async]
-   [clojure.string :as s :refer [capitalize ends-with? join lower-case split
+   [clojure.string :as s :refer [capitalize ends-with? join split
                                  starts-with?]]
    [game.core.card :refer [active? agenda? asset? basic-action?
-                           can-be-advanced? condition-counter?
-                           corp-installable-type? corp? facedown? faceup?
-                           get-counters get-title has-subtype? ice? identity?
+                           can-be-advanced?
+                           corp-installable-type? corp? faceup?
+                           get-counters get-title ice? identity?
                            in-discard? in-hand? in-play-area? in-scored?
                            installed? operation? program? rezzed? runner?
-                           same-card? upgrade?]]
+                           upgrade?]]
    [game.core.servers :refer [target-server zone->sort-key]]
-   [jinteki.card-backs :as card-backs]
-   [jinteki.cards :refer [all-cards]]
    [jinteki.preconstructed :refer [matchup-by-key]]
-   [jinteki.utils :refer [add-cost-to-label get-image-path image-or-face is-tagged? select-non-nil-keys
+   [jinteki.utils :refer [add-cost-to-label is-tagged? select-non-nil-keys
                           str->int] :as utils]
    [nr.appstate :refer [app-state current-gameid]]
    [nr.cardbrowser :refer [card-as-text]]
@@ -35,21 +33,17 @@
    [nr.gameboard.right-pane :refer [content-pane]]
    [nr.gameboard.state :refer [game-state not-spectator? replay-side]]
    [nr.sounds :refer [update-audio]]
-   [jinteki.i18n :refer [tr tr-data tr-game-prompt tr-side tr-element tr-span]]
+   [jinteki.i18n :refer [tr tr-game-prompt tr-side tr-element tr-span]]
    [nr.utils :refer [card-colors-class card-colors-custom-style
                      checkbox-button cond-button
                      map-longest precon-decklist-links
                      render-message]]
+   [views.gameboard.card :as card-view :refer [card-side graveyard-highlight-card? playable?]]
    [views.utils :refer [banned-span render-icons]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 
-(declare stacked-card-view show-distinct-cards)
-
-(defn card-side
-  "The side of a card is \"Corp\" or \"Runner\", the side of a player is :corp or :runner."
-  [card]
-  (some-> (:side card) lower-case keyword))
+(declare card-ctx)
 
 (defonce board-dom (atom {}))
 (defonce card-menu (r/atom {}))
@@ -58,6 +52,13 @@
 (defonce runner-prompt-state (r/cursor game-state [:runner :prompt-state]))
 
 (defonce icon-hovered (r/atom {}))
+
+(defonce ^:private gs-side (r/cursor game-state [:side]))
+(defonce ^:private encounter-ice (r/cursor game-state [:encounters :ice]))
+(defonce ^:private corp-user (r/cursor game-state [:corp :user]))
+(defonce ^:private runner-user (r/cursor game-state [:runner :user]))
+(defonce ^:private button-card (r/cursor app-state [:button]))
+(defonce ^:private options (r/cursor app-state [:options]))
 
 (defn is-replay? [] (= "local-replay" (:gameid @app-state [:gameid])))
 
@@ -96,30 +97,6 @@
   (let [active-cards (all-active-cards)
         cids (into #{} cids)]
     (filterv #(cids (:cid %)) (all-active-cards))))
-
-(defn- image-url
-  ([card] (image-url card nil))
-  ([{:keys [code] :as card} {:keys [zoom?] :as opts}]
-   (let [side (card-side card)
-         lang (get-in @app-state [:options :card-language] "en")
-         res (get-in @app-state [:options :card-resolution] "default")
-         special-user (get-in @game-state [side :user :special])
-         special-wants-art (get-in @game-state [side :user :options :show-alt-art])
-         viewer-wants-art (and (get-in @app-state [:options :show-alt-art])
-                               (not (and zoom? (get-in @app-state [:options :pin-base-art]))))
-         show-art (and special-user special-wants-art viewer-wants-art)
-         art (if show-art
-               (get-in @game-state [side :user :options :alt-arts (keyword code)] "stock")
-               "stock")
-         card (if (or (:face card) (:images card)) card (get @all-cards (get-title card)))
-         images (image-or-face card)]
-     (if (sequential? art)
-       (let [art-urls (get-image-path images (keyword lang) (keyword res) (keyword (first art)))
-             safe-index (min (second art) (dec (count art-urls)))
-             chosen-art (nth art-urls safe-index)]
-         [chosen-art])
-       (first (get-image-path images (keyword lang) (keyword res) (keyword art)))))))
-
 
 (defonce button-channel (chan))
 
@@ -166,11 +143,6 @@
     (if (:host card) (update card :host card-for-click) card)
     click-card-keys))
 
-(defn playable?
-  "Checks whether a card or ability is playable"
-  [action]
-  (:playable action))
-
 (defn handle-abilities
   [side {:keys [abilities corp-abilities runner-abilities subroutines facedown] :as card}]
   (let [actions (action-list card)
@@ -213,14 +185,6 @@
           (when (playable? (first abilities))
             (send-command "ability" {:card (card-for-click card) :ability 0}))
           (send-command (first actions) {:card (card-for-click card)}))))))
-
-(defn- graveyard-highlight-card?
-  [card]
-  (and
-    (in-discard? card)
-    (or (agenda? card)
-        (:poison card)
-        (:highlight-in-discard card))))
 
 (defn- prompt-button-from-card?
   [clicked-card {:keys [card msg prompt-type choices] :as prompt-state}]
@@ -318,6 +282,33 @@
     (when-not (identity? card)
       (send-command "move" {:card card :server server}))))
 
+(defn- on
+  "Handler attrs for the elements of the shared game board views."
+  [element & args]
+  (case element
+    :card (let [[card {:keys [disable-click draggable? zoom?]}] args]
+            {:draggable (when draggable? true)
+             :on-drag-start #(handle-dragstart % card)
+             :on-drag-end #(-> % .-target js/$ (.removeClass "dragged"))
+             :on-mouse-enter #(when zoom? (put-game-card-in-channel card zoom-channel))
+             :on-mouse-leave #(put! zoom-channel false)
+             :on-click #(when (not disable-click)
+                          (handle-card-click card (.-shiftKey %)))
+             :on-key-down #(when (and (= "Enter" (.-key %))
+                                      (not disable-click))
+                             (handle-card-click card (.-shiftKey %)))
+             :on-key-up #(when (and (= " " (.-key %))
+                                    (not disable-click))
+                           (handle-card-click card (.-shiftKey %)))})
+    :card-icon (let [[source-cid] args]
+                 {:on-mouse-enter #(reset! icon-hovered source-cid)
+                  :on-mouse-leave #(reset! icon-hovered nil)})
+    :card-img {:onLoad #(-> % .-target js/$ .show)
+               :onError #(-> % .-target js/$ .hide)}
+    :card-zoom (let [[card] args]
+                 {:on-mouse-enter #(put-game-card-in-channel card zoom-channel)
+                  :on-mouse-leave #(put! zoom-channel false)})))
+
 (defn remote->num [server]
   (-> server str (split #":remote") last str->int))
 
@@ -334,36 +325,11 @@
        (remove #(#{:hq :rd :archives} (first %)))
        (sort-by #(zone->sort-key (first %)))))
 
-(defn facedown-card-url
-  [side]
-  (let [my-side (:side @game-state)
-        display-options (or (get-in @app-state [:options :card-back-display]) "them")
-        card-back (if (= side my-side)
-                    (get-in @game-state [my-side :user :options (if (= side :corp) :corp-card-sleeve :runner-card-sleeve)] "nsg-card-back")
-                    (case display-options
-                      "them" (get-in @game-state [side :user :options (if (= side :corp) :corp-card-sleeve :runner-card-sleeve)] "nsg-card-back")
-                      "me"   (get-in @game-state [my-side :user :options (if (= side :corp) :corp-card-sleeve :runner-card-sleeve)] "nsg-card-back")
-                      "ffg" "ffg-card-back"
-                      "nsg" "nsg-card-back"
-                      "nsg-card-back"))
-        card-back (if (= card-back "") "nsg-card-back" card-back)
-        maybe-image? (or (get-in card-backs/card-backs [(keyword card-back) :file]) "nsg")]
-    (str "/img/card-backs/" (name side) "/" maybe-image?  ".png")))
-
 (defn facedown-card
   "Image element of a facedown card"
   ([side] (facedown-card side [] nil))
   ([side class-list alt-alt-text]
-   (let [alt (if (nil? alt-alt-text)
-               (str "Facedown " (name side) " card")
-               alt-alt-text)
-         tag (->> class-list
-                  vec
-                  (concat ["img" "card"])
-                  (join ".")
-                  keyword)]
-     [tag {:src (facedown-card-url side)
-           :alt alt}])))
+   (card-view/facedown-card (card-ctx) side class-list alt-alt-text)))
 
 (defn sort-archives
   [cards] (->> cards (sort-by get-title) (sort-by #(not (faceup? %)))))
@@ -379,17 +345,8 @@
 
 (defn card-img
   "Build an image of the card (is always face-up). Only shows the zoomed card image, does not do any interaction."
-  [{:keys [code] :as card}]
-  (when code
-    [:div.card-frame
-     [:div.blue-shade.card {:on-mouse-enter #(put-game-card-in-channel card zoom-channel)
-                            :on-mouse-leave #(put! zoom-channel false)}
-      (when-let [url (image-url card)]
-        [:div
-         [:span.cardname (get-title card)]
-         [:img.card.bg {:src url :alt (get-title card)
-                        :onLoad #(-> % .-target js/$ .show)
-                        :onError #(-> % .-target js/$ .hide)}]])]]))
+  [card]
+  (card-view/card-img (card-ctx) card))
 
 (defn card-implementation [zoom-card]
   (r/with-let [log-width (r/cursor app-state [:options :log-width])]
@@ -410,7 +367,7 @@
       [:<>
        [:div.card-preview.blue-shade
         {:on-click #(reset! img-side (not @img-side))}
-        (let [url (image-url card {:zoom? true})
+        (let [url (card-view/image-url (card-ctx) card {:zoom? true})
               show-img (= "image" (or @card-zoom-type "image"))]
           (if (and url (if show-img @img-side (not @img-side)))
             [:img {:src url :alt (get-title card) :onLoad #(-> % .-target js/$ .show)}]
@@ -726,178 +683,43 @@
                           (:fired sub) "✅")]]))
               subroutines))])]))))
 
-(defn draw-facedown?
-  "Returns true if the installed card should be drawn face down."
-  [{:keys [host] :as card}]
-  (or (facedown? card)
-      (and (corp? card)
-           (not (or (operation? card)
-                    (condition-counter? card)
-                    (faceup? card)
-                    (= (:side host) "Runner"))))))
-
-;; HERE
-
-(defn card-view
-  [{:keys [zone code type abilities counter
-           subtypes strength current-strength selected hosted
-           side facedown card-target icon new ghost runner-abilities subroutines seen
-           subtype-target corp-abilities flashback-fake-in-hand flashback-playable cid]
-    :as card} flipped disable-click]
+(defn- card-menus [{:keys [side]} {:keys [abilities runner-abilities subroutines corp-abilities] :as card}]
   (let [title (get-title card)]
-    (r/with-let [gs-prompt-state (r/cursor game-state [(card-side card) :prompt-state])
-                 gs-encounter-ice (r/cursor game-state [:encounters :ice])
-                 as-button (r/cursor app-state [:button])
-                 gs-side (r/cursor game-state [:side])
-                 as-stacked-cards (r/cursor app-state [:options :stacked-cards])]
-      [:div.card-frame.menu-container
-       [:div.blue-shade.card {:class (str (cond
-                                            (= cid @icon-hovered) "icon-hovered"
-                                            selected "selected"
-                                            (contains? (into #{} (get-in @gs-prompt-state [:selectable])) cid) "selectable"
-                                            (same-card? card @as-button) "hovered"
-                                            (same-card? card @gs-encounter-ice) "encountered"
-                                            (and (not (any-prompt-open? side)) (playable? card)) "playable"
-                                            ghost "ghost"
-                                            (and flashback-fake-in-hand flashback-playable seen) "playable flashback known"
-                                            (and flashback-fake-in-hand flashback-playable) "playable flashback unknown"
-                                            flashback-fake-in-hand "flashback"
-                                            (graveyard-highlight-card? card) "graveyard-highlight"
-                                            ;; specifically, don't show cards as 'new' during selection prompts, so they dont look like selectable cards (we're running out of colors)
-                                            (and new (not (seq (get-in @gs-prompt-state [:selectable])))) "new"))
-                            :tab-index (when (and (not disable-click)
-                                                  (or (active? card)
-                                                      (playable? card)))
-                                         0)
-                            :draggable (when (and (not-spectator?) (not disable-click) (not flashback-fake-in-hand)) true)
-                            :on-drag-start #(handle-dragstart % card)
-                            :on-drag-end #(-> % .-target js/$ (.removeClass "dragged"))
-                            :on-mouse-enter #(when (or (not (or (not code) flipped facedown))
-                                                       (spectator-view-hidden?)
-                                                       (= @gs-side (card-side card)))
-                                               (put-game-card-in-channel card zoom-channel))
-                            :on-mouse-leave #(put! zoom-channel false)
-                            :on-click #(when (not disable-click)
-                                         (handle-card-click card (.-shiftKey %)))
-                            :on-key-down #(when (and (= "Enter" (.-key %))
-                                                     (not disable-click))
-                                            (handle-card-click card (.-shiftKey %)))
-                            :on-key-up #(when (and (= " " (.-key %))
-                                                   (not disable-click))
-                                          (handle-card-click card (.-shiftKey %)))}
-      (if (and side (or (not code) flipped facedown))
-        (let [facedown-but-known (or (not (or (not code) flipped facedown))
-                                     (spectator-view-hidden?)
-                                     (= @gs-side (card-side card)))
-              alt-str (when facedown-but-known (str "Facedown " title))]
-          [facedown-card (card-side card) ["bg"] alt-str])
-        (when-let [url (image-url card)]
-          [:div
-           [:img.card.bg {:src url :alt title
-                          :onLoad #(-> % .-target js/$ .show)
-                          :onError #(-> % .-target js/$ .hide)}]]))
-      [:span.cardname (tr-data :title (get @all-cards (:title card)))]
-      [:div.counters
-       (when counter
-         (doall
-          (map (fn [[type num-counters]]
-                 (when (pos? num-counters)
-                   (let [selector (str "div.darkbg." (lower-case (name type)) "-counter.counter")]
-                     [(keyword selector) {:key type} num-counters])))
-               (sort-by key counter))))
-       (when (pos? (get-counters card :advancement))
-         [:div.darkbg.advance-counter.counter {:key "adv"} (get-counters card :advancement)])]
-        (when (and (or current-strength strength)
-                   (or (ice? card)
-                       (has-subtype? card "Icebreaker"))
-                   (active? card))
-          [:div.darkbg.strength (or current-strength strength)])
-        (when (seq icon)
-          [:div.icon-bar
-           {:class "icon-bar"}
-           (doall
-             (for [[char source-cid color] icon]
-               ^{:key [source-cid]}
-               [:div.darkbg.icon
-                {:class color
-                 :on-mouse-enter #(reset! icon-hovered source-cid)
-                 :on-mouse-leave #(reset! icon-hovered nil)}
-                char]))])
-        ;; (when-let [{:keys [char cid color]} icon]
-        ;;   [:div.darkbg.icon {:class color} char])
-      (when card-target [:div.darkbg.card-target card-target])
-      (when subtype-target [:div.darkbg.subtype-target subtype-target])
-      (when (active? card)
-        (let [server-card (get @all-cards title)]
-          [:div.darkbg.additional-subtypes
-           (join " - " (remove (into #{} (:subtypes server-card)) subtypes))]))]
+    (cond
+      ;; install list
+      (and (in-hand? card)
+           (corp-installable-type? card))
+      [server-menu card]
+      ;; subroutines and runner abilities
+      (and (= :runner side)
+           (pos? (+ (count runner-abilities) (count subroutines))))
+      [runner-abs card runner-abilities subroutines title]
+      ;; corp abilities
+      (and (= :corp side)
+           (pos? (count corp-abilities)))
+      [corp-abs card corp-abilities]
+      ;; regular card abilities
+      (= (card-side card) side)
+      [card-abilities card abilities subroutines])))
 
-     (cond
-       ;; install list
-       (and (in-hand? card)
-            (corp-installable-type? card))
-       [server-menu card]
-       ;; subroutines and runner abilities
-       (and (= :runner @gs-side)
-            (pos? (+ (count runner-abilities) (count subroutines))))
-       [runner-abs card runner-abilities subroutines title]
-       ;; corp abilities
-       (and (= :corp @gs-side)
-            (pos? (count corp-abilities)))
-       [corp-abs card corp-abilities]
-       ;; regular card abilities
-       (= (card-side card) @gs-side)
-       [card-abilities card abilities subroutines])
+(def ^:private card-ctx-options
+  [:card-language :card-resolution :show-alt-art :pin-base-art :card-back-display :stacked-cards])
 
-     ;; hosted card
-     (when (pos? (count hosted))
-       [:div.hosted
-        (if (and (not (or (ice? card)
-                          (= :ices (last (:zone card)))))
-                 @as-stacked-cards)
-        ; stacked mode
-          (let [distinct-hosted (vals (group-by get-title hosted))]
-            (show-distinct-cards distinct-hosted))
+(defn- card-ctx []
+  {:side @gs-side
+   :not-spectator? (not-spectator?)
+   :spectator-view-hidden? (spectator-view-hidden?)
+   :prompt-states {:corp @corp-prompt-state :runner @runner-prompt-state}
+   :encounter-ice @encounter-ice
+   :button-card @button-card
+   :icon-hovered @icon-hovered
+   :options (select-keys @options card-ctx-options)
+   :users {:corp @corp-user :runner @runner-user}
+   :on on
+   :card-menus card-menus})
 
-          (doall
-           (for [card hosted]
-             (let [flipped (draw-facedown? card)]
-               ^{:key (:cid card)}
-               [card-view card flipped]))))])])))
-
-(defn show-distinct-cards
-  [distinct-cards]
-  (doall (apply concat (for [cards distinct-cards] ; apply concat for one-level flattening
-                         (let [hosting (remove #(zero? (count (:hosted %))) cards) ; There are hosted cards on these
-                               others (filter #(zero? (count (:hosted %))) cards)
-                               facedowns (filter draw-facedown? others)
-                               others (remove draw-facedown? others)]
-                           [; Hosting
-                            (for [c hosting]
-                              ^{:key (:cid c)} [:div.card-wrapper {:class (when (playable? c) "playable")}
-                                                [card-view c (draw-facedown? c)]])
-                            ; Facedown
-                            (for [c facedowns]
-                              ^{:key (:cid c)} [:div.card-wrapper {:class (when (playable? c) "playable")}
-                                                [card-view c true]])
-                            ; Rest
-                            (when (not-empty others)
-                              (if (= 1 (count others))
-                                (let [c (first others)
-                                      flipped (draw-facedown? c)]
-                                  ^{:key (:cid c)}
-                                  [:div.card-wrapper {:class (when (playable? c) "playable")}
-                                   [card-view c flipped]])
-                                [stacked-card-view others]))])))))
-
-(defn stacked-card-view
-  [cards]
-  [:div.stacked
-   (doall
-     (for [c cards]
-       (let [flipped (draw-facedown? c)]
-         ^{:key (:cid c)} [:div.card-wrapper {:class (when (playable? c) "playable")}
-                           [card-view c flipped]])))])
+(defn card-view [card flipped disable-click]
+  (card-view/card-view (card-ctx) card flipped disable-click))
 
 (defn drop-area [server hmap]
   (merge hmap {:on-drop #(handle-drop % server)
@@ -1388,7 +1210,7 @@
                             (concat cards hosted-programs)
                             cards)
                     distinct-cards (vals (group-by get-title cards))]
-                (show-distinct-cards distinct-cards))
+                (card-view/show-distinct-cards (card-ctx) distinct-cards))
                                         ; not in stacked mode
               (doall (for [c (if (= zone :program)
                                (concat (get @rig zone) hosted-programs)
@@ -1502,7 +1324,7 @@
            [:div.box
             [:div.start-game.ident.column
              {:class (case @my-keep :mulligan "mulligan-me" :keep "keep-me" "")}
-             (when-let [url (image-url @my-ident)]
+             (when-let [url (card-view/image-url (card-ctx) @my-ident)]
                [:img {:src     url :alt (get-title @my-ident) :onLoad #(-> % .-target js/$ .show)
                       :class   (when @visible-quote "selected")
                       :onClick #(reset! visible-quote true)}])]
@@ -1516,7 +1338,7 @@
                 (str "\"" @op-quote "\""))]]
             [:div.start-game.ident.column
              {:class (case @op-keep :mulligan "mulligan-op" :keep "keep-op" "")}
-             (when-let [url (image-url @op-ident)]
+             (when-let [url (card-view/image-url (card-ctx) @op-ident)]
                [:img {:src url
                       :alt (get-title @op-ident)
                       :onLoad #(-> % .-target js/$ .show)
@@ -1534,9 +1356,9 @@
                                                   :key (str (:cid card) "-" i "-" @mulliganed)}
                            [:div.flipper
                             [:div.card-back
-                             [:img.start-card {:src (facedown-card-url (card-side @my-ident))}]]
+                             [:img.start-card {:src (card-view/facedown-card-url (card-ctx) (card-side @my-ident))}]]
                             [:div.card-front
-                             (when-let [url (image-url card)]
+                             (when-let [url (card-view/image-url (card-ctx) card)]
                                [:div {:on-mouse-enter #(put-game-card-in-channel card zoom-channel)
                                       :on-mouse-leave #(put! zoom-channel false)}
                                 [:img.start-card {:src url :alt title
