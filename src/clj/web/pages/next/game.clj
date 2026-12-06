@@ -8,6 +8,7 @@
   (:require
    [clojure.core.async :as async]
    [clojure.edn :as edn]
+   [clojure.string :as str]
    [game.core.card :refer [get-card identity?]]
    [game.core.diffs :as diffs]
    [game.core.initializing :refer [card-implemented]]
@@ -27,7 +28,7 @@
    [views.gameboard.settings :refer [settings-pane]]
    [views.gameboard.zoom :refer [card-implementation card-zoom-display]]
    [views.gameboard.card-menus :as card-menus]
-   [views.gameboard.log :refer [autosend? command-completions command-menu-button completions indicate-action input-completions
+   [views.gameboard.log :refer [autosend? command-completions command-menu-button completions find-matches indicate-action input-completions
                                 log-entries log-messages message-completions message-menu-button show-decklists]]
    [views.status-bar :refer [game-count in-game-buttons spectator-list zoom-controls]]
    [views.utils :as utils]
@@ -345,18 +346,43 @@
             nil))))))
 
 (defn- card-title-prompt
-  "The SPA's card title prompt, without its completions."
-  [gs]
+  "The SPA's card title prompt. The completions are page state, for the prompt's eid, and the
+  highlighted one is the $titleHi signal."
+  [gs page]
   (let [eid (get-in gs [(:side gs) :prompt-state :eid])
-        player? (not= :spectator (:side gs))]
+        player? (not= :spectator (:side gs))
+        {completions-eid :eid items :completions} (:title-completions page)
+        input "document.getElementById('card-title')"
+        items-js "document.querySelectorAll('.card-title-select .command-match')"
+        fill (fn [li] (str input ".value = " li ".dataset.completion, $titleHi = -1, "
+                           (post-page {:title-complete nil}) ", " input ".focus()"))
+        submit (post-choice eid (str input ".value") true)
+        ctx {:on (fn [element & [i]]
+                   (case element
+                     :completions {:data-on:mouseleave "$titleHi = -1"}
+                     :completion-match {:data-class:highlight (str "$titleHi === " i)
+                                        :data-completion (:display-text (nth items i))}
+                     :completion {:data-on:mouseover (str "$titleHi = " i)
+                                  :data-on:click (fill "el.parentElement")}))}]
     (fn [_choices]
-      [:div
+      [:div {:data-signals:title-hi "-1"}
        [:div.card-title-select
         [:input#card-title {:placeholder "Enter a card title"
                             :autocomplete "off"
                             :data-init "el.focus()"
-                            :data-on:keydown "evt.key === 'Enter' && document.getElementById('card-submit').click()"}]]
-       [:button#card-submit (when player? {:data-on:click (post-choice eid "document.getElementById('card-title').value" true)})
+                            :data-on:input (str "$titleHi = -1, @post('/next/game/page?a=' + encodeURIComponent("
+                                                "'{:title-complete ' + JSON.stringify(el.value) + '}'), " csrf ")")
+                            :data-on:keydown
+                            (str "window.nrN = " items-js ".length; window.nrHi = $titleHi; "
+                                 "evt.key === 'ArrowDown' && nrN && (evt.preventDefault(), $titleHi = nrHi < 0 ? 0 : (nrHi + 1) % nrN); "
+                                 "evt.key === 'ArrowUp' && nrN && (evt.preventDefault(), $titleHi = nrHi < 0 ? nrN - 1 : (nrHi + nrN - 1) % nrN); "
+                                 "window.nrLi = nrHi >= 0 ? " items-js "[nrHi] : nrN === 1 ? " items-js "[0] : null; "
+                                 "['Tab', 'ArrowRight'].includes(evt.key) && nrLi && (evt.preventDefault(), " (fill "nrLi") "); "
+                                 "evt.key === 'Enter' && (evt.preventDefault(), evt.stopPropagation(), nrLi && (" (fill "nrLi") ")"
+                                 (when player? (str ", nrHi < 0 && " submit)) "); "
+                                 "evt.key === 'Escape' && (" (post-page {:title-complete nil}) ")")}]
+        (completions ctx (when (= completions-eid (:eid eid)) items) nil)]
+       [:button#card-submit (when player? {:data-on:click submit})
         [tr-span [:game_ok "OK"]]]])))
 
 (defn- viewer-options
@@ -386,7 +412,7 @@
                        (do (close-menu!) nil)
                        [card-menus/card-menu ctx gs menu card])))
      :menu-source (:source menu)
-     :card-title-prompt (card-title-prompt gs)
+     :card-title-prompt (card-title-prompt gs page)
      :card-patterns (card-patterns @cards/all-cards)
      :log-time log-time
      :replay? false
@@ -861,6 +887,14 @@
                                      (-> state
                                          (assoc :completions (completions-after state change side
                                                                                 (:chat-messages (viewer-options user state))))
+                                         (cond-> (contains? change :title-complete)
+                                           (assoc :title-completions
+                                                  (let [{:keys [eid choices]} (get-in @(:state lobby) [side :prompt-state])
+                                                        value (:title-complete change)]
+                                                    {:eid (:eid eid)
+                                                     :completions (when-not (str/blank? value)
+                                                                    (mapv #(hash-map :display-text %)
+                                                                          (find-matches (:autocomplete choices) value)))})))
                                          (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab]))
                                          (update :options merge (settings/filter-valid-settings (:options change)))
                                          (update :popups #(cond-> (into (apply disj (set %) close) open)
