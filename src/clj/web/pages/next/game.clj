@@ -1,9 +1,10 @@
 (ns web.pages.next.game
   "The game board. Each viewer's board is rendered from their side's public state, and an SSE stream
   morphs it after every game update. The log is left out of the morph: new lines are appended.
-  Commands go to the websocket's handlers through POSTs. Card clicks and menus are SPA only for now."
+  Commands go to the websocket's handlers through POSTs. Each player's open card menu is kept here."
   (:require
    [clojure.edn :as edn]
+   [game.core.card :refer [get-card]]
    [game.core.diffs :as diffs]
    [hiccup2.core :as h]
    [jinteki.cards :as cards]
@@ -16,6 +17,7 @@
    [taoensso.timbre :as timbre]
    [views.gameboard.board :refer [board]]
    [views.gameboard.button-pane :refer [button-pane]]
+   [views.gameboard.card-menus :as card-menus]
    [views.gameboard.log :refer [log-entries log-messages]]
    [views.utils :as utils]
    [web.app-state :as app-state]
@@ -51,18 +53,29 @@
 (def ^:private csrf
   "{headers: {'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken}}")
 
-(defn- card-for-click
+(defonce ^:private menus (atom {}))
+
+(defn- menu-of
+  "The user's open card menu in the game."
+  [username gameid]
+  (let [{menu-gameid :gameid menu :menu} (get @menus username)]
+    (if (= gameid menu-gameid) menu {})))
+
+(defn- set-menu! [username gameid menu]
+  (swap! menus assoc username {:gameid gameid :menu menu}))
+
+(defn- command-card
   "The keys the server finds a card by, as the SPA's send-command sends them."
   [card]
   (cond-> (select-keys card [:cid :zone :side :host :type])
-    (:host card) (update :host card-for-click)))
+    (:host card) (update :host command-card)))
 
 (defn- post-action
   "JS that sends a game command, like the SPA's send-command. Args go as EDN so keywords survive.
   With shift?, the event's shift key goes as :shift-key-held."
   ([command args] (post-action command args false))
   ([command args shift?]
-   (let [args (cond-> args (:card args) (update :card card-for-click))]
+   (let [args (cond-> args (:card args) (update :card command-card))]
      (str "@post('/next/game/action?" (when shift? "shift=' + evt.shiftKey + '&")
           "a=" (url-encode (pr-str {:command command :args args})) "', " csrf ")"))))
 
@@ -71,6 +84,13 @@
   [eid value-js text?]
   (str "@post('/next/game/choice?eid=" (url-encode (pr-str eid)) (when text? "&text=true")
        "&v=' + encodeURIComponent(" value-js "), " csrf ")"))
+
+(defn- post-menu
+  "JS that changes the open card menu, then sends command, if any. The menu closes, unless keep,
+  the condition that keeps it open, or toggle, a menu source to open or close."
+  [{:keys [args] :as change}]
+  (let [change (cond-> change (:card args) (update-in [:args :card] command-card))]
+    (str "@post('/next/game/menu" (when change (str "?a=" (url-encode (pr-str change)))) "', " csrf ")")))
 
 (defn- activate
   "Handler attrs for an element that clicks, Enter and Space activate."
@@ -95,14 +115,21 @@
           (case element
             :command (let [[command command-args] args]
                        {:data-on:click (post-action command command-args)})
-            :end-turn {:data-on:click (post-action "end-turn" nil)}
+            :card (let [[card {:keys [disable-click]}] args]
+                    (when-not disable-click
+                      (activate (str "@post('/next/game/card?c=" (url-encode (pr-str (card-menus/card-for-click card)))
+                                     "&shift=' + evt.shiftKey, " csrf ")"))))
+            :menu-command (let [[command command-args keep-menu-open] args]
+                            (activate (post-menu {:command command :args command-args :keep keep-menu-open})))
+            :menu-close {:data-on:click (post-menu nil)}
+            :end-turn {:data-on:click (post-menu {:command "end-turn"})}
             :start-turn {:data-on:click (post-action "start-turn" nil)}
-            :run-menu {:data-on:click (post-action "generate-runnable-zones" nil)}
+            :run-menu {:data-on:click (post-menu {:command "generate-runnable-zones" :toggle :run-button})}
             :run (let [[server] args]
-                   (activate (post-action "run" {:server server})))
+                   (activate (post-menu {:command "run" :args {:server server}})))
             :fire-subroutine (let [[ice i] args]
                                (when (= :corp (:side gs))
-                                 (activate (post-action "subroutine" {:card ice :subroutine i}))))
+                                 (activate (post-menu {:command "subroutine" :args {:card ice :subroutine i}}))))
             :choice (let [[uuid] args]
                       {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
             :submit-number {:data-on:click (post-choice eid "document.getElementById('credit').value" false)}
@@ -131,8 +158,9 @@
         [tr-span [:game_ok "OK"]]]])))
 
 (defn- board-ctx
-  "What the SPA's board-ctx and log read from its game-state and app-state."
-  [viewer gs]
+  "What the SPA's board-ctx and log read from its game-state and app-state. menu is the viewer's
+  open card menu, close-menu! closes it."
+  [viewer gs menu close-menu!]
   (let [spectator? (= :spectator (:side gs))]
     {:side (:side gs)
      :not-spectator? (not spectator?)
@@ -144,8 +172,12 @@
      :options (merge (settings/defaults) (settings/filter-valid-settings (:options viewer)))
      :users {:corp (get-in gs [:corp :user]) :runner (get-in gs [:runner :user])}
      :on (on-fn gs)
-     :card-menus (constantly nil)
-     :menu-source nil
+     :card-menus (fn [ctx card]
+                   (when (= (:cid card) (:source menu))
+                     (if (card-menus/menu-expired? gs menu card)
+                       (do (close-menu!) nil)
+                       [card-menus/card-menu ctx gs menu card])))
+     :menu-source (:source menu)
      :card-title-prompt (card-title-prompt gs)
      :card-patterns (card-patterns @cards/all-cards)
      :log-time log-time
@@ -192,18 +224,26 @@
                                         :aria-label "Scroll to bottom"}
           "↓"]]
         (when (or not-spectator? (not (:mutespectators lobby)))
-          (chat-input))]]]]))
+          (chat-input))]]]
+     (when (:menu-source ctx)
+       [:div {:data-on:click__window (str "evt.target.closest('.menu-container') || @post('/next/game/menu', " csrf ")")}])]))
+
+(defn- viewer-gs
+  "The game state the viewer sees, with their :side, as the SPA's game-state."
+  [viewer {:keys [state-key]} states]
+  (let [gs (get states state-key)]
+    (assoc gs :side (cond
+                      (= (:_id viewer) (get-in gs [:runner :user :_id])) :runner
+                      (= (:_id viewer) (get-in gs [:corp :user :_id])) :corp
+                      :else :spectator))))
 
 (defn- game-view
   "What the viewer's board is drawn from."
-  [viewer {:keys [lobby state-key]} states]
-  (let [gs (get states state-key)
-        side (cond
-               (= (:_id viewer) (get-in gs [:runner :user :_id])) :runner
-               (= (:_id viewer) (get-in gs [:corp :user :_id])) :corp
-               :else :spectator)
-        gs (assoc gs :side side)]
-    {:ctx (board-ctx viewer gs)
+  [{:keys [username] :as viewer} {:keys [lobby state-key] :as game} states]
+  (let [gs (viewer-gs viewer game states)
+        gameid (:gameid lobby)]
+    {:ctx (board-ctx viewer gs (menu-of username gameid)
+                     #(set-menu! username gameid (card-menus/close-menu (menu-of username gameid))))
      :gs gs
      :lobby lobby
      :me-side (case state-key
@@ -270,8 +310,13 @@
     request
     {hk-gen/on-open (fn [sse]
                       (swap! streams assoc-in [(:username viewer) sse] {:viewer viewer})
-                      (when-let [game (user-game viewer)]
-                        (send-stream! (:username viewer) sse game (diffs/public-states (get-in game [:lobby :state])))))
+                      (when-let [{:keys [lobby] :as game} (user-game viewer)]
+                        (lobby/game-thread
+                          lobby
+                          (try
+                            (send-stream! (:username viewer) sse game (diffs/public-states (:state lobby)))
+                            (catch Exception e
+                              (timbre/error e "next game stream open failed"))))))
      hk-gen/on-close (fn [sse _]
                        (swap! streams (fn [s]
                                         (let [s (update s (:username viewer) dissoc sse)]
@@ -290,6 +335,49 @@
   (let [{:keys [command args]} (edn/read-string a)]
     (when (string? command)
       (action! user command (cond-> args (some? shift) (assoc :shift-key-held (= "true" shift))))))
+  {:status 204})
+
+(defn- push-later!
+  "Pushes from the game thread, so it lands after the pushes of commands already sent."
+  [lobby]
+  (lobby/game-thread lobby (push! lobby)))
+
+(defn card-handler
+  "A click on a card, as its keys from card-for-click in c. It's found in the game the user sees,
+  and card-menus/card-click decides what it does, as in the SPA."
+  [{user :user {:keys [c shift]} :params}]
+  (when-let [{:keys [lobby] :as game} (user-game user)]
+    (let [gs (viewer-gs user game (diffs/public-states (:state lobby)))
+          clicked (edn/read-string c)
+          card (some-> (get-card (atom gs) clicked)
+                       (merge (select-keys clicked [:ghost :flashback-fake-in-hand])))]
+      (when (and card (not= :spectator (:side gs)))
+        (let [{:keys [username]} user
+              gameid (:gameid lobby)
+              {:keys [menu commands]} (card-menus/card-click gs (menu-of username gameid) card (= "true" shift))]
+          (set-menu! username gameid menu)
+          (if (seq commands)
+            (doseq [[command args] commands]
+              (action! user command args))
+            (push-later! lobby))))))
+  {:status 204})
+
+(defn menu-handler
+  "A change to the open card menu, and a command to send, see post-menu."
+  [{{:keys [username] :as user} :user {:keys [a]} :params}]
+  (when-let [{:keys [lobby]} (user-game user)]
+    (when (lobby/player? username lobby)
+      (let [{:keys [command args keep toggle]} (some-> a edn/read-string)
+            gameid (:gameid lobby)
+            menu (menu-of username gameid)]
+        (set-menu! username gameid (cond
+                                     (and toggle (= toggle (:source menu))) (card-menus/close-menu menu)
+                                     toggle (card-menus/open-menu menu toggle nil)
+                                     keep (assoc menu :keep-menu-open keep)
+                                     :else (card-menus/close-menu menu)))
+        (if (string? command)
+          (action! user command args)
+          (push-later! lobby)))))
   {:status 204})
 
 (defn choice-handler

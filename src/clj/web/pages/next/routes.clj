@@ -49,4 +49,6 @@
           ["/next/game" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
            ["/say" {:post #'game/say-handler}]
            ["/action" {:post #'game/action-handler}]
-           ["/choice" {:post #'game/choice-handler}]])))
+           ["/choice" {:post #'game/choice-handler}]
+           ["/card" {:post #'game/card-handler}]
+           ["/menu" {:post #'game/menu-handler}]])))
