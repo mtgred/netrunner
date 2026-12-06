@@ -5,9 +5,10 @@
     [nr.appstate :refer [app-state]]
     [nr.auth :refer [authenticated] :as auth]
     [jinteki.i18n :refer [tr tr-format tr-side tr-element tr-span]]
-    [nr.utils :refer [cond-button focus-on-mount precon-decklist-links]]
+    [nr.utils :refer [cond-button focus-on-mount]]
     [nr.ws :as ws]
-    [reagent.core :as r]))
+    [reagent.core :as r]
+    [views.utils :refer [precon-decklist-links]]))
 
 (def new-game-keys
   [:allow-spectator

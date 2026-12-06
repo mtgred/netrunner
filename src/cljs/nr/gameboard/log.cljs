@@ -8,7 +8,7 @@
    [nr.gameboard.card-preview :refer [card-preview-mouse-out
                                       card-preview-mouse-over zoom-channel]]
    [nr.gameboard.state :refer [game-state not-spectator?]]
-   [jinteki.i18n :refer [tr tr-span]]
+   [jinteki.i18n :refer [tr]]
    [nr.utils :refer [card-patterns scroll-to-bottom!]]
    [nr.ws :as ws]
    [reagent.core :as r]
@@ -43,18 +43,16 @@
       (swap! s assoc :msg ""))))
 
 (defn indicate-action []
-  (when (not-spectator?)
-    [:button.indicate-action {:on-click #(do (.preventDefault %)
-                                             (send-command "indicate-action"))
-                              :key "Indicate action"}
-     [tr-span [:game_indicate-action "Indicate paid ability"]]]))
+  [log-view/indicate-action
+   {:on (fn [_] {:on-click #(do (.preventDefault %)
+                                (send-command "indicate-action"))})}
+   (not-spectator?)])
 
 (defn show-decklists []
-  (when (get-in @app-state [:current-game :open-decklists])
-    [:button.show-decklists {:on-click #(do (.preventDefault %)
-                                            (swap! app-state update-in [:display-decklists] not))
-                             :key "Show Decklists"}
-     [tr-span [:game_show-decklists "Show/Hide decklists"]]]))
+  [log-view/show-decklists
+   {:on (fn [_] {:on-click #(do (.preventDefault %)
+                                (swap! app-state update-in [:display-decklists] not))})}
+   (get-in @app-state [:current-game :open-decklists])])
 
 (defn fuzzy-match-score
   "Matches if all characters in input appear in target in order.

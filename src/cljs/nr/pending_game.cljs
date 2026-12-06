@@ -11,11 +11,12 @@
     [nr.player-view :refer [player-view]]
     [jinteki.i18n :refer [tr tr-element tr-element-with-embedded-content tr-span tr-side]]
     [nr.utils :refer [cond-button format-date-time mdy-formatter
-                      precon-decklist-links tr-non-game-toast non-game-toast]]
+                      tr-non-game-toast non-game-toast]]
     [nr.ws :as ws]
     [reagent-modals.modals :as reagent-modals]
     [reagent.core :as r]
-    [taoensso.sente :as sente]))
+    [taoensso.sente :as sente]
+    [views.utils :refer [precon-decklist-links]]))
 
 (defn is-constructed?
   "Games using the starter decks are not constructed"

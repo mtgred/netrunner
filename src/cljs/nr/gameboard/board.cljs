@@ -8,7 +8,6 @@
    [clojure.string :as s]
    [game.core.card :refer [identity?]]
    [jinteki.cards :refer [all-cards]]
-   [jinteki.preconstructed :refer [matchup-by-key]]
    [jinteki.utils :refer [str->int] :as utils]
    [nr.appstate :refer [app-state current-gameid]]
    [nr.gameboard.actions :refer [send-command]]
@@ -22,10 +21,8 @@
    [nr.gameboard.right-pane :refer [content-pane]]
    [nr.gameboard.state :refer [game-state not-spectator? replay-side]]
    [nr.sounds :refer [update-audio]]
-   [jinteki.i18n :refer [tr-side tr-element tr-span]]
-   [nr.utils :refer [card-patterns
-                     precon-decklist-links
-                     render-message]]
+   [jinteki.i18n :refer [tr-element tr-span]]
+   [nr.utils :refer [card-patterns]]
    [views.gameboard.board :as board-view]
    [views.gameboard.boxes :as boxes]
    [views.gameboard.button-pane :as button-pane-view]
@@ -33,7 +30,6 @@
    [views.gameboard.zoom :as zoom-view]
    [views.gameboard.card :as card-view]
    [views.gameboard.zones :refer [remote->num]]
-   [views.utils :refer [map-longest]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 
@@ -339,48 +335,21 @@
                               (apply on element args)))}
        @game-state])))
 
-(defn- build-in-game-decklists
-  "Builds the in-game decklist display"
-  [corp-list runner-list]
-  (let [lists (map-longest list nil corp-list runner-list)
-        is-divider? (fn [c] (= "divider" (second c)))
-        card-qty (fn [c] (if (is-divider? c) "" (second c)))
-        card-name (fn [c]
-                    (if (is-divider? c)
-                      [:div {:text-align "left"}
-                       [:strong (render-message (first c))]]
-                      [:div {:text-align "left"
-                             :on-mouse-over #(card-preview-mouse-over % zoom-channel)
-                             :on-mouse-out #(card-preview-mouse-out % zoom-channel)}
-                       (render-message (first c))]))]
-    [:div
-     [:table.decklists.table
-      [:tbody
-       [:tr.win.th
-        [:td.win.th [tr-side "Corp"]] [:td.win.th]
-        [:td.win.th [tr-side "Runner"]] [:td.win.th]]
-       (doall (map-indexed
-                (fn [i [corp runner]]
-                  [:tr {:key i}
-                   [:td (card-qty corp)] [:td (card-name corp)]
-                   [:td (card-qty runner)] [:td (card-name runner)]])
-                lists))]]]))
-
 (defn build-decks-box
   "Builds the decklist display box for open decklists"
   [game-state]
   (let [show-decklists (r/cursor app-state [:display-decklists])]
     (fn [game-state]
-      (when (and @show-decklists
-                 (get-in @game-state [:decklists]))
-        (let [corp-list (or (get-in @game-state [:decklists :corp]) {:- 1})
-              runner-list (or (get-in @game-state [:decklists :runner]) {:- 1})
-              precon (get-in @app-state [:current-game :precon])]
-          [:div.decklists.blue-shade
-           [:br]
-           (when-let [links (when precon (precon-decklist-links (matchup-by-key precon)))]
-             [:p links])
-           [build-in-game-decklists corp-list runner-list]])))))
+      [boxes/decks-box
+       (assoc (board-ctx)
+              :display-decklists @show-decklists
+              :on (fn [element & args]
+                    (case element
+                      :decklist-card {:on-mouse-over #(card-preview-mouse-over % zoom-channel)
+                                      :on-mouse-out #(card-preview-mouse-out % zoom-channel)}
+                      (apply on element args))))
+       @game-state
+       (get-in @app-state [:current-game :precon])])))
 
 (defn build-start-box
   "Builds the start-of-game pop up box"

@@ -15,6 +15,15 @@
   (when (= "custom" card-colors)
     (into {} (map (fn [[k v]] [(str "--card-" (name k)) v])) card-custom-colors)))
 
+(defn precon-decklist-links
+  "Links to the published decklists of a precon matchup, when it has them"
+  [{:keys [corp runner]}]
+  (when (and (:decklist corp) (:decklist runner))
+    [:span
+     [:a {:href (:decklist corp) :target "_blank"} (:name corp)]
+     " vs. "
+     [:a {:href (:decklist runner) :target "_blank"} (:name runner)]]))
+
 (defn map-longest
   [f default & colls]
   (lazy-seq

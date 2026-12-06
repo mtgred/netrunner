@@ -1,16 +1,18 @@
 (ns views.gameboard.boxes
-  "The start and end of game boxes over the board. ctx is the board's, see views.gameboard.card,
-  plus :start-shown, :op-quote? (the start box shows the opponent's quote), :mulliganed,
-  :flip-start-cards? and :win-shown. :on also handles :start-ident op?,
-  :start-card-flip i, :start-choice eid uuid mulligan?, :close-start-box,
-  :say message and :close-win-box."
+  "The start, decklists and end of game boxes over the board. ctx is the board's, see
+  views.gameboard.card, plus :start-shown, :op-quote? (the start box shows the opponent's quote),
+  :mulliganed, :flip-start-cards?, :display-decklists and :win-shown. :on also handles
+  :start-ident op?, :start-card-flip i, :start-choice eid uuid mulligan?, :close-start-box,
+  :decklist-card, :say message and :close-win-box."
   (:require
    [clojure.string :refer [capitalize]]
    [game.core.card :refer [get-title]]
-   [jinteki.i18n :refer [tr-element tr-span]]
+   [jinteki.i18n :refer [tr-element tr-side tr-span]]
+   [jinteki.preconstructed :refer [matchup-by-key]]
    [jinteki.utils :refer [other-side]]
    [views.end-of-game-stats :refer [build-game-stats]]
-   [views.gameboard.card :refer [card-side facedown-card-url image-url]]))
+   [views.gameboard.card :refer [card-side facedown-card-url image-url]]
+   [views.utils :refer [map-longest precon-decklist-links render-message]]))
 
 (defn- on [ctx & args] (apply (:on ctx) args))
 
@@ -48,6 +50,42 @@
            [:button#reveal-hand (on ctx :say "/show-hand")
             [tr-span [:game_reveal-my-hand "Reveal My Hand"]]]]])
        [:button.win-right (merge (on ctx :close-win-box) {:type "button"}) "✘"]])))
+
+(defn- in-game-decklists [ctx corp-list runner-list]
+  (let [lists (map-longest list nil corp-list runner-list)
+        is-divider? (fn [c] (= "divider" (second c)))
+        card-qty (fn [c] (if (is-divider? c) "" (second c)))
+        card-name (fn [c]
+                    (if (is-divider? c)
+                      [:div {:text-align "left"}
+                       [:strong (render-message (:card-patterns ctx) (first c))]]
+                      [:div (merge {:text-align "left"} (on ctx :decklist-card))
+                       (render-message (:card-patterns ctx) (first c))]))]
+    [:div
+     [:table.decklists.table
+      [:tbody
+       [:tr.win.th
+        [:td.win.th [tr-side "Corp"]] [:td.win.th]
+        [:td.win.th [tr-side "Runner"]] [:td.win.th]]
+       (doall (map-indexed
+                (fn [i [corp runner]]
+                  [:tr {:key i}
+                   [:td (card-qty corp)] [:td (card-name corp)]
+                   [:td (card-qty runner)] [:td (card-name runner)]])
+                lists))]]]))
+
+(defn decks-box
+  "The open decklists. precon is the game's precon matchup key, if any."
+  [ctx gs precon]
+  (when (and (:display-decklists ctx)
+             (:decklists gs))
+    (let [corp-list (or (get-in gs [:decklists :corp]) {:- 1})
+          runner-list (or (get-in gs [:decklists :runner]) {:- 1})]
+      [:div.decklists.blue-shade
+       [:br]
+       (when-let [links (when precon (precon-decklist-links (matchup-by-key precon)))]
+         [:p links])
+       [in-game-decklists ctx corp-list runner-list]])))
 
 (defn- start-button [ctx text enabled? & on-args]
   (if enabled?
