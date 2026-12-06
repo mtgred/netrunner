@@ -503,7 +503,7 @@
     (d*/patch-elements! sse (html [:div#status [:div (in-game-buttons status-ctx viewer lobby nil)]]))
     (cond
       (or (nil? log-count) (< (count log) log-count))
-      (d*/patch-elements! sse (html [:<> (log-entries ctx log)]) {d*/selector "#log-messages" d*/patch-mode d*/pm-inner})
+      (d*/patch-elements! sse (html (log-messages ctx log)) {d*/selector "#log-messages" d*/patch-mode d*/pm-replace})
       (< log-count (count log))
       (d*/patch-elements! sse (html [:<> (log-entries ctx (subvec log log-count))]) {d*/selector "#log-messages" d*/patch-mode d*/pm-append}))
     (count log)))
