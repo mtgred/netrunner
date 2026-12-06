@@ -1,7 +1,8 @@
 (ns web.pages.next.game
   "The game board. Each viewer's board is rendered from their side's public state, and an SSE stream
   morphs it after every game update. The log is left out of the morph: new lines are appended.
-  Commands go to the websocket's handlers through POSTs. Each player's open card menu is kept here.
+  Commands go to the websocket's handlers through POSTs. Each viewer's page state, like their open
+  card menu, is kept here.
   An open stream keeps the user in the game, as the websocket does: they leave when neither is
   back within leave-after-ms."
   (:require
@@ -19,6 +20,7 @@
    [starfederation.datastar.clojure.api :as d*]
    [taoensso.timbre :as timbre]
    [views.gameboard.board :refer [board]]
+   [views.gameboard.boxes :refer [start-box win-box]]
    [views.gameboard.button-pane :refer [button-pane]]
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.log :refer [log-entries log-messages]]
@@ -57,16 +59,21 @@
 (def ^:private csrf
   "{headers: {'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken}}")
 
-(defonce ^:private menus (atom {}))
+(defonce ^:private page-states (atom {}))
 
-(defn- menu-of
-  "The user's open card menu in the game."
-  [username gameid]
-  (let [{menu-gameid :gameid menu :menu} (get @menus username)]
-    (if (= gameid menu-gameid) menu {})))
+(defn- page-state
+  "The user's page state in the game: :menu, their open card menu, and the start and win boxes'
+  :start-shown, :op-quote? and :win-shown, as in views.gameboard.boxes."
+  [states username gameid]
+  (let [state (get states username)]
+    (if (= gameid (:gameid state)) state {:gameid gameid :menu {}})))
 
-(defn- set-menu! [username gameid menu]
-  (swap! menus assoc username {:gameid gameid :menu menu}))
+(defn- update-page-state! [username gameid f & args]
+  (swap! page-states (fn [states] (assoc states username (apply f (page-state states username gameid) args)))))
+
+(defn- menu-of [username gameid] (:menu (page-state @page-states username gameid)))
+
+(defn- set-menu! [username gameid menu] (update-page-state! username gameid assoc :menu menu))
 
 (defn- command-card
   "The keys the server finds a card by, as the SPA's send-command sends them."
@@ -96,6 +103,11 @@
   (let [change (cond-> change (:card args) (update-in [:args :card] command-card))]
     (str "@post('/next/game/menu" (when change (str "?a=" (url-encode (pr-str change)))) "', " csrf ")")))
 
+(defn- post-page
+  "JS that changes the viewer's page state, see page-handler."
+  [change]
+  (str "@post('/next/game/page?a=" (url-encode (pr-str change)) "', " csrf ")"))
+
 (defn- activate
   "Handler attrs for an element that clicks, Enter and Space activate."
   [js]
@@ -115,6 +127,10 @@
                        :data-init (str "el.scrollTop = el.scrollHeight;"
                                        " new MutationObserver(() => $logPinned && (el.scrollTop = el.scrollHeight))"
                                        ".observe(el, {childList: true, subtree: true})")}
+        :start-ident (let [[op?] args]
+                       {:data-on:click (post-page {:op-quote? op?})})
+        :close-start-box {:data-on:click (post-page {:start-shown true})}
+        :close-win-box {:data-on:click (post-page {:win-shown true})}
         (when player?
           (case element
             :command (let [[command command-args] args]
@@ -128,6 +144,10 @@
             :menu-close {:data-on:click (post-menu nil)}
             :end-turn {:data-on:click (post-menu {:command "end-turn"})}
             :start-turn {:data-on:click (post-action "start-turn" nil)}
+            :start-choice (let [[eid uuid] args]
+                            {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
+            :say (let [[message] args]
+                   {:data-on:click (str "@post('/next/game/say?msg=" (url-encode message) "', " csrf ")")})
             :run-menu {:data-on:click (post-menu {:command "generate-runnable-zones" :toggle :run-button})}
             :run (let [[server] args]
                    (activate (post-menu {:command "run" :args {:server server}})))
@@ -248,6 +268,7 @@
         gameid (:gameid lobby)]
     {:ctx (board-ctx viewer gs (menu-of username gameid)
                      #(set-menu! username gameid (card-menus/close-menu (menu-of username gameid))))
+     :page (page-state @page-states username gameid)
      :gs gs
      :lobby lobby
      :me-side (case state-key
@@ -258,8 +279,12 @@
 
 (defn- render
   "The viewer's board, with these log lines."
-  [{:keys [ctx gs lobby me-side spectate-side?]} log]
-  (board ctx gs me-side {:right-pane (right-pane ctx lobby log)
+  [{:keys [ctx gs lobby me-side spectate-side? page]} log]
+  (board ctx gs me-side {:overlays [:<>
+                                    [start-box (merge ctx (select-keys page [:start-shown :op-quote?]) {:flip-start-cards? true})
+                                     gs me-side]
+                                    [win-box (merge ctx (select-keys page [:win-shown])) gs]]
+                         :right-pane (right-pane ctx lobby log)
                          :button-pane (when (or (:not-spectator? ctx)
                                                 (and (:spectator-view-hidden? ctx) spectate-side?))
                                         [button-pane ctx gs me-side])}))
@@ -365,8 +390,10 @@
 
 (defn action-handler
   "A game command, as EDN in a, see post-action."
-  [{user :user {:keys [a shift]} :params}]
+  [{{:keys [username] :as user} :user {:keys [a shift]} :params}]
   (let [{:keys [command args]} (edn/read-string a)]
+    (when-let [{:keys [lobby]} (and (= "start-turn" command) (user-game user))]
+      (update-page-state! username (:gameid lobby) assoc :start-shown true))
     (when (string? command)
       (action! user command (cond-> args (some? shift) (assoc :shift-key-held (= "true" shift))))))
   {:status 204})
@@ -432,6 +459,14 @@
                                                      (d*/close-sse! sse))})
       {:status 204})))
 
+(defn page-handler
+  "A change to the user's page state, see post-page."
+  [{{:keys [username] :as user} :user {:keys [a]} :params}]
+  (when-let [{:keys [lobby]} (user-game user)]
+    (update-page-state! username (:gameid lobby) merge (select-keys (edn/read-string a) [:start-shown :op-quote? :win-shown]))
+    (push-later! lobby))
+  {:status 204})
+
 (defn choice-handler
   "A prompt's answer from an input, see post-choice."
   [{user :user {:keys [eid v text]} :params}]
@@ -439,12 +474,12 @@
   {:status 204})
 
 (defn say-handler
-  "Chat, through the websocket's handler."
-  [{{:keys [username] :as user} :user {:keys [chat]} :body}]
+  "Chat, through the websocket's handler: msg, or the chat input's signal."
+  [{{:keys [username] :as user} :user {:keys [chat]} :body {:keys [msg]} :params}]
   (when-let [{:keys [lobby]} (user-game user)]
-    (when (seq chat)
+    (when-let [message (not-empty (or msg chat))]
       (ws/event-msg-handler {:id :game/say :uid username :ring-req {:user user}
-                             :?data {:gameid (:gameid lobby) :msg chat}})))
+                             :?data {:gameid (:gameid lobby) :msg message}})))
   {:status 204})
 
 (defn content
