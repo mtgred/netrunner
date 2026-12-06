@@ -312,7 +312,7 @@
          run-pos (:position run)
          current-ice (when (and run (pos? run-pos) (<= run-pos (count ices)))
                        (nth ices (dec run-pos)))
-         max-hosted (apply max (map #(count (:hosted %)) ices))]
+         max-hosted (apply max 0 (map #(count (:hosted %)) ices))]
      [:div.server
       [:div.ices {:style {:width (when (pos? max-hosted)
                                    (+ 84 3 (* 42 (dec max-hosted))))}}
