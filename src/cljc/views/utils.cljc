@@ -2,7 +2,7 @@
   (:require
    #?(:clj [clojure.core.memoize :as memo])
    [clojure.string :refer [join]]
-   [jinteki.i18n :refer [build-msg tr]]))
+   [jinteki.i18n :refer [build-msg tr tr-data]]))
 
 (defn card-colors-class
   [palette]
@@ -201,6 +201,66 @@
   "Render all icons in a given text or HTML fragment input"
   [input]
   (render-input input icon-patterns))
+
+(defn card-patterns
+  "A sequence of card pattern pairs consisting of a regex, used to match a card
+  name in text, and the span fragment that should replace it. cards is by title."
+  [cards]
+  (letfn [(span-of [title tr-title] [:span {:class "fake-link" :data-card-title title} (or tr-title title)])
+          (pattern-of [title] #?(:clj (re-pattern (java.util.regex.Pattern/quote title)) :cljs title))]
+    (mapv (fn [[title span]] [(pattern-of title) span])
+     (distinct (concat
+     (->> (vals cards)
+          (remove :replaced_by)
+          (filter :title)
+          (map (fn [c] [(:title c) (span-of (:title c) (tr-data :title c))]))
+          (sort-by (comp count str first) >))
+     (->> (vals cards)
+          (remove :replaced_by)
+          (filter :title)
+          (map (fn [c] [(tr-data :title c) (span-of (:title c) (tr-data :title c))]))
+          (sort-by (comp count str first) >)))))))
+
+(def special-patterns
+  (letfn [(regex-of [icon-code] (re-pattern (str "(?i)" (regex-escape icon-code))))]
+    (->> {"[hr]" [:hr]
+          "[br]" [:br]
+          "[!]" [:div.smallwarning "!"]}
+      (map (fn [[k v]] [(regex-of k) v]))
+      (sort-by (comp count str first) >))))
+
+(defn render-message
+  "Render icons, cards and special codes in a message"
+  [card-patterns input]
+  (-> input
+      (render-input card-patterns)
+      (render-icons)
+      (render-input special-patterns)))
+
+(defn- wrap-timestamp
+  [element timestamp]
+  (if (some? timestamp)
+    [:div.timestamp-wrapper-system element [:span.timestamp.timestamp-system timestamp]]
+    element))
+
+(defn- player-highlight-patterns-impl [corp runner timestamp]
+  (letfn [(regex-of [player-name] (re-pattern (str "^" (regex-escape player-name))))]
+    (->> {corp (wrap-timestamp [:span.corp-username corp] timestamp)
+          runner (wrap-timestamp [:span.runner-username runner] timestamp)}
+         (filter (fn [[k _]] (not-empty k)))
+         (mapcat (fn [[k v]] [[(regex-of k) v]
+                              [(regex-of (str "[!]" k)) [:<> [:div.smallwarning "!"] v]]]))
+         (sort-by (comp count str first) >))))
+(def ^:private player-highlight-patterns (bounded-memoize player-highlight-patterns-impl))
+
+(defn render-player-highlight
+  ([message corp runner] (render-player-highlight message corp runner nil))
+  ([message corp runner timestamp]
+  (render-input message (player-highlight-patterns corp runner timestamp))))
+
+(defn player-highlight-class [option]
+  (when (= "blue-red" option)
+    "log-player-highlight-red-blue"))
 
 #?(:clj
    (defn- split-with-groups

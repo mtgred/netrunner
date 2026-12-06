@@ -18,7 +18,6 @@
 
 (defonce cards-channel (chan))
 
-(declare generate-flip-cards)
 (declare merge-localized-data)
 
 (defn- format-card-key->string
@@ -63,7 +62,7 @@
       (reset! all-cards (into {} (map (juxt :title identity) (sort-by :code cards))))
       (swap! app-state assoc
              :cards-loaded true
-             :all-cards-and-flips (merge @all-cards (generate-flip-cards cards))
+             :all-cards-and-flips (merge @all-cards (cards/generate-flip-cards cards))
              :previous-cards (cards/generate-previous-cards cards)
              :alt-info alt-info)
       (put! cards-channel cards)))
@@ -73,26 +72,6 @@
   (let [localized-data-indexed (into {} (map (juxt :code identity) localized-data))]
     (map #(assoc % :localized (dissoc (localized-data-indexed (:code %)) :code))
          cards)))
-
-(defn- expand-face [card names acc f]
-  (let [flip (f (:faces card))
-        updated (-> card
-                    (assoc :title (:title flip)
-                           :text (:text flip)
-                           :title (get names f (:title flip))
-                           :images (:images (f (:faces card))))
-                    (dissoc :faces :flips :named-faces))]
-    (conj acc updated)))
-
-(defn- expand-one-flip [acc card]
-  (let [faces (keys (:faces card))
-        named-faces (:named-faces card {})]
-    (reduce (partial expand-face card named-faces) acc faces)))
-
-(defn- generate-flip-cards [cards]
-  (let [flips (filter :faces cards)
-        modified (reduce expand-one-flip [] flips)]
-    (into {} (map (juxt :title identity) (sort-by :code modified)))))
 
 (defn show-alt-art?
   "Is the current user allowed to use alternate art cards and do they want to see them?"

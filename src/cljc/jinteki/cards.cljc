@@ -87,6 +87,28 @@
   [acc c]
   (reduce #(expand-one %1 %2 c) acc (:previous-versions c)))
 
+(defn- expand-face [card names acc f]
+  (let [flip (f (:faces card))
+        updated (-> card
+                    (assoc :title (:title flip)
+                           :text (:text flip)
+                           :title (get names f (:title flip))
+                           :images (:images (f (:faces card))))
+                    (dissoc :faces :flips :named-faces))]
+    (conj acc updated)))
+
+(defn- expand-one-flip [acc card]
+  (let [faces (keys (:faces card))
+        named-faces (:named-faces card {})]
+    (reduce (partial expand-face card named-faces) acc faces)))
+
+(defn generate-flip-cards
+  "A card per face of each flip card, by title."
+  [cards]
+  (let [flips (filter :faces cards)
+        modified (reduce expand-one-flip [] flips)]
+    (into {} (map (juxt :title identity) (sort-by :code modified)))))
+
 (defn generate-previous-cards
   "The cards database only has the latest version of a card. Create stubs for previous versions of a card for display purposes."
   [cards]

@@ -4,17 +4,16 @@
    [jinteki.utils :refer [command-info]]
    [jinteki.cards :refer [all-cards]]
    [nr.appstate :refer [app-state current-gameid]]
-   [views.avatar :refer [avatar]]
    [nr.gameboard.actions :refer [send-command]]
    [nr.gameboard.card-preview :refer [card-preview-mouse-out
                                       card-preview-mouse-over zoom-channel]]
    [nr.gameboard.state :refer [game-state not-spectator?]]
    [jinteki.i18n :refer [tr tr-span]]
-   [nr.utils :refer [player-highlight-option-class render-message
-                     render-player-highlight scroll-to-bottom!]]
+   [nr.utils :refer [card-patterns scroll-to-bottom!]]
    [nr.ws :as ws]
    [reagent.core :as r]
-   [reagent.dom :as rdom]))
+   [reagent.dom :as rdom]
+   [views.gameboard.log :as log-view]))
 
 (def commands (distinct (map :name command-info)))
 (def command-info-map (->> command-info
@@ -289,24 +288,19 @@
          [show-decklists]
          [completions !input-ref state]]))))
 
-(defn format-system-timestamp [timestamp text corp runner]
-  (if (get-in @app-state [:options :log-timestamps])
-    (render-message (render-player-highlight text corp runner (str "[" (string/replace (.toLocaleTimeString (js/Date. timestamp)) #"\s\w*" "") "]")))
-    (render-message (render-player-highlight text corp runner))))
-
-(defn format-user-timestamp [timestamp user]
-  (if (get-in @app-state [:options :log-timestamps])
-    [:div.timestamp-wrapper
-     [:div.username (:username user)]
-     [:div.timestamp "[" (string/replace (.toLocaleTimeString (js/Date. timestamp)) #"\s\w*" "") "]"]]
-    [:div.username (:username user)]))
+(defn- log-time [timestamp]
+  (str "[" (string/replace (.toLocaleTimeString (js/Date. timestamp)) #"\s\w*" "") "]"))
 
 (defn log-messages []
   (let [log (r/cursor game-state [:log])
-        corp (r/cursor game-state [:corp :user :username])
-        runner (r/cursor game-state [:runner :user :username])
         !node-ref (r/atom nil)
-        !msg-count (atom 0)]
+        !msg-count (atom 0)
+        on (fn [element]
+             (case element
+               :log-messages {:ref #(reset! !node-ref %)
+                              :on-scroll #(reset! pinned-to-bottom? (scrolled-to-end? (.-currentTarget %) 15))
+                              :on-mouse-over #(card-preview-mouse-over % zoom-channel)
+                              :on-mouse-out #(card-preview-mouse-out % zoom-channel)}))]
     (r/create-class
       {:display-name "log-messages"
 
@@ -327,26 +321,14 @@
        :reagent-render
        (fn []
          [:div.log-scroll-to-bottom-wrapper
-          (into [:div.messages {:class [(when (:replay @game-state)
-                                          "panel-bottom")
-                                        (player-highlight-option-class)]
-                                :ref #(reset! !node-ref %)
-                                :on-scroll #(reset! pinned-to-bottom? (scrolled-to-end? (.-currentTarget %) 15))
-                                :on-mouse-over #(card-preview-mouse-over % zoom-channel)
-                                :on-mouse-out #(card-preview-mouse-out % zoom-channel)
-                                :aria-live "polite"}]
-                (map
-                  (fn [{:keys [user text timestamp]}]
-                    ^{:key timestamp}
-                    (if (= user "__system__")
-                       [:div.system
-                         [format-system-timestamp timestamp text @corp @runner]]
-                       [:div.message
-                        [avatar user {:opts {:size 38}}]
-                        [:div.content
-                         [format-user-timestamp timestamp user]
-                         [:div (render-message text)]]]))
-                  @log))
+          (log-view/log-messages {:options (select-keys (:options @app-state) [:log-timestamps :log-player-highlight])
+                                  :replay? (:replay @game-state)
+                                  :users {:corp (get-in @game-state [:corp :user])
+                                          :runner (get-in @game-state [:runner :user])}
+                                  :card-patterns (card-patterns)
+                                  :log-time log-time
+                                  :on on}
+                                 @log)
           (when-not @pinned-to-bottom?
             [:button.log-scroll-to-bottom
              {:on-click #(do (scroll-to-bottom! @!node-ref)

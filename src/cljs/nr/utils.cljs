@@ -12,7 +12,7 @@
    [nr.appstate :refer [app-state]]
    [reagent.dom :as rd]
    [reagent.dom.server :as rdom-server]
-   [views.utils :refer [regex-escape render-input render-icons]]))
+   [views.utils :as views :refer [regex-escape render-input special-patterns]]))
 
 ;; Shared function options
 (defn toastr-options
@@ -71,24 +71,8 @@
         (apply f (map #(if (seq %) (first %) default) colls))
         (apply map-longest f default (map rest colls))))))
 
-(defn card-patterns-impl
-  "A sequence of card pattern pairs consisting of a regex, used to match a card
-  name in text, and the span fragment that should replace it"
-  []
-  (letfn [(span-of [title tr-title] [:span {:class "fake-link" :data-card-title title} (or tr-title title)])]
-    (distinct (concat
-     (->> (:all-cards-and-flips @app-state)
-          (vals)
-          (remove :replaced_by)
-          (filter :title)
-          (map (fn [c] [(:title c) (span-of (:title c) (tr-data :title c))]))
-          (sort-by (comp count str first) >))
-     (->> (:all-cards-and-flips @app-state)
-          (vals)
-          (remove :replaced_by)
-          (filter :title)
-          (map (fn [c] [(tr-data :title c) (span-of (:title c) (tr-data :title c))]))
-          (sort-by (comp count str first) >))))))
+(defn card-patterns-impl []
+  (views/card-patterns (:all-cards-and-flips @app-state)))
 
 (def card-patterns-memo (memoize card-patterns-impl))
 (defn card-patterns [] (card-patterns-memo (:cards-loaded @app-state)))
@@ -107,14 +91,6 @@
 (def contains-card-pattern-memo (memoize contains-card-pattern-impl))
 (defn contains-card-pattern [] (contains-card-pattern-memo (:cards-loaded @app-state)))
 
-(def special-patterns
-  (letfn [(regex-of [icon-code] (re-pattern (str "(?i)" (regex-escape icon-code))))]
-    (->> {"[hr]" [:hr]
-          "[br]" [:br]
-          "[!]" [:div.smallwarning "!"]}
-      (map (fn [[k v]] [(regex-of k) v]))
-      (sort-by (comp count str first) >))))
-
 (defn render-cards
   "Render all cards in a given text or HTML fragment input"
   [input]
@@ -128,32 +104,10 @@
 (defn render-message
   "Render icons, cards and special codes in a message"
   [input]
-  (render-specials (render-icons (render-cards input))))
-
-(defn wrap-timestamp
-  [element timestamp]
-  (if (some? timestamp)
-    [:div.timestamp-wrapper-system element [:span.timestamp.timestamp-system timestamp]]
-    element))
-
-(defn- player-highlight-patterns-impl [corp runner timestamp]
-  (letfn [(regex-of [player-name] (re-pattern (str "^" (regex-escape player-name))))]
-    (->> {corp (wrap-timestamp [:span.corp-username corp] timestamp)
-          runner (wrap-timestamp [:span.runner-username runner] timestamp)}
-         (filter (fn [[k _]] (not-empty k)))
-         (mapcat (fn [[k v]] [[(regex-of k) v]
-                              [(regex-of (str "[!]" k)) [:<> [:div.smallwarning "!"] v]]]))
-         (sort-by (comp count str first) >))))
-(def player-highlight-patterns (memoize player-highlight-patterns-impl))
-
-(defn render-player-highlight
-  ([message corp runner] (render-player-highlight message corp runner nil))
-  ([message corp runner timestamp]
-  (render-input message (player-highlight-patterns corp runner timestamp))))
+  (views/render-message (card-patterns) input))
 
 (defn player-highlight-option-class []
-  (when (= "blue-red" (get-in @app-state [:options :log-player-highlight]))
-    "log-player-highlight-red-blue"))
+  (views/player-highlight-class (get-in @app-state [:options :log-player-highlight])))
 
 (defn cond-button
   "Conditional button component. Renders enabled/disabled button based on condition.
