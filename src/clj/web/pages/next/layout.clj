@@ -95,7 +95,7 @@
          :data-on:click hide-toast}
    [:div.toast-message content]])
 
-(defn- sse-response
+(defn sse-response
   "hk-gen/->sse-response, brotli compressed when the browser accepts it."
   [request opts]
   (hk-gen/->sse-response

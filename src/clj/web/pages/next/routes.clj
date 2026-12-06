@@ -7,6 +7,7 @@
    [web.auth :as auth]
    [web.pages.next.about :as about]
    [web.pages.next.cards :as cards]
+   [web.pages.next.game :as game]
    [web.pages.next.layout :as layout]))
 
 (defn- nyi [{uri :uri}]
@@ -20,7 +21,7 @@
    "/chat" nyi
    "/cards" #'cards/content
    "/deckbuilder" nyi
-   "/play" nyi
+   "/play" #'game/content
    "/help" nyi
    "/account" nyi
    "/stats" nyi
@@ -43,4 +44,5 @@
           ["/next/cards/page" {:get #'cards/page-handler}]
           ["/next/cards/select-art" {:post #(let [[request toast] (cards/save-art %)]
                                               (layout/page-with-toast request "/cards" next-path (cards/content request) toast))
-                                     :middleware [wrap-anti-forgery auth/wrap-authentication-required]}])))
+                                     :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
+          ["/next/game/stream" {:get #'game/stream-handler :middleware [auth/wrap-authentication-required]}])))
