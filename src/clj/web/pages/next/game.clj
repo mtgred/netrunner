@@ -203,15 +203,16 @@
          (when-not pin-zoom? {:data-on:mouseout (str hovered-title " && " zoom-clear)})))
 
 (def ^:private say
-  (str "$logPinned = true, " (ds/post "/next/game/say") ", $chat = ''"))
+  "JS that sends the chat input's text. It's a browser-only signal, so it goes as the payload."
+  (str "$_logPinned = true, " (ds/post "/next/game/say" nil {:payload "{chat: $_chat}"}) ", $_chat = ''"))
 
 (defn- choose-completion
   "JS that chooses the completion in the li element, as the SPA's completion click and keys do.
   send? is a JS expression of whether a command completion is sent too."
   [li send? focus?]
   (str li " && (" li ".dataset.message != null"
-       " ? ($logPinned = true, $chatHi = -1, " (ds/post "/next/game/say" {:msg (ds/js (str li ".dataset.message"))}) ")"
-       " : ($chat = " li ".dataset.completion + ' ', $chatHi = -1, (" send? ") ? (" say ") : ("
+       " ? ($_logPinned = true, $_chatHi = -1, " (ds/post "/next/game/say" {:msg (ds/js (str li ".dataset.message"))}) ")"
+       " : ($_chat = " li ".dataset.completion + ' ', $_chatHi = -1, (" send? ") ? (" say ") : ("
        (post-page {:clear-completions true})
        (when focus? ", document.getElementById('log-text-input').focus()") ")))"))
 
@@ -236,9 +237,9 @@
     (fn [element & args]
       (case element
         :log-messages (merge {:id "log-messages"
-                              :data-on:scroll "$logPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15"
+                              :data-on:scroll "$_logPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15"
                               :data-init (str "el.scrollTop = el.scrollHeight;"
-                                              " new MutationObserver(() => $logPinned && (el.scrollTop = el.scrollHeight))"
+                                              " new MutationObserver(() => $_logPinned && (el.scrollTop = el.scrollHeight))"
                                               ".observe(el, {childList: true, subtree: true})")}
                              (title-zoom-attrs pin-zoom?))
         :button-pane (title-zoom-attrs pin-zoom?)
@@ -261,16 +262,16 @@
         :card-zoom (let [[card] args]
                      (card-zoom-attrs card true pin-zoom?))
         :decklist-card (title-zoom-attrs pin-zoom?)
-        :command-menu {:data-on:click (str "$chatHi = -1, " (post-page {:completion-menu :commands}))}
-        :message-menu {:data-on:click (str "$chatHi = -1, " (post-page {:completion-menu :chat-messages}))}
-        :completions {:data-on:mouseleave "$chatHi = -1"}
+        :command-menu {:data-on:click (str "$_chatHi = -1, " (post-page {:completion-menu :commands}))}
+        :message-menu {:data-on:click (str "$_chatHi = -1, " (post-page {:completion-menu :chat-messages}))}
+        :completions {:data-on:mouseleave "$_chatHi = -1"}
         :completion-match (let [[i {:keys [completion-text message]}] args]
-                            {:data-class:highlight (str "$chatHi === " i)
+                            {:data-class:highlight (str "$_chatHi === " i)
                              :data-completion completion-text
                              :data-message message
                              :data-autosend (when (autosend? completion-text) "")})
         :completion (let [[i] args]
-                      {:data-on:mouseover (str "$chatHi = " i)
+                      {:data-on:mouseover (str "$_chatHi = " i)
                        :data-on:click (choose-completion "el.parentElement" "el.parentElement.dataset.autosend != null" true)})
         :set-option (let [[k from] args]
                       {:data-on:change (post-page {:options {k (ds/js (case from
@@ -353,34 +354,34 @@
 
 (defn- card-title-prompt
   "The SPA's card title prompt. The completions are page state, for the prompt's eid, and the
-  highlighted one is the $titleHi signal."
+  highlighted one is the $_titleHi signal."
   [gs page]
   (let [eid (get-in gs [(:side gs) :prompt-state :eid])
         player? (not= :spectator (:side gs))
         {completions-eid :eid items :completions} (:title-completions page)
         input "document.getElementById('card-title')"
         items-js "document.querySelectorAll('.card-title-select .command-match')"
-        fill (fn [li] (str input ".value = " li ".dataset.completion, $titleHi = -1, "
+        fill (fn [li] (str input ".value = " li ".dataset.completion, $_titleHi = -1, "
                            (post-page {:title-complete nil}) ", " input ".focus()"))
         submit (post-action "choice" {:eid eid :choice (ds/js (str input ".value"))})
         ctx {:on (fn [element & [i]]
                    (case element
-                     :completions {:data-on:mouseleave "$titleHi = -1"}
-                     :completion-match {:data-class:highlight (str "$titleHi === " i)
+                     :completions {:data-on:mouseleave "$_titleHi = -1"}
+                     :completion-match {:data-class:highlight (str "$_titleHi === " i)
                                         :data-completion (:display-text (nth items i))}
-                     :completion {:data-on:mouseover (str "$titleHi = " i)
+                     :completion {:data-on:mouseover (str "$_titleHi = " i)
                                   :data-on:click (fill "el.parentElement")}))}]
     (fn [_choices]
-      [:div {:data-signals:title-hi "-1"}
+      [:div {:data-signals:_title-hi "-1"}
        [:div.card-title-select
         [:input#card-title {:placeholder "Enter a card title"
                             :autocomplete "off"
                             :data-init "el.focus()"
-                            :data-on:input (str "$titleHi = -1, " (post-page {:title-complete (ds/js "el.value")}))
+                            :data-on:input (str "$_titleHi = -1, " (post-page {:title-complete (ds/js "el.value")}))
                             :data-on:keydown
-                            (str "const n = " items-js ".length, hi = $titleHi; "
-                                 "evt.key === 'ArrowDown' && n && (evt.preventDefault(), $titleHi = hi < 0 ? 0 : (hi + 1) % n); "
-                                 "evt.key === 'ArrowUp' && n && (evt.preventDefault(), $titleHi = hi < 0 ? n - 1 : (hi + n - 1) % n); "
+                            (str "const n = " items-js ".length, hi = $_titleHi; "
+                                 "evt.key === 'ArrowDown' && n && (evt.preventDefault(), $_titleHi = hi < 0 ? 0 : (hi + 1) % n); "
+                                 "evt.key === 'ArrowUp' && n && (evt.preventDefault(), $_titleHi = hi < 0 ? n - 1 : (hi + n - 1) % n); "
                                  "const li = hi >= 0 ? " items-js "[hi] : n === 1 ? " items-js "[0] : null; "
                                  "['Tab', 'ArrowRight'].includes(evt.key) && li && (evt.preventDefault(), " (fill "li") "); "
                                  "evt.key === 'Enter' && (evt.preventDefault(), evt.stopPropagation(), li && (" (fill "li") ")"
@@ -431,31 +432,31 @@
   "The SPA's completions-key-down-handler."
   (let [items "document.querySelectorAll('.log-text-input .command-match')"]
     (str "const n = " items ".length; "
-         "n && evt.key === 'ArrowDown' && (evt.preventDefault(), $chatHi = $chatHi < 0 ? 0 : ($chatHi + 1) % n); "
-         "n && evt.key === 'ArrowUp' && $chatHi >= 0 && (evt.preventDefault(), $chatHi = ($chatHi + n - 1) % n); "
-         "let li = n && ['Enter', ' ', 'ArrowRight', 'Tab'].includes(evt.key) && (n === 1 || $chatHi >= 0)"
-         " ? " items "[n === 1 ? 0 : $chatHi] : null; "
+         "n && evt.key === 'ArrowDown' && (evt.preventDefault(), $_chatHi = $_chatHi < 0 ? 0 : ($_chatHi + 1) % n); "
+         "n && evt.key === 'ArrowUp' && $_chatHi >= 0 && (evt.preventDefault(), $_chatHi = ($_chatHi + n - 1) % n); "
+         "let li = n && ['Enter', ' ', 'ArrowRight', 'Tab'].includes(evt.key) && (n === 1 || $_chatHi >= 0)"
+         " ? " items "[n === 1 ? 0 : $_chatHi] : null; "
          "li && evt.preventDefault(); "
          "li && li.dataset.message != null && evt.key !== 'Enter' && (li = null); "
          (choose-completion "li" "evt.key === 'Enter' && li.dataset.autosend != null" false))))
 
 (def ^:private complete-input
   "The SPA's log-input-change-handler: completions for the input, or none."
-  (str "$chatHi = -1; "
+  (str "$_chatHi = -1; "
        "(el.value.startsWith('/') || document.querySelector('.log-text-input .command-matches-container')) && "
        (post-page {:complete (ds/js "el.value")})))
 
 (defn- chat-input
-  "The SPA's log-input. The completions are page state, the highlighted one the $chatHi signal."
+  "The SPA's log-input. The completions are page state, the highlighted one the $_chatHi signal."
   [{:keys [not-spectator?] :as ctx} lobby page]
-  [:div.log-text-input {:data-signals:chat-hi "-1"}
+  [:div.log-text-input {:data-signals:_chat-hi "-1"}
    [:div.form-container
     [:form {:data-on:submit__prevent say}
      [:input#log-text-input {:autocomplete "off"
                              :data-i18n-key :chat_placeholder
                              :placeholder (tr [:chat_placeholder "Say something..."])
                              :type "text"
-                             :data-bind:chat ""
+                             :data-bind:_chat ""
                              :data-on:keydown completion-keys
                              :data-on:input complete-input}]]]
    [:div.log-actions
@@ -500,11 +501,11 @@
       [:div.panel.blue-shade.panel-bottom.content
        (tab-root
         [:div.log
-         [:div.log-scroll-to-bottom-wrapper {:data-ignore-morph "" :data-signals:log-pinned "true"}
+         [:div.log-scroll-to-bottom-wrapper {:data-ignore-morph "" :data-signals:_log-pinned "true"}
           (log-messages ctx log)
           [:button.log-scroll-to-bottom {:style {:display "none"}
-                                         :data-show "!$logPinned"
-                                         :data-on:click "document.getElementById('log-messages').scrollTop = 1e9; $logPinned = true"
+                                         :data-show "!$_logPinned"
+                                         :data-on:click "document.getElementById('log-messages').scrollTop = 1e9; $_logPinned = true"
                                          :title "Scroll to bottom"
                                          :aria-label "Scroll to bottom"}
            "↓"]]
@@ -548,7 +549,7 @@
            (str "evt.key === 'Escape' && (document.activeElement.blur()" (when menu? (str ", " (post-menu nil))) "); "
                 "evt.key === 'Enter' && !" focusable " && (document.getElementById('log-text-input')?.focus(), evt.preventDefault()); "
                 "evt.key === '/' && !(" text-input ") && document.getElementById('log-text-input') && "
-                "(document.getElementById('log-text-input').focus(), document.getElementById('log-text-input').value = '', $chat = ''); "
+                "(document.getElementById('log-text-input').focus(), document.getElementById('log-text-input').value = '', $_chat = ''); "
                 num-key " && !(" text-input ") && " num-el "?.focus()")
            :data-on:keyup__window
            (str (when-let [command (space-command gs)]
