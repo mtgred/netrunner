@@ -174,10 +174,10 @@
     [:div {:class ["resize-handle" (str "resize-handle-" (name dir))]
            :data-on:pointerdown
            (str "evt.preventDefault(); "
-                "window.nrResizeDouble = evt.timeStamp - (window.nrResizeDown ?? -1e9) < 350; "
+                "const twice = evt.timeStamp - (window.nrResizeDown ?? -1e9) < 350; "
                 "window.nrResizeDown = evt.timeStamp; "
-                "window.nrResizeDouble && " reset-pane-size "; "
-                "!window.nrResizeDouble && (el.setPointerCapture(evt.pointerId), "
+                "twice && " reset-pane-size "; "
+                "!twice && (el.setPointerCapture(evt.pointerId), "
                 r " = {x: evt.clientX, y: evt.clientY, "
                 "w: parseFloat(document.querySelector('.content-pane').style.width), "
                 "t: parseFloat(document.querySelector('.content-pane').style.top)}"
@@ -209,11 +209,11 @@
   "JS that chooses the completion in the li element, as the SPA's completion click and keys do.
   send? is a JS expression of whether a command completion is sent too."
   [li send? focus?]
-  (str li " && " li ".dataset.message != null && ($logPinned = true, $chatHi = -1, "
-       (ds/post "/next/game/say" {:msg (ds/js (str li ".dataset.message"))}) "); "
-       li " && " li ".dataset.message == null && ($chat = " li ".dataset.completion + ' ', $chatHi = -1, (" send? ") ? (" say ") : ("
+  (str li " && (" li ".dataset.message != null"
+       " ? ($logPinned = true, $chatHi = -1, " (ds/post "/next/game/say" {:msg (ds/js (str li ".dataset.message"))}) ")"
+       " : ($chat = " li ".dataset.completion + ' ', $chatHi = -1, (" send? ") ? (" say ") : ("
        (post-page {:clear-completions true})
-       (when focus? ", document.getElementById('log-text-input').focus()") "))"))
+       (when focus? ", document.getElementById('log-text-input').focus()") ")))"))
 
 (defn- activate
   "Handler attrs for an element that clicks, Enter and Space activate."
@@ -378,13 +378,13 @@
                             :data-init "el.focus()"
                             :data-on:input (str "$titleHi = -1, " (post-page {:title-complete (ds/js "el.value")}))
                             :data-on:keydown
-                            (str "window.nrN = " items-js ".length; window.nrHi = $titleHi; "
-                                 "evt.key === 'ArrowDown' && nrN && (evt.preventDefault(), $titleHi = nrHi < 0 ? 0 : (nrHi + 1) % nrN); "
-                                 "evt.key === 'ArrowUp' && nrN && (evt.preventDefault(), $titleHi = nrHi < 0 ? nrN - 1 : (nrHi + nrN - 1) % nrN); "
-                                 "window.nrLi = nrHi >= 0 ? " items-js "[nrHi] : nrN === 1 ? " items-js "[0] : null; "
-                                 "['Tab', 'ArrowRight'].includes(evt.key) && nrLi && (evt.preventDefault(), " (fill "nrLi") "); "
-                                 "evt.key === 'Enter' && (evt.preventDefault(), evt.stopPropagation(), nrLi && (" (fill "nrLi") ")"
-                                 (when player? (str ", nrHi < 0 && " submit)) "); "
+                            (str "const n = " items-js ".length, hi = $titleHi; "
+                                 "evt.key === 'ArrowDown' && n && (evt.preventDefault(), $titleHi = hi < 0 ? 0 : (hi + 1) % n); "
+                                 "evt.key === 'ArrowUp' && n && (evt.preventDefault(), $titleHi = hi < 0 ? n - 1 : (hi + n - 1) % n); "
+                                 "const li = hi >= 0 ? " items-js "[hi] : n === 1 ? " items-js "[0] : null; "
+                                 "['Tab', 'ArrowRight'].includes(evt.key) && li && (evt.preventDefault(), " (fill "li") "); "
+                                 "evt.key === 'Enter' && (evt.preventDefault(), evt.stopPropagation(), li && (" (fill "li") ")"
+                                 (when player? (str ", hi < 0 && " submit)) "); "
                                  "evt.key === 'Escape' && (" (post-page {:title-complete nil}) ")")}]
         (completions ctx (when (= completions-eid (:eid eid)) items) nil)]
        [:button#card-submit (when player? {:data-on:click submit})
@@ -430,14 +430,14 @@
 (def ^:private completion-keys
   "The SPA's completions-key-down-handler."
   (let [items "document.querySelectorAll('.log-text-input .command-match')"]
-    (str "window.nrN = " items ".length; "
-         "nrN && evt.key === 'ArrowDown' && (evt.preventDefault(), $chatHi = $chatHi < 0 ? 0 : ($chatHi + 1) % nrN); "
-         "nrN && evt.key === 'ArrowUp' && $chatHi >= 0 && (evt.preventDefault(), $chatHi = ($chatHi + nrN - 1) % nrN); "
-         "window.nrLi = nrN && ['Enter', ' ', 'ArrowRight', 'Tab'].includes(evt.key) && (nrN === 1 || $chatHi >= 0)"
-         " ? " items "[nrN === 1 ? 0 : $chatHi] : null; "
-         "nrLi && evt.preventDefault(); "
-         "nrLi && nrLi.dataset.message != null && evt.key !== 'Enter' && (window.nrLi = null); "
-         (choose-completion "nrLi" "evt.key === 'Enter' && nrLi.dataset.autosend != null" false))))
+    (str "const n = " items ".length; "
+         "n && evt.key === 'ArrowDown' && (evt.preventDefault(), $chatHi = $chatHi < 0 ? 0 : ($chatHi + 1) % n); "
+         "n && evt.key === 'ArrowUp' && $chatHi >= 0 && (evt.preventDefault(), $chatHi = ($chatHi + n - 1) % n); "
+         "let li = n && ['Enter', ' ', 'ArrowRight', 'Tab'].includes(evt.key) && (n === 1 || $chatHi >= 0)"
+         " ? " items "[n === 1 ? 0 : $chatHi] : null; "
+         "li && evt.preventDefault(); "
+         "li && li.dataset.message != null && evt.key !== 'Enter' && (li = null); "
+         (choose-completion "li" "evt.key === 'Enter' && li.dataset.autosend != null" false))))
 
 (def ^:private complete-input
   "The SPA's log-input-change-handler: completions for the input, or none."
