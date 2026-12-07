@@ -130,10 +130,9 @@
   [request]
   (let [app (app request)
         state (with-selected-card app (request-state request))]
-    (-> (layout/fragment (map (render-card app state)
-                              (drop (* view/page-size (dec (:page state))) (view/cards app state))))
-        (assoc-in [:headers "datastar-selector"] "#cardbrowser .card-list")
-        (assoc-in [:headers "datastar-mode"] "append"))))
+    (layout/fragment (map (render-card app state)
+                          (drop (* view/page-size (dec (:page state))) (view/cards app state)))
+                     {:selector "#cardbrowser .card-list" :mode "append"})))
 
 (defn save-art
   "Saves the card's art as the user's alt art, like the SPA's Select Art. Returns the request with

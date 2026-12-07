@@ -97,10 +97,18 @@
     "/css/netrunner.css"
     (str "/css/netrunner.css?v=" @frontend-version)))
 
+(defn html
+  "Reagent hiccup as an HTML string."
+  [x]
+  (str (h/html (expand x))))
+
 (defn fragment
-  "Renders content alone, for Datastar to patch into the page."
-  [content]
-  (html-response 200 (str (h/html (expand content)))))
+  "Renders content alone, for Datastar to patch into the page: at selector, with mode, when given."
+  ([content] (fragment content nil))
+  ([content {:keys [selector mode]}]
+   (cond-> (html-response 200 (html content))
+     selector (assoc-in [:headers "datastar-selector"] selector)
+     mode (assoc-in [:headers "datastar-mode"] mode))))
 
 (def ^:private hide-toast
   "el.animate({opacity: [getComputedStyle(el).opacity, 0]}, 1000).finished.then(() => el.remove())")
@@ -123,6 +131,11 @@
     (assoc opts hk-gen/write-profile (if (re-find #"\bbr\b" (get-in request [:headers "accept-encoding"] ""))
                                        (brotli/->brotli-profile)
                                        hk-gen/basic-profile))))
+
+(defn sse-once
+  "An SSE response that runs (f sse), then closes."
+  [request f]
+  (sse-response request {hk-gen/on-open (fn [sse] (d*/with-open-sse sse (f sse)))}))
 
 (def ^:private zoom-js
   "nr.zoom for the MPA: the device's zoom in localStorage, applied to <html>, and nrZoomControls(),
@@ -179,10 +192,8 @@
   "page for Datastar to morph in, then toast appended to #toast-container. Morphs skip that
   container, so toasts outlive them."
   [request route href content toast]
-  (sse-response
+  (sse-once
     request
-    {hk-gen/on-open
-     (fn [sse]
-       (d*/patch-elements! sse (:body (page request route href content)))
-       (d*/patch-elements! sse (str (h/html (expand toast))) {d*/selector "#toast-container" d*/patch-mode d*/pm-append})
-       (d*/close-sse! sse))}))
+    (fn [sse]
+      (d*/patch-elements! sse (:body (page request route href content)))
+      (d*/patch-elements! sse (html toast) {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))))

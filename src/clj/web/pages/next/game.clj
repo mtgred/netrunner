@@ -12,7 +12,6 @@
    [game.core.card :refer [get-card identity?]]
    [game.core.diffs :as diffs]
    [game.core.initializing :refer [card-implemented]]
-   [hiccup2.core :as h]
    [jinteki.cards :as cards]
    [jinteki.i18n :refer [tr tr-element tr-span]]
    [jinteki.settings :as settings]
@@ -589,7 +588,7 @@
                           "el.textContent = el.textContent.replace(el.dataset.i18nParamTimestamp, t); "
                           "el.dataset.i18nParamTimestamp = t")))
 
-(defn- html-str [x] (pr-str (str (h/html (layout/expand x)))))
+(defn- html-str [x] (pr-str (layout/html x)))
 
 (defn- game-timer
   "The SPA's time-remaining when there's a timer of minutes, else its match-duration, ticking in the
@@ -678,8 +677,6 @@
                                                 (and (:spectator-view-hidden? ctx) spectate-side?))
                                         [button-pane ctx gs me-side])}))
 
-(defn- html [x] (str (h/html (layout/expand x))))
-
 (def ^:private status-ctx
   {:on (fn [element]
          (when-let [js (case element
@@ -728,15 +725,15 @@
   (let [{:keys [ctx gs] :as view} (game-view viewer game states)
         {:keys [sounds sounds-volume] :as options} (:options ctx)
         log (vec (:log gs))]
-    (d*/patch-elements! sse (html (render view nil)) {d*/selector "#main .gameview"})
-    (d*/patch-elements! sse (html (status-bar viewer lobby)))
+    (d*/patch-elements! sse (layout/html (render view nil)) {d*/selector "#main .gameview"})
+    (d*/patch-elements! sse (layout/html (status-bar viewer lobby)))
     (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) (new-sounds sfx-id (:sfx gs))))))]
       (d*/execute-script! sse (play-sounds-js picked sounds-volume)))
     (cond
       (or (nil? log-count) (< (count log) log-count))
-      (d*/patch-elements! sse (html (log-messages ctx log)) {d*/selector "#log-messages" d*/patch-mode d*/pm-replace})
+      (d*/patch-elements! sse (layout/html (log-messages ctx log)) {d*/selector "#log-messages" d*/patch-mode d*/pm-replace})
       (< log-count (count log))
-      (d*/patch-elements! sse (html [:<> (log-entries ctx (subvec log log-count))]) {d*/selector "#log-messages" d*/patch-mode d*/pm-append}))
+      (d*/patch-elements! sse (layout/html [:<> (log-entries ctx (subvec log log-count))]) {d*/selector "#log-messages" d*/patch-mode d*/pm-append}))
     {:log-count (count log)
      :sfx-id (or (:sfx-current-id gs) sfx-id)}))
 
@@ -900,9 +897,7 @@
                                        :?data {:gameid (:gameid lobby)}})]
         (when (future? ret) @ret)))
     (if (= :game/leave id)
-      (layout/sse-response request {hk-gen/on-open (fn [sse]
-                                                     (d*/redirect! sse "/next/play")
-                                                     (d*/close-sse! sse))})
+      (layout/sse-once request #(d*/redirect! % "/next/play"))
       {:status 204})))
 
 (defn- completions-after
@@ -986,18 +981,16 @@
                                   :zoom-unpin {:data-on:click zoom-clear}
                                   :zoom-img nil
                                   (*missing* element))))]
-      (layout/sse-response
+      (layout/sse-once
         request
-        {hk-gen/on-open
-         (fn [sse]
-           (when card
-             (d*/patch-elements! sse (html [:<> (card-zoom-display zoom-ctx card {:img-side? img-side?
-                                                                                  :zoom-type (:card-zoom options)
-                                                                                  :pin? (:pin-zoom options)})])
-                                 {d*/selector ".card-zoom" d*/patch-mode d*/pm-inner})
-             (when-let [implementation (card-implementation card (:log-width options))]
-               (d*/patch-elements! sse (html implementation) {d*/selector ".card-zoom" d*/patch-mode d*/pm-after})))
-           (d*/close-sse! sse))}))
+        (fn [sse]
+          (when card
+            (d*/patch-elements! sse (layout/html [:<> (card-zoom-display zoom-ctx card {:img-side? img-side?
+                                                                                        :zoom-type (:card-zoom options)
+                                                                                        :pin? (:pin-zoom options)})])
+                                {d*/selector ".card-zoom" d*/patch-mode d*/pm-inner})
+            (when-let [implementation (card-implementation card (:log-width options))]
+              (d*/patch-elements! sse (layout/html implementation) {d*/selector ".card-zoom" d*/patch-mode d*/pm-after}))))))
     {:status 204}))
 
 (defn choice-handler
