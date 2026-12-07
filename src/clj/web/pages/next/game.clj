@@ -36,6 +36,7 @@
    [web.auth :as auth]
    [web.ws :as ws]
    [web.lobby :as lobby]
+   [web.pages.next.ds :as ds]
    [web.pages.next.layout :as layout]))
 
 (defn- user-game
@@ -91,14 +92,16 @@
   (cond-> (select-keys card [:cid :zone :side :host :type])
     (:host card) (update :host command-card)))
 
+(defn- command-args [args]
+  (cond-> args (map? (:card args)) (update :card command-card)))
+
 (defn- post-action
-  "JS that sends a game command, like the SPA's send-command. Args go as EDN so keywords survive.
-  With shift?, the event's shift key goes as :shift-key-held."
-  ([command args] (post-action command args false))
-  ([command args shift?]
-   (let [args (cond-> args (:card args) (update :card command-card))]
-     (str "@post('/next/game/action?" (when shift? "shift=' + evt.shiftKey + '&")
-          "a=" (url-encode (pr-str {:command command :args args})) "', " csrf ")"))))
+  "JS that sends a game command, like the SPA's send-command. With shift?, the event's shift key
+  goes as :shift-key-held."
+  ([command args] (ds/post "/next/game/action" {:command command :args (command-args args)}))
+  ([command args _shift?]
+   (str "@post('/next/game/action?shift=' + evt.shiftKey + '&a="
+        (url-encode (pr-str {:command command :args (command-args args)})) "', " csrf ")")))
 
 (defn- post-choice
   "JS that answers the prompt with the value of the value-js expression, a number unless text?."
@@ -109,15 +112,14 @@
 (defn- post-menu
   "JS that changes the open card menu, then sends command, if any. The menu closes, unless keep,
   the condition that keeps it open, or toggle, a menu source to open or close."
-  [{:keys [args] :as change}]
-  (let [change (cond-> change (:card args) (update-in [:args :card] command-card))]
-    (str "@post('/next/game/menu" (when change (str "?a=" (url-encode (pr-str change)))) "', " csrf ")")))
+  [change]
+  (ds/post "/next/game/menu" (cond-> change (:args change) (update :args command-args))))
 
 (defn- post-page
   "JS that changes the viewer's page state, then sends command, if any. change has the box keys to
   set, and popups to :open, :close and :toggle."
   [change]
-  (str "@post('/next/game/page?a=" (url-encode (pr-str change)) "', " csrf ")"))
+  (ds/post "/next/game/page" change))
 
 (defn- post-option
   "JS that sets the option k in the viewer's page state from the input's checked or value, as the
@@ -828,8 +830,8 @@
 
 (defn action-handler
   "A game command, as EDN in a, see post-action."
-  [{{:keys [username] :as user} :user {:keys [a shift]} :params}]
-  (let [{:keys [command args]} (edn/read-string a)]
+  [{{:keys [username] :as user} :user {:keys [shift]} :params :as request}]
+  (let [{:keys [command args]} (ds/data request)]
     (when-let [{:keys [lobby]} (and (= "start-turn" command) (user-game user))]
       (update-page-state! username (:gameid lobby) assoc :start-shown true))
     (when (string? command)
@@ -868,10 +870,10 @@
 
 (defn menu-handler
   "A change to the open card menu, and a command to send, see post-menu."
-  [{{:keys [username] :as user} :user {:keys [a]} :params}]
+  [{{:keys [username] :as user} :user :as request}]
   (when-let [{:keys [lobby]} (user-game user)]
     (when (lobby/player? username lobby)
-      (let [{:keys [command args keep toggle]} (some-> a edn/read-string)
+      (let [{:keys [command args keep toggle]} (ds/data request)
             gameid (:gameid lobby)
             menu (menu-of username gameid)]
         (set-menu! username gameid (cond
@@ -918,9 +920,9 @@
 (defn page-handler
   "A change to the user's page state, and a command to send, see post-page. :save-options saves the
   options the viewer sees as theirs, as the SPA's settings tab does."
-  [{{:keys [username] :as user} :user {:keys [a]} :params :as request}]
+  [{{:keys [username] :as user} :user :as request}]
   (when-let [{:keys [lobby state-key]} (user-game user)]
-    (let [{:keys [open close toggle command args] :as change} (edn/read-string a)
+    (let [{:keys [open close toggle command args] :as change} (ds/data request)
           toggle-in (fn [ids id] (if (contains? ids id) (disj ids id) (conj ids id)))
           side (case state-key :corp-state :corp :runner-state :runner :spectator)
           states (update-page-state! username (:gameid lobby)
