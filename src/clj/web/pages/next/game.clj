@@ -120,19 +120,13 @@
            deck? {:command "close-deck"}
            msg {:command "system-msg" :args {:msg msg}})))
 
-(def ^:private zoom-el "document.querySelector('.card-zoom')")
-
 (defn- zoom-get
   "JS that shows the zoom the server renders for query-js, a JS expression of the query string.
   Only the last zoom asked for shows."
   [query-js]
-  (str "(window.nrZoom?.abort(), window.nrZoom = new AbortController(), " zoom-el ".classList.add('fade'), "
-       "document.querySelector('.right-pane > .implementation')?.remove(), "
-       "@get('/next/game/zoom?' + " query-js ", {requestCancellation: window.nrZoom, retry: 'never'}))"))
+  (str "@get('/next/game/zoom?' + " query-js ", {requestCancellation: nr.cardZoom.start(), retry: 'never'})"))
 
-(def ^:private zoom-clear
-  (str "(window.nrZoom?.abort(), " zoom-el ".classList.remove('fade'), " zoom-el ".replaceChildren(), "
-       "document.querySelector('.right-pane > .implementation')?.remove())"))
+(def ^:private zoom-clear "nr.cardZoom.clear()")
 
 (defn- card-query
   "The zoom-handler query of a card."

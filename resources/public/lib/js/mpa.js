@@ -52,6 +52,28 @@ window.nr = (() => {
     },
   };
 
+  // Card zoom: the card shown in the right pane. Only the last zoom asked for shows.
+
+  let zoomRequest;
+
+  const cardZoom = {
+    // Call when asking for a zoom. Returns the AbortController its request takes.
+    start() {
+      zoomRequest?.abort();
+      zoomRequest = new AbortController();
+      document.querySelector('.card-zoom').classList.add('fade');
+      document.querySelector('.right-pane > .implementation')?.remove();
+      return zoomRequest;
+    },
+    clear() {
+      zoomRequest?.abort();
+      const el = document.querySelector('.card-zoom');
+      el.classList.remove('fade');
+      el.replaceChildren();
+      document.querySelector('.right-pane > .implementation')?.remove();
+    },
+  };
+
   return {
     // Runs in <head>, so the page shows zoomed.
     init(s) {
@@ -59,5 +81,6 @@ window.nr = (() => {
       applyZoom(zoomOf());
     },
     zoom,
+    cardZoom,
   };
 })();
