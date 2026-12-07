@@ -158,6 +158,7 @@ window.nr = (() => {
     el.dataset.i18nParamTimestamp = time;
   };
 
+  // Sounds.
   const sounds = {
     // Plays the sounds named, as nr.sounds' play-sfx does. volume is 0 to 1.
     play(names, volume) {
@@ -167,6 +168,18 @@ window.nr = (() => {
         audio.volume = volume;
         audio.play().catch(() => {});
       }
+    },
+  };
+
+  // Toasts, like the SPA's toastr ones.
+  const toast = {
+    // Fades the toast el in, and out after 3 seconds.
+    show(el) {
+      el.animate({ opacity: [0, getComputedStyle(el).opacity] }, 300);
+      setTimeout(() => toast.hide(el), 3000);
+    },
+    hide(el) {
+      el.animate({ opacity: [getComputedStyle(el).opacity, 0] }, 1000).finished.then(() => el.remove());
     },
   };
 
@@ -182,5 +195,6 @@ window.nr = (() => {
     timer,
     localTime,
     sounds,
+    toast,
   };
 })();

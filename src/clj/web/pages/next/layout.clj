@@ -112,17 +112,13 @@
      selector (assoc-in [:headers "datastar-selector"] selector)
      mode (assoc-in [:headers "datastar-mode"] mode))))
 
-(def ^:private hide-toast
-  "el.animate({opacity: [getComputedStyle(el).opacity, 0]}, 1000).finished.then(() => el.remove())")
-
 (defn toast
   "A toast like the SPA's toastr ones. type is success, info, warning or error."
   [type content]
   [:div {:class (str "toast toast-" type)
          :aria-live "polite"
-         :data-init (str "el.animate({opacity: [0, getComputedStyle(el).opacity]}, 300); setTimeout(() => "
-                         hide-toast ", 3000)")
-         :data-on:click hide-toast}
+         :data-init "nr.toast.show(el)"
+         :data-on:click "nr.toast.hide(el)"}
    [:div.toast-message content]])
 
 (defn sse-response
