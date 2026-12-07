@@ -643,13 +643,6 @@
 
 (defonce ^:private streams (atom {}))
 
-(defn- play-sounds-js
-  "JS that plays sounds as nr.sounds' play-sfx does, at volume, 0 to 100."
-  [sounds volume]
-  (str "{ const ext = new Audio().canPlayType('audio/ogg') ? '.ogg' : '.mp3'; "
-       "[" (str/join ", " (map pr-str sounds)) "].forEach(s => { const a = new Audio('/sound/' + s + ext); "
-       "a.volume = " (/ (double volume) 100) "; a.play().catch(() => {}) }) }"))
-
 (defn- send-board!
   "Morphs the board, plays the sounds queued after sfx-id, then sends the log lines this stream
   hasn't seen: all of them when log-count is nil. Returns the log size and last sfx id sent."
@@ -660,7 +653,7 @@
     (d*/patch-elements! sse (layout/html (render view nil)) {d*/selector "#main .gameview"})
     (d*/patch-elements! sse (layout/html (status-bar viewer lobby)))
     (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) (new-sounds sfx-id (:sfx gs))))))]
-      (d*/execute-script! sse (play-sounds-js picked sounds-volume)))
+      (d*/execute-script! sse (str "nr.sounds.play(" (json/generate-string picked) ", " (/ (double sounds-volume) 100) ")")))
     (cond
       (or (nil? log-count) (< (count log) log-count))
       (d*/patch-elements! sse (layout/html (log-messages ctx log)) {d*/selector "#log-messages" d*/patch-mode d*/pm-replace})

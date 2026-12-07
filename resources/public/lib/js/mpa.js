@@ -158,6 +158,18 @@ window.nr = (() => {
     el.dataset.i18nParamTimestamp = time;
   };
 
+  const sounds = {
+    // Plays the sounds named, as nr.sounds' play-sfx does. volume is 0 to 1.
+    play(names, volume) {
+      const ext = new Audio().canPlayType('audio/ogg') ? '.ogg' : '.mp3';
+      for (const name of names) {
+        const audio = new Audio('/sound/' + name + ext);
+        audio.volume = volume;
+        audio.play().catch(() => {});
+      }
+    },
+  };
+
   return {
     // Runs in <head>, so the page shows zoomed.
     init(s) {
@@ -169,5 +181,6 @@ window.nr = (() => {
     pane,
     timer,
     localTime,
+    sounds,
   };
 })();
