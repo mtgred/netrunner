@@ -4403,7 +4403,7 @@
                              {:msg "shuffle R&D"
                               :effect (effect (shuffle! state side :deck))})}
                  {:option (->msg-map :choice_i-want-to-start-over)
-                  :ability (search-for-type "Barrier" #{})}])))]
+                  :ability (search-for-type "Barrier" [])}])))]
     {:subroutines [(runner-loses-credits 2)
                    end-the-run
                    end-the-run]
@@ -4411,7 +4411,7 @@
               :cost [(->c :credit 1)]
               :msg "search R&D for up to 1 barrier and up to 1 sentry"
               :async true
-              :effect (effect (continue-ability state side (search-for-type "Barrier" #{}) card nil))}}))
+              :effect (effect (continue-ability state side (search-for-type "Barrier" []) card nil))}}))
 
 (defcard "Tollbooth"
   {:on-encounter {:async true

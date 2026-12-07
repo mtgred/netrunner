@@ -8406,6 +8406,28 @@
     (click-prompts state :corp "Ice Wall" "Guard" "I want to start over" "Ice Wall" "Cancel" "OK")
     (is-hand? state :corp ["Ice Wall"])))
 
+(deftest tocsin-expend-tutors-in-the-order-chosen
+  ;; The tutored ice were collected in a hash set, so they could arrive in HQ
+  ;; in a different order than the one chosen, and that order could change
+  ;; between games. Repeat the tutor so a one-off hash order cannot hide it.
+  (dotimes [_ 20]
+    (do-game
+      (new-game {:corp {:hand ["Tocsin"]
+                        :deck ["Guard" "Ice Wall" "Hedge Fund"]}})
+      (expend state :corp (first (:hand (get-corp))))
+      (click-prompts state :corp "Ice Wall" "Guard" "OK")
+      (is (= ["Ice Wall" "Guard"] (mapv :title (:hand (get-corp))))))))
+
+(deftest tocsin-expend-start-over-tutors-in-the-order-chosen
+  ;; Same check after starting over, which also began from a hash set.
+  (dotimes [_ 20]
+    (do-game
+      (new-game {:corp {:hand ["Tocsin"]
+                        :deck ["Guard" "Ice Wall" "Hedge Fund"]}})
+      (expend state :corp (first (:hand (get-corp))))
+      (click-prompts state :corp "Ice Wall" "Guard" "I want to start over" "Ice Wall" "Guard" "OK")
+      (is (= ["Ice Wall" "Guard"] (mapv :title (:hand (get-corp))))))))
+
 (deftest tollbooth
   (do-game
     (new-game {:corp {:deck [(qty "Hedge Fund" 5)]
