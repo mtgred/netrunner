@@ -2,7 +2,7 @@
 
 Pages rendered on the server from the shared views in `src/cljc/views`, and kept live by Datastar.
 
-- `routes.clj`: the pages and their handlers. In dev a change shows on the next request.
+- `routes.clj`: the pages and their handlers. In dev a change shows without a restart.
 - `layout.clj`: the page shell, `html`, and the responses: `fragment`, `sse-once`, `page-with-toast`.
 - `ds.clj`: what a page sends and how a handler reads it: `post`, `js`, `data`, `signals`.
 - `resources/public/lib/js/mpa.js`: browser behaviour, as `nr`.
