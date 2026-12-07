@@ -3,11 +3,14 @@
    [cheshire.core :as json]
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing]]
-   [ring.util.codec :refer [url-decode url-encode]]
+   [ring.util.codec :refer [form-decode-str]]
    [web.pages.next.ds :as ds]))
 
 (def ^:private headers
   "{headers: {'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken}}")
+
+(defn- encode-uri-component [s]
+  (str/replace (java.net.URLEncoder/encode ^String s "UTF-8") "+" "%20"))
 
 (defn- sent
   "The data a handler reads from the post JS, once the browser put values in for the js expressions."
@@ -15,9 +18,9 @@
   (let [[_ query] (re-find #"^@post\('[^?']*\?a=(.*)', \{headers: " post-js)
         filled (reduce (fn [q [expr value]]
                          (str/replace q (str "' + encodeURIComponent(JSON.stringify(" expr ")) + '")
-                                      (url-encode (json/generate-string value))))
+                                      (encode-uri-component (json/generate-string value))))
                        query values)]
-    (ds/data {:params {:a (url-decode filled)}})))
+    (ds/data {:params {:a (form-decode-str filled)}})))
 
 (deftest post-test
   (testing "no data"

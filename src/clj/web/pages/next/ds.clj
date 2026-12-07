@@ -30,6 +30,11 @@
 (def ^:private csrf
   "{'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken}")
 
+(defn- encode
+  "url-encode leaves +, which a query string reads as a space."
+  [s]
+  (str/replace (url-encode s) "+" "%2B"))
+
 (defn post
   "JS that POSTs data to path, as EDN in the a param, with the CSRF header. opts are more options
   of Datastar's @post, by name, each a JS expression."
@@ -42,7 +47,7 @@
        (throw (ex-info "Post data can't hold the NUL character" {:path path})))
      (str "@post('" path
           (when (some? data)
-            (str "?a=" (str/join (map-indexed (fn [i part] (if (even? i) (url-encode part) (str "' + " part " + '")))
+            (str "?a=" (str/join (map-indexed (fn [i part] (if (even? i) (encode part) (str "' + " part " + '")))
                                               parts))))
           "', {headers: " csrf (str/join (for [[k v] opts] (str ", " (name k) ": " v))) "})"))))
 
