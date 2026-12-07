@@ -125,6 +125,39 @@ window.nr = (() => {
     },
   };
 
+  // Game timer: the SPA's time-remaining and match-duration. A click on it hides or shows it.
+
+  let timerHidden = false, timerHtml;
+
+  const timer = {
+    // Shows in el the time left to end, or the time since start, both in ms. minutes and seconds
+    // are the HTML of the labels after each number.
+    tick(el, { start, end, minutes, seconds }) {
+      const t = Math.floor((end ? end - Date.now() : Date.now() - start) / 1000);
+      const m = Math.abs(Math.trunc(t / 60)), s = Math.abs(t) % 60;
+      const colour = !end ? '' : t <= 0 ? ' danger' : m <= 2 ? ' red' : m <= 5 ? ' yellow' : '';
+      timerHtml = `<span class="float-center timer${colour}">${end && t <= 0 ? '-' : ''}${m}${minutes}${s}${seconds}</span>`;
+      el.innerHTML = timerHidden ? '' : timerHtml;
+    },
+    // el is the timer or its plus-minus sign.
+    toggle(el) {
+      const sign = el.closest('.timestamp').querySelector('.pm');
+      const time = sign.nextElementSibling;
+      timerHtml ??= time.innerHTML;
+      timerHidden = !timerHidden;
+      sign.textContent = timerHidden ? '+' : '-';
+      time.innerHTML = timerHidden ? '' : timerHtml;
+    },
+  };
+
+  // Shows the instant in el's data-i18n-param-timestamp as the browser's local time.
+  const localTime = (el) => {
+    const instant = el.dataset.i18nParamTimestamp;
+    const time = new Date(instant).toLocaleTimeString();
+    el.textContent = el.textContent.replace(instant, time);
+    el.dataset.i18nParamTimestamp = time;
+  };
+
   return {
     // Runs in <head>, so the page shows zoomed.
     init(s) {
@@ -134,5 +167,7 @@ window.nr = (() => {
     zoom,
     cardZoom,
     pane,
+    timer,
+    localTime,
   };
 })();
