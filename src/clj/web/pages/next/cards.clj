@@ -8,9 +8,9 @@
    [jinteki.settings :as settings]
    [monger.collection :as mc]
    [monger.result :refer [acknowledged?]]
-   [ring.util.codec :refer [url-encode]]
    [web.app-state :as app-state]
    [views.cardbrowser :as view]
+   [web.pages.next.ds :as ds]
    [web.pages.next.layout :as layout]))
 
 (defn- app
@@ -99,8 +99,7 @@
   "The click stops at the button and deselects the card, which in the SPA happens when it bubbles."
   [app]
   (fn [card]
-    {:data-on:click__stop (str "$selected = ''; @post('/next/cards/select-art?card=" (url-encode (view/card-key app card)) "',"
-                               " {headers: {'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken}})")}))
+    {:data-on:click__stop (str "$selected = ''; " (ds/post "/next/cards/select-art" {:card (view/card-key app card)}))}))
 
 (defn- render-card [app state]
   (fn [card]
@@ -137,8 +136,8 @@
 (defn save-art
   "Saves the card's art as the user's alt art, like the SPA's Select Art. Returns the request with
   the user's new alt arts, and a toast."
-  [{db :system/db {username :username :as user} :user {k :card} :params :as request}]
-  (let [card (find-card (app request) k)
+  [{db :system/db {username :username :as user} :user :as request}]
+  (let [card (find-card (app request) (:card (ds/data request)))
         alts (some->> card (view/alt-arts-with (get-in user [:options :alt-arts] {})))
         saved? (and card (acknowledged? (mc/update db "users" {:username username} {"$set" {"options.alt-arts" alts}})))]
     (when (and saved? (get-in @app-state/app-state [:users username]))

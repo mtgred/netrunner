@@ -6,6 +6,7 @@
   An open stream keeps the user in the game, as the websocket does: they leave when neither is
   back within leave-after-ms."
   (:require
+   [cheshire.core :as json]
    [clojure.core.async :as async]
    [clojure.edn :as edn]
    [clojure.string :as str]
@@ -16,7 +17,6 @@
    [jinteki.i18n :refer [tr tr-element tr-span]]
    [jinteki.settings :as settings]
    [jinteki.sounds :refer [new-sounds pick-sound]]
-   [jinteki.utils :refer [str->int]]
    [ring.util.codec :refer [url-encode]]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [starfederation.datastar.clojure.api :as d*]
@@ -64,9 +64,6 @@
   (when timestamp
     [:span {:data-text (str "'[' + new Date(" (inst-ms timestamp) ").toLocaleTimeString().replace(/\\s\\w*/g, '') + ']'")}]))
 
-(def ^:private csrf
-  "{headers: {'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken}}")
-
 (defonce ^:private page-states (atom {}))
 
 (defn- page-state
@@ -96,18 +93,11 @@
   (cond-> args (map? (:card args)) (update :card command-card)))
 
 (defn- post-action
-  "JS that sends a game command, like the SPA's send-command. With shift?, the event's shift key
-  goes as :shift-key-held."
-  ([command args] (ds/post "/next/game/action" {:command command :args (command-args args)}))
-  ([command args _shift?]
-   (str "@post('/next/game/action?shift=' + evt.shiftKey + '&a="
-        (url-encode (pr-str {:command command :args (command-args args)})) "', " csrf ")")))
+  "JS that sends a game command, like the SPA's send-command."
+  [command args]
+  (ds/post "/next/game/action" {:command command :args (command-args args)}))
 
-(defn- post-choice
-  "JS that answers the prompt with the value of the value-js expression, a number unless text?."
-  [eid value-js text?]
-  (str "@post('/next/game/choice?eid=" (url-encode (pr-str eid)) (when text? "&text=true")
-       "&v=' + encodeURIComponent(" value-js "), " csrf ")"))
+(def ^:private shift-key (ds/js "evt.shiftKey"))
 
 (defn- post-menu
   "JS that changes the open card menu, then sends command, if any. The menu closes, unless keep,
@@ -120,17 +110,6 @@
   set, and popups to :open, :close and :toggle."
   [change]
   (ds/post "/next/game/page" change))
-
-(defn- post-option
-  "JS that sets the option k in the viewer's page state from the input's checked or value, as the
-  shared settings tab's :set-option."
-  [k from]
-  (str "@post('/next/game/page?a=' + encodeURIComponent('{:options {" k " ' + "
-       (case from
-         :checked "el.checked"
-         :value "JSON.stringify(el.value)"
-         :high-res "(el.checked ? '\"high\"' : '\"default\"')")
-       " + '}}'), " csrf ")"))
 
 (defn- close-popup
   "The SPA's close-popup: the command that goes with closing it."
@@ -179,8 +158,7 @@
 (defn- post-pane-size
   "JS that sizes the pane to the JS expressions width and top, and saves it in page state."
   [width top]
-  (str "(nrPaneSize(" width ", " top "), "
-       "@post('/next/game/page?a=' + encodeURIComponent('{:options {:log-width ' + " width " + ' :log-top ' + " top " + '}}'), " csrf "))"))
+  (str "(nrPaneSize(" width ", " top "), " (post-page {:options {:log-width (ds/js width) :log-top (ds/js top)}}) ")"))
 
 (def ^:private reset-pane-size
   (let [{:keys [log-width log-top]} (settings/defaults)]
@@ -225,14 +203,14 @@
          (when-not pin-zoom? {:data-on:mouseout (str hovered-title " && " zoom-clear)})))
 
 (def ^:private say
-  (str "$logPinned = true, @post('/next/game/say', " csrf "), $chat = ''"))
+  (str "$logPinned = true, " (ds/post "/next/game/say") ", $chat = ''"))
 
 (defn- choose-completion
   "JS that chooses the completion in the li element, as the SPA's completion click and keys do.
   send? is a JS expression of whether a command completion is sent too."
   [li send? focus?]
   (str li " && " li ".dataset.message != null && ($logPinned = true, $chatHi = -1, "
-       "@post('/next/game/say?msg=' + encodeURIComponent(" li ".dataset.message), " csrf ")); "
+       (ds/post "/next/game/say" {:msg (ds/js (str li ".dataset.message"))}) "); "
        li " && " li ".dataset.message == null && ($chat = " li ".dataset.completion + ' ', $chatHi = -1, (" send? ") ? (" say ") : ("
        (post-page {:clear-completions true})
        (when focus? ", document.getElementById('log-text-input').focus()") "))"))
@@ -267,19 +245,16 @@
         :card (let [[card {:keys [disable-click draggable? zoom?]}] args]
                 (merge (card-zoom-attrs card zoom? pin-zoom?)
                        (when (and player? (not disable-click))
-                         (activate (str "@post('/next/game/card?c=" (url-encode (pr-str (card-menus/card-for-click card)))
-                                        "&shift=' + evt.shiftKey, " csrf ")")))
+                         (activate (ds/post "/next/game/card" {:card (card-menus/card-for-click card) :shift shift-key})))
                        (when (and player? draggable?)
                          {:draggable true
                           :data-on:dragstart (str "evt.target.classList.add('dragged')"
                                                   (when-not (identity? card)
-                                                    (str "; evt.dataTransfer.setData('card', '" (url-encode (pr-str (command-card card))) "')")))
+                                                    (str "; evt.dataTransfer.setData('card', " (json/generate-string (pr-str (command-card card))) ")")))
                           :data-on:dragend "evt.target.classList.remove('dragged')"})))
         :drop-area (let [[server] args]
-                     {:data-on:drop (str "evt.target.classList.remove('dragover'); "
-                                         "evt.dataTransfer.getData('card') && @post('/next/game/action?a="
-                                         (url-encode (str "{:command \"move\" :args {:server " (pr-str server) " :card "))
-                                         "' + evt.dataTransfer.getData('card') + '" (url-encode "}}") "', " csrf ")")
+                     {:data-on:drop (str "evt.target.classList.remove('dragover'); evt.dataTransfer.getData('card') && "
+                                         (post-action "move" {:server server :card (ds/js-edn "evt.dataTransfer.getData('card')")}))
                       :data-on:dragenter "evt.target.classList.add('dragover')"
                       :data-on:dragleave "evt.target.classList.remove('dragover')"
                       :data-on:dragover "evt.preventDefault()"})
@@ -298,7 +273,10 @@
                       {:data-on:mouseover (str "$chatHi = " i)
                        :data-on:click (choose-completion "el.parentElement" "el.parentElement.dataset.autosend != null" true)})
         :set-option (let [[k from] args]
-                      {:data-on:change (post-option k from)})
+                      {:data-on:change (post-page {:options {k (ds/js (case from
+                                                                          :checked "el.checked"
+                                                                          :value "el.value"
+                                                                          :high-res "el.checked ? 'high' : 'default'"))}})})
         :save-options {:data-on:click (post-page {:save-options true})}
         :reset-pane-size {:data-on:click reset-pane-size}
         :show-decklists {:data-on:click (post-page {:display-decklists (not display-decklists)})}
@@ -350,12 +328,11 @@
             :stat-change (let [[k delta] args]
                            {:data-on:click (post-action "change" {:key k :delta delta})})
             :gameplay-option (let [[k] args]
-                               {:data-on:change (str "@post('/next/game/action?a=' + encodeURIComponent('{:command \"set-property\" "
-                                                     ":args {:key " k " :value ' + el.checked + '}}'), " csrf ")")})
+                               {:data-on:change (post-action "set-property" {:key k :value (ds/js "el.checked")})})
             :start-choice (let [[eid uuid] args]
                             {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
             :say (let [[message] args]
-                   {:data-on:click (str "@post('/next/game/say?msg=" (url-encode message) "', " csrf ")")})
+                   {:data-on:click (ds/post "/next/game/say" {:msg message})})
             :run-menu {:data-on:click (post-menu {:command "generate-runnable-zones" :toggle :run-button})}
             :run (let [[server] args]
                    (activate (post-menu {:command "run" :args {:server server}})))
@@ -364,12 +341,12 @@
                                  (activate (post-menu {:command "subroutine" :args {:card ice :subroutine i}}))))
             :choice (let [[uuid] args]
                       {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
-            :submit-number {:data-on:click (post-choice eid "document.getElementById('credit').value" false)}
+            :submit-number {:data-on:click (post-action "choice" {:eid eid :choice (ds/js "parseInt(document.getElementById('credit').value, 10)")})}
             :submit-on-enter (let [[selector] args]
                                {:data-on:keyup (str "evt.key === 'Enter' && document.querySelector('" selector "').click()")})
             :select-card (let [[card] args]
-                           {:data-on:click (post-action "select" {:card card :eid eid} true)})
-            :bad-pub {:data-on:click (post-action "bad-pub-choice" {:eid eid} true)}
+                           {:data-on:click (post-action "select" {:card card :eid eid :shift-key-held shift-key})})
+            :bad-pub {:data-on:click (post-action "bad-pub-choice" {:eid eid :shift-key-held shift-key})}
             :trace-beat (let [[n] args]
                           {:data-on:click (str "document.getElementById('credit').value = '" n "'")})
             (*missing* element)))))))
@@ -385,7 +362,7 @@
         items-js "document.querySelectorAll('.card-title-select .command-match')"
         fill (fn [li] (str input ".value = " li ".dataset.completion, $titleHi = -1, "
                            (post-page {:title-complete nil}) ", " input ".focus()"))
-        submit (post-choice eid (str input ".value") true)
+        submit (post-action "choice" {:eid eid :choice (ds/js (str input ".value"))})
         ctx {:on (fn [element & [i]]
                    (case element
                      :completions {:data-on:mouseleave "$titleHi = -1"}
@@ -399,8 +376,7 @@
         [:input#card-title {:placeholder "Enter a card title"
                             :autocomplete "off"
                             :data-init "el.focus()"
-                            :data-on:input (str "$titleHi = -1, @post('/next/game/page?a=' + encodeURIComponent("
-                                                "'{:title-complete ' + JSON.stringify(el.value) + '}'), " csrf ")")
+                            :data-on:input (str "$titleHi = -1, " (post-page {:title-complete (ds/js "el.value")}))
                             :data-on:keydown
                             (str "window.nrN = " items-js ".length; window.nrHi = $titleHi; "
                                  "evt.key === 'ArrowDown' && nrN && (evt.preventDefault(), $titleHi = nrHi < 0 ? 0 : (nrHi + 1) % nrN); "
@@ -467,7 +443,7 @@
   "The SPA's log-input-change-handler: completions for the input, or none."
   (str "$chatHi = -1; "
        "(el.value.startsWith('/') || document.querySelector('.log-text-input .command-matches-container')) && "
-       "@post('/next/game/page?a=' + encodeURIComponent('{:complete ' + JSON.stringify(el.value) + '}'), " csrf ")"))
+       (post-page {:complete (ds/js "el.value")})))
 
 (defn- chat-input
   "The SPA's log-input. The completions are page state, the highlighted one the $chatHi signal."
@@ -539,7 +515,7 @@
        (tab-root ((run-timing-pane)) :run-timing selected-tab)
        (tab-root ((turn-timing-pane)) :turn-timing selected-tab)]]
      (when (:menu-source ctx)
-       [:div {:data-on:click__window (str "evt.target.closest('.menu-container') || @post('/next/game/menu', " csrf ")")}])]))
+       [:div {:data-on:click__window (str "evt.target.closest('.menu-container') || " (post-menu nil))}])]))
 
 (defn- space-command
   "What the SPA's space key sends, as handle-key-up decides it."
@@ -685,7 +661,7 @@
                          :zoom-out "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() - nrZoomStep)"
                          :zoom-reset (str "nrSetZoom(" settings/zoom-default ")")
                          :zoom-in "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() + nrZoomStep)"
-                         (:concede :leave-game :mute-spectators) (str "@post('/next/game/status?e=" (name element) "', " csrf ")")
+                         (:concede :leave-game :mute-spectators) (ds/post "/next/game/status" {:event element})
                          (*missing* element))]
            {:data-on:click js}))})
 
@@ -830,12 +806,12 @@
 
 (defn action-handler
   "A game command, as EDN in a, see post-action."
-  [{{:keys [username] :as user} :user {:keys [shift]} :params :as request}]
+  [{{:keys [username] :as user} :user :as request}]
   (let [{:keys [command args]} (ds/data request)]
     (when-let [{:keys [lobby]} (and (= "start-turn" command) (user-game user))]
       (update-page-state! username (:gameid lobby) assoc :start-shown true))
     (when (string? command)
-      (action! user command (cond-> args (some? shift) (assoc :shift-key-held (= "true" shift))))))
+      (action! user command args)))
   {:status 204})
 
 (defn- push-later!
@@ -851,16 +827,17 @@
           (merge (select-keys clicked [:ghost :flashback-fake-in-hand]))))
 
 (defn card-handler
-  "A click on a card, as its keys from card-for-click in c. It's found in the game the user sees,
-  and card-menus/card-click decides what it does, as in the SPA."
-  [{user :user {:keys [c shift]} :params}]
+  "A click on a card, as its keys from card-for-click. It's found in the game the user sees, and
+  card-menus/card-click decides what it does, as in the SPA."
+  [{user :user :as request}]
   (when-let [{:keys [lobby] :as game} (user-game user)]
-    (let [gs (viewer-gs user game (diffs/public-states (:state lobby)))
-          card (find-card gs (edn/read-string c))]
+    (let [{:keys [card shift]} (ds/data request)
+          gs (viewer-gs user game (diffs/public-states (:state lobby)))
+          card (find-card gs card)]
       (when (and card (not= :spectator (:side gs)))
         (let [{:keys [username]} user
               gameid (:gameid lobby)
-              {:keys [menu commands]} (card-menus/card-click gs (menu-of username gameid) card (= "true" shift))]
+              {:keys [menu commands]} (card-menus/card-click gs (menu-of username gameid) card (true? shift))]
           (set-menu! username gameid menu)
           (if (seq commands)
             (doseq [[command args] commands]
@@ -887,12 +864,12 @@
   {:status 204})
 
 (def ^:private status-events
-  {"concede" :game/concede "leave-game" :game/leave "mute-spectators" :game/mute-spectators})
+  {:concede :game/concede :leave-game :game/leave :mute-spectators :game/mute-spectators})
 
 (defn status-handler
-  "A top bar button, e, through the websocket's handler. Leaving then goes to /next/play."
-  [{{:keys [username] :as user} :user {:keys [e]} :params :as request}]
-  (let [id (status-events e)
+  "A top bar button's :event, through the websocket's handler. Leaving then goes to /next/play."
+  [{{:keys [username] :as user} :user :as request}]
+  (let [id (status-events (:event (ds/data request)))
         {:keys [lobby]} (user-game user)]
     (when (and id lobby)
       (let [ret (ws/event-msg-handler {:id id :uid username :ring-req (select-keys request [:user :system/db])
@@ -995,19 +972,13 @@
               (d*/patch-elements! sse (layout/html implementation) {d*/selector ".card-zoom" d*/patch-mode d*/pm-after}))))))
     {:status 204}))
 
-(defn choice-handler
-  "A prompt's answer from an input, see post-choice."
-  [{user :user {:keys [eid v text]} :params}]
-  (action! user "choice" {:eid (edn/read-string eid) :choice (if text v (str->int v))})
-  {:status 204})
-
 (defn say-handler
-  "Chat, through the websocket's handler: msg, or the chat input's signal. Closes the chat
-  completions, as the SPA's send does."
-  [{{:keys [username] :as user} :user {:keys [chat]} :body {:keys [msg]} :params}]
+  "Chat, through the websocket's handler: the :msg sent, or the chat input's signal. Closes the
+  chat completions, as the SPA's send does."
+  [{{:keys [username] :as user} :user {:keys [chat]} :body :as request}]
   (when-let [{:keys [lobby]} (user-game user)]
     (update-page-state! username (:gameid lobby) assoc :completions nil)
-    (if-let [message (not-empty (or msg chat))]
+    (if-let [message (not-empty (or (:msg (ds/data request)) chat))]
       (ws/event-msg-handler {:id :game/say :uid username :ring-req {:user user}
                              :?data {:gameid (:gameid lobby) :msg message}})
       (push-later! lobby username)))
