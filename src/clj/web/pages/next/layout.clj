@@ -1,4 +1,10 @@
 (ns web.pages.next.layout
+  "The page shell of the /next pages, and their responses.
+
+  A data-ignore-morph region belongs to the browser: a morph of the page leaves it as it is. The
+  server changes one only by its own selector (the log's new lines, the card zoom, toasts), and
+  its set-up goes in data-init. data-preserve-attr names the attributes of an element that a morph
+  keeps."
   (:require
    [cheshire.core :as json]
    [clojure.java.io :as io]
