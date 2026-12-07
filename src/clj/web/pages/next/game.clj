@@ -140,51 +140,21 @@
   (merge (when zoom? {:data-on:mouseenter (zoom-get (str "'" (card-query card) "'"))})
          (when-not pin-zoom? {:data-on:mouseleave zoom-clear})))
 
-(def ^:private pane-size-js
-  "Defines nrPaneSize(width, top), which sizes the right pane as nr.gameboard.pane-size's
-  resize-card-zoom does. The card zoom ignores morphs, so a size change has to go through it."
-  (str "window.nrPaneSize = (w, t, mw = w - 5, mh = t - 10, z = mh / mw > 418 / 300"
-       " ? [mw, Math.trunc(mw * 418 / 300)] : [Math.trunc(mh * 300 / 418), mh]) => ("
-       "Object.assign(document.querySelector('.card-zoom').style, {width: z[0] + 'px', height: z[1] + 'px'}), "
-       "document.querySelector('.right-pane').style.width = w + 'px', "
-       "Object.assign(document.querySelector('.content-pane').style, {left: '0', top: t + 'px', height: 'auto', width: w + 'px'}))"))
-
-(defn- post-pane-size
-  "JS that sizes the pane to the JS expressions width and top, and saves it in page state."
-  [width top]
-  (str "(nrPaneSize(" width ", " top "), " (post-page {:options {:log-width (ds/js width) :log-top (ds/js top)}}) ")"))
-
 (def ^:private reset-pane-size
-  (let [{:keys [log-width log-top]} (settings/defaults)]
-    (post-pane-size log-width log-top)))
+  (let [size (select-keys (settings/defaults) [:log-width :log-top])]
+    (str "(nr.pane.size(" (:log-width size) ", " (:log-top size) "), " (post-page {:options size}) ")")))
 
 (defn- resize-handle
   "The SPA's right pane resize handle for dir, :w, :n or :nw. Dragging shows the runner-id card in
   the zoom, and a double press resets the size."
   [dir runner-id]
-  (let [w? (#{:w :nw} dir)
-        n? (#{:n :nw} dir)
-        r "window.nrResize"]
-    [:div {:class ["resize-handle" (str "resize-handle-" (name dir))]
-           :data-on:pointerdown
-           (str "evt.preventDefault(); "
-                "const twice = evt.timeStamp - (window.nrResizeDown ?? -1e9) < 350; "
-                "window.nrResizeDown = evt.timeStamp; "
-                "twice && " reset-pane-size "; "
-                "!twice && (el.setPointerCapture(evt.pointerId), "
-                r " = {x: evt.clientX, y: evt.clientY, "
-                "w: parseFloat(document.querySelector('.content-pane').style.width), "
-                "t: parseFloat(document.querySelector('.content-pane').style.top)}"
-                (when runner-id (str ", " (zoom-get (str "'" (card-query runner-id) "'"))))
-                ")")
-           :data-on:pointermove
-           (str r " && (" r ".last = ["
-                (if w? (str "Math.max(100, Math.min(window.innerWidth - 300, " r ".w - (evt.clientX - " r ".x)))") (str r ".w"))
-                ", "
-                (if n? (str "Math.max(0, Math.min(window.innerHeight - 100, " r ".t + (evt.clientY - " r ".y)))") (str r ".t"))
-                "], nrPaneSize(..." r ".last))")
-           :data-on:pointerup (str r " && (" r ".last && " (post-pane-size (str r ".last[0]") (str r ".last[1]")) ", " zoom-clear ", " r " = null)")
-           :data-on:pointercancel (str r " && (" zoom-clear ", " r " = null)")}]))
+  [:div {:class ["resize-handle" (str "resize-handle-" (name dir))]
+         :data-on:pointerdown (str "nr.pane.down(evt, el) ? " reset-pane-size " : "
+                                   (if runner-id (zoom-get (str "'" (card-query runner-id) "'")) "null"))
+         :data-on:pointermove (str "nr.pane.move(evt, '" (name dir) "')")
+         :data-on:pointerup (str "const size = nr.pane.up(); size && "
+                                 (post-page {:options {:log-width (ds/js "size[0]") :log-top (ds/js "size[1]")}}))
+         :data-on:pointercancel "nr.pane.up()"}])
 
 (def ^:private hovered-title
   "The card title under the mouse, as the SPA's card-preview-mouse-over finds it."
@@ -484,7 +454,7 @@
         [zoom-width zoom-height] (if (> (/ max-height max-width) ratio)
                                    [max-width (int (* max-width ratio))]
                                    [(int (/ max-height ratio)) max-height])]
-    [:div.right-pane {:style {:width log-width} :data-init pane-size-js}
+    [:div.right-pane {:style {:width log-width}}
      [:div.card-zoom {:style {:width zoom-width :height zoom-height} :data-ignore-morph ""}]
      [:div.content-pane {:style {:left 0 :top log-top :height "auto" :width log-width}}
       (for [dir [:w :n :nw]]

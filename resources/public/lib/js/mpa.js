@@ -74,6 +74,57 @@ window.nr = (() => {
     },
   };
 
+  // Right pane: its size, and the drag of a resize handle.
+
+  let drag, lastDown = -Infinity;
+
+  const clamp = (lo, hi, x) => Math.max(lo, Math.min(hi, x));
+
+  const pane = {
+    // Sizes the pane as nr.gameboard.pane-size's resize-card-zoom does. The card zoom ignores
+    // morphs, so a size change has to come through here.
+    size(width, top) {
+      const maxWidth = width - 5, maxHeight = top - 10;
+      const [zoomWidth, zoomHeight] = maxHeight / maxWidth > 418 / 300
+        ? [maxWidth, Math.trunc(maxWidth * 418 / 300)]
+        : [Math.trunc(maxHeight * 300 / 418), maxHeight];
+      Object.assign(document.querySelector('.card-zoom').style, { width: zoomWidth + 'px', height: zoomHeight + 'px' });
+      document.querySelector('.right-pane').style.width = width + 'px';
+      Object.assign(document.querySelector('.content-pane').style,
+        { left: '0', top: top + 'px', height: 'auto', width: width + 'px' });
+    },
+    // A press on the resize handle el. Starts a drag, unless it's the second press of a double
+    // press: then it returns true.
+    down(evt, el) {
+      evt.preventDefault();
+      const twice = evt.timeStamp - lastDown < 350;
+      lastDown = evt.timeStamp;
+      if (twice) return true;
+      el.setPointerCapture(evt.pointerId);
+      const { width, top } = document.querySelector('.content-pane').style;
+      drag = { x: evt.clientX, y: evt.clientY, width: parseFloat(width), top: parseFloat(top) };
+      return false;
+    },
+    // dir is the handle's: w, n or nw.
+    move(evt, dir) {
+      if (!drag) return;
+      drag.size = [
+        dir.includes('w') ? clamp(100, window.innerWidth - 300, drag.width - (evt.clientX - drag.x)) : drag.width,
+        dir.includes('n') ? clamp(0, window.innerHeight - 100, drag.top + (evt.clientY - drag.y)) : drag.top,
+      ];
+      pane.size(...drag.size);
+    },
+    // Ends the drag, and clears the card zoom shown for it. Returns the size it left, [width, top],
+    // if it moved.
+    up() {
+      if (!drag) return;
+      const { size } = drag;
+      drag = null;
+      cardZoom.clear();
+      return size;
+    },
+  };
+
   return {
     // Runs in <head>, so the page shows zoomed.
     init(s) {
@@ -82,5 +133,6 @@ window.nr = (() => {
     },
     zoom,
     cardZoom,
+    pane,
   };
 })();
