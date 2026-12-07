@@ -103,9 +103,10 @@
     (reduce (partial expand-face card named-faces) acc faces)))
 
 (defn generate-flip-cards
-  "A card per face of each flip card, by title."
+  "A card per face of each flip card, by title. :faces is a map by face once the card images are
+  imported, and only those cards have faces to show."
   [cards]
-  (let [flips (filter :faces cards)
+  (let [flips (filter (comp map? :faces) cards)
         modified (reduce expand-one-flip [] flips)]
     (into {} (map (juxt :title identity) (sort-by :code modified)))))
 
