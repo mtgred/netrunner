@@ -659,9 +659,9 @@
 (def ^:private status-ctx
   {:on (fn [element]
          (when-let [js (case element
-                         :zoom-out "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() - nrZoomStep)"
-                         :zoom-reset (str "nrSetZoom(" settings/zoom-default ")")
-                         :zoom-in "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() + nrZoomStep)"
+                         :zoom-out "nr.zoom.step(el, -1)"
+                         :zoom-reset "nr.zoom.reset()"
+                         :zoom-in "nr.zoom.step(el, 1)"
                          (:concede :leave-game :mute-spectators) (ds/post "/next/game/status" {:event element})
                          (*missing* element))]
            {:data-on:click js}))})
@@ -683,7 +683,7 @@
   [:div#status
    [:div
     (let [[tag & children] (zoom-controls status-ctx settings/zoom-default)]
-      (into [tag {:data-ignore-morph "" :data-init "nrZoomControls()"}] children))
+      (into [tag {:data-ignore-morph "" :data-init "nr.zoom.controls()"}] children))
     (game-count status-ctx (game-count-of viewer) true)
     (in-game-buttons status-ctx viewer lobby nil)
     (spectator-list (lobby/lobby-summary lobby true))]])

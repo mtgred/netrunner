@@ -1,5 +1,7 @@
 (ns web.pages.next.layout
   (:require
+   [cheshire.core :as json]
+   [clojure.java.io :as io]
    [clojure.string :as str]
    [hiccup2.core :as h]
    [jinteki.settings :refer [zoom-default zoom-max zoom-min zoom-step]]
@@ -137,21 +139,16 @@
   [request f]
   (sse-response request {hk-gen/on-open (fn [sse] (d*/with-open-sse sse (f sse)))}))
 
-(def ^:private zoom-js
-  "nr.zoom for the MPA: the device's zoom in localStorage, applied to <html>, and nrZoomControls(),
-  which shows it in #zoom-controls. Runs in <head>, so the page shows zoomed."
-  (str "window.nrZoomOf = () => { const z = parseFloat(localStorage.getItem('zoom')); "
-       "return z >= " zoom-min " && z <= " zoom-max " ? z : " zoom-default " };\n"
-       "window.nrApplyZoom = (f) => { const s = document.documentElement.style, c = document.documentElement.classList; "
-       "if (f == " zoom-default ") { s.zoom = ''; s.removeProperty('--app-zoom'); c.remove('app-zoomed') } "
-       "else { s.zoom = String(f); s.setProperty('--app-zoom', String(f)); c.add('app-zoomed') } };\n"
-       "window.nrZoomControls = () => { const a = document.querySelectorAll('#zoom-controls a'), f = nrZoomOf(); "
-       "if (a.length < 3) return; a[1].textContent = Math.round(f * 100) + '%'; "
-       "[[a[0], f <= " zoom-min "], [a[2], f >= " zoom-max "]].forEach(([e, d]) => d ? e.className = 'disabled' : e.removeAttribute('class')) };\n"
-       "window.nrSetZoom = (f) => { f = Math.min(" zoom-max ", Math.max(" zoom-min ", Math.round(f * 100) / 100)); "
-       "localStorage.setItem('zoom', String(f)); nrApplyZoom(f); nrZoomControls() };\n"
-       "window.nrZoomStep = " zoom-step ";\n"
-       "nrApplyZoom(nrZoomOf());"))
+(defn- script
+  "The URL of mpa.js, with a version so that the browser fetches a changed one: the release's, or
+  in dev the file's change time."
+  [server-mode]
+  (str "/lib/js/mpa.js?v=" (if (= "dev" server-mode)
+                             (.lastModified (io/file "resources/public/lib/js/mpa.js"))
+                             @frontend-version)))
+
+(def ^:private init-js
+  (str "nr.init(" (json/generate-string {:zoomMin zoom-min :zoomMax zoom-max :zoomDefault zoom-default :zoomStep zoom-step}) ")"))
 
 (defn page
   [{user :user server-mode :system/server-mode} route href content]
@@ -168,7 +165,8 @@
           [:title "Jinteki"]
           [:link {:rel "stylesheet" :href "/lib/css/toastr.min.css"}]
           [:link {:rel "stylesheet" :href (css server-mode)}]
-          [:script (h/raw zoom-js)]
+          [:script {:src (script server-mode)}]
+          [:script (h/raw init-js)]
           [:style "@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }"]
           [:script {:type "module" :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"}]]
          [:body
