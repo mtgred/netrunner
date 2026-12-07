@@ -8,20 +8,24 @@
    [clojure.string :as str]
    [ring.util.codec :refer [url-encode]]))
 
-(deftype Js [code])
+(defn- browser-value
+  "Prints as code between NUL characters. It's a symbol with a :type and not a deftype, whose
+  instances in another namespace's defs stop matching when this file is loaded again."
+  [code]
+  (with-meta 'browser-value {:type ::browser-value :code code}))
 
-(defmethod print-method Js [^Js x ^java.io.Writer w]
-  (.write w (str "\u0000" (.-code x) "\u0000")))
+(defmethod print-method ::browser-value [x ^java.io.Writer w]
+  (.write w (str "\u0000" (:code (meta x)) "\u0000")))
 
 (defn js
   "A value the browser fills in: what the JS expression gives, a string, number or boolean."
   [expr]
-  (->Js (str "encodeURIComponent(JSON.stringify(" expr "))")))
+  (browser-value (str "encodeURIComponent(JSON.stringify(" expr "))")))
 
 (defn js-edn
   "Like js, for an expression that gives EDN text."
   [expr]
-  (->Js (str "encodeURIComponent(" expr ")")))
+  (browser-value (str "encodeURIComponent(" expr ")")))
 
 (def ^:private csrf
   "{'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken}")
@@ -33,7 +37,7 @@
   ([path data] (post path data nil))
   ([path data opts]
    (let [parts (str/split (pr-str data) #"\u0000" -1)
-         holes (count (filter #(instance? Js %) (tree-seq coll? seq data)))]
+         holes (count (filter #(= ::browser-value (type %)) (tree-seq coll? seq data)))]
      (when-not (= (count parts) (inc (* 2 holes)))
        (throw (ex-info "Post data can't hold the NUL character" {:path path})))
      (str "@post('" path
