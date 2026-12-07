@@ -10,6 +10,7 @@
    [ring.middleware.keyword-params :refer [wrap-keyword-params]]
    [ring.middleware.params :refer [wrap-params]]
    [ring.middleware.session :refer [wrap-session]]
+   [ring.middleware.session.memory :refer [memory-store]]
    [ring.middleware.stacktrace :refer [wrap-stacktrace]]
    [ring.util.response :refer [resource-response]]
    [reitit.middleware :as middleware]
@@ -184,9 +185,9 @@
                    (assoc :system/ws-config (:web/ws system))
                    (handler))))}))
 
-(defn make-middleware [system]
+(defn make-middleware [system session-store]
   {:middleware [wrap-return-favicon
-                wrap-session
+                [wrap-session {:store session-store}]
                 wrap-content-type
                 ;; Removed to allow reset password flow to work
                 ;; wrap-anti-forgery
@@ -197,17 +198,24 @@
                 [wrap-system system]
                 auth/wrap-user]})
 
-(defn make-app [system]
-  (ring/ring-handler
-    (merge-routes (spa-routes) (api-routes) (mpa-routes))
-    (make-default-routes)
-    (make-middleware system)))
+(defn make-app
+  "The site's handler. In dev it's rebuilt for every request, so a new or changed route shows
+  without a restart, and the sessions are kept."
+  [{:keys [server-mode] :as system}]
+  (let [session-store (memory-store)
+        app #(ring/ring-handler
+               (merge-routes (spa-routes) (api-routes) (mpa-routes))
+               (make-default-routes)
+               (make-middleware system session-store))]
+    (if (= "dev" server-mode)
+      (ring/reloading-ring-handler app)
+      (app))))
 
 (defn make-dev-app [system]
   (ring/ring-handler
     (merge-routes (spa-routes) (api-routes) (mpa-routes))
     (make-default-routes)
-    (update (make-middleware system) :middleware #(vec (cons wrap-stacktrace %)))))
+    (update (make-middleware system (memory-store)) :middleware #(vec (cons wrap-stacktrace %)))))
 
 (comment
   ((make-app nil) {:request-method :get :uri "/chat/config"})
