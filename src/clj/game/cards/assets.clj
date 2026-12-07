@@ -927,6 +927,7 @@
                                              (second (get-zone (:host card)))])
                                       (:successful-run runner-reg-last))))
                  :label "gain 3 [Credits] (start of turn)"
+                 :once :per-turn
                  :automatic :gain-credits
                  :msg "gain 3 [Credits]"
                  :async true
