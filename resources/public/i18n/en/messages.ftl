@@ -501,6 +501,10 @@ payment-click = spends {$value ->
     [one] {-click}
     *[other] {$value} {-click}
 }
+payment-lose-click = loses {$value ->
+    [one] {-click}
+    *[other] {$value} {-click}
+}
 payment-credit = pays {$value} {-credit}
 payment-x-credit = pays {$value} {-credit}
 payment-credit-pool = pays {$value} {-credit} from [their] {-credit-pool}

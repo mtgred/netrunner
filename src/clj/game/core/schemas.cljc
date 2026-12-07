@@ -800,6 +800,7 @@
   kw)
 
 (register-payment :payment-click $value)
+(register-payment :payment-lose-click $value)
 (register-payment :payment-credit $value)
 (register-payment :payment-x-credit $value)
 (register-payment :payment-credit-pool $value)
