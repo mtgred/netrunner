@@ -81,4 +81,5 @@
   (doseq [[scene game] (scenes)
           [state-key viewer side] seats]
     (testing (str scene " " state-key)
-      (is (= side (:side (board scene game state-key viewer)))))))
+      (is (= side (with-bindings {#'game/*missing* #(throw (ex-info "No MPA handler for view element" {:element %}))}
+                    (:side (board scene game state-key viewer))))))))

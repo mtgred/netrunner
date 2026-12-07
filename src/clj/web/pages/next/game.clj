@@ -243,6 +243,11 @@
    :data-on:keydown (str "evt.key === 'Enter' && " js)
    :data-on:keyup (str "evt.key === ' ' && " js)})
 
+(def ^:private ^:dynamic *missing*
+  "Called with a view element that has no handler here, and so renders without one. Logs it, once.
+  Tests bind it to throw."
+  (memoize (fn [element] (timbre/warn "No MPA handler for view element" element))))
+
 (defn- on-fn
   "Handler attrs for the elements of the shared views. Only players get commands. page is the
   viewer's page state, pin-zoom? their :pin-zoom option."
@@ -298,6 +303,7 @@
         :show-decklists {:data-on:click (post-page {:display-decklists (not display-decklists)})}
         :start-ident (let [[op?] args]
                        {:data-on:click (post-page {:op-quote? op?})})
+        :start-card-flip nil
         :close-start-box {:data-on:click (post-page {:start-shown true})}
         :close-win-box {:data-on:click (post-page {:win-shown true})}
         :popup (let [[id] args]
@@ -365,7 +371,7 @@
             :bad-pub {:data-on:click (post-action "bad-pub-choice" {:eid eid} true)}
             :trace-beat (let [[n] args]
                           {:data-on:click (str "document.getElementById('credit').value = '" n "'")})
-            nil))))))
+            (*missing* element)))))))
 
 (defn- card-title-prompt
   "The SPA's card title prompt. The completions are page state, for the prompt's eid, and the
@@ -676,11 +682,13 @@
 
 (def ^:private status-ctx
   {:on (fn [element]
-         {:data-on:click (case element
-                           :zoom-out "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() - nrZoomStep)"
-                           :zoom-reset (str "nrSetZoom(" settings/zoom-default ")")
-                           :zoom-in "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() + nrZoomStep)"
-                           (str "@post('/next/game/status?e=" (name element) "', " csrf ")"))})})
+         (when-let [js (case element
+                         :zoom-out "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() - nrZoomStep)"
+                         :zoom-reset (str "nrSetZoom(" settings/zoom-default ")")
+                         :zoom-in "!el.classList.contains('disabled') && nrSetZoom(nrZoomOf() + nrZoomStep)"
+                         (:concede :leave-game :mute-spectators) (str "@post('/next/game/status?e=" (name element) "', " csrf ")")
+                         (*missing* element))]
+           {:data-on:click js}))})
 
 (defn- game-count-of
   "The lobby games the SPA's top bar counts for user. The SPA hides the formats the user hid on
@@ -976,7 +984,8 @@
                                 (case element
                                   :zoom-flip {:data-on:click (zoom-get (str "'" query "&img-side=" (not img-side?) "'"))}
                                   :zoom-unpin {:data-on:click zoom-clear}
-                                  nil)))]
+                                  :zoom-img nil
+                                  (*missing* element))))]
       (layout/sse-response
         request
         {hk-gen/on-open
