@@ -46,3 +46,8 @@
                         "dataset.csrfToken}, payload: {chat: $_chat}})")))
   (testing "data can't hold the character that marks browser values"
     (is (thrown? clojure.lang.ExceptionInfo (ds/post "/next/x" {:msg "a\u0000b"})))))
+
+(deftest signals-test
+  (is (= {:page 2 :searchQuery "a"} (ds/signals {:params {:datastar "{\"page\":2,\"searchQuery\":\"a\"}"}})))
+  (is (= {:page 2} (ds/signals {:params {} :body {:page 2}})))
+  (is (nil? (ds/signals {:params {}}))))

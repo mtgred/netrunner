@@ -69,15 +69,13 @@
 
 (defn- request-state
   "The state from the request's signals. Values the view can't handle fall back to the initial ones."
-  [{{:keys [datastar]} :params body :body}]
-  (let [values (or (some-> datastar (json/parse-string))
-                   (some-> body (update-keys name)))
+  [request]
+  (let [{:keys [page selected broken] :as values} (ds/signals request)
         state (reduce-kv (fn [state s k]
-                           (let [v (get values s)]
+                           (let [v (get values (keyword s))]
                              (cond-> state (string? v) (assoc k v))))
                          (assoc view/initial-state :selected "" :broken #{})
-                         signals)
-        {page "page" selected "selected" broken "broken"} values]
+                         signals)]
     (cond-> state
       (not (some #{(:sort-field state)} view/sort-fields)) (assoc :sort-field "Faction")
       (not (#{"All" "Corp" "Runner"} (:side-filter state))) (assoc :side-filter "All")

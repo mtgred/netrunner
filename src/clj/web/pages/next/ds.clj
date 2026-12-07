@@ -1,9 +1,16 @@
 (ns web.pages.next.ds
   "What a page has the browser send, and how a handler reads it.
-  A request is Clojure data: (post path data) is the JS that sends it, for a Datastar expression,
-  and (data request) is that data in the handler. A value that only the browser has is
-  (js \"el.checked\"), a JS expression."
+
+  Data: (post path data) is the JS that sends Clojure data, for a Datastar expression, and
+  (data request) is that data in the handler. A value that only the browser has is
+  (js \"el.checked\"), a JS expression.
+
+  Signals: Datastar sends a page's signals with every request, and (signals request) reads them.
+  Name a signal that only the browser uses with _, which Datastar doesn't send:
+  :data-signals:_chat-hi is $_chatHi. In an expression write $x - 1 with the spaces: a - right
+  after a signal's name is read as part of the name."
   (:require
+   [cheshire.core :as json]
    [clojure.edn :as edn]
    [clojure.string :as str]
    [ring.util.codec :refer [url-encode]]))
@@ -55,3 +62,10 @@
   "The data a post sent."
   [request]
   (some-> request :params :a edn/read-string))
+
+(defn signals
+  "The signals a request came with, by keyword."
+  [{{:keys [datastar]} :params body :body}]
+  (cond
+    datastar (json/parse-string datastar true)
+    (map? body) body))
