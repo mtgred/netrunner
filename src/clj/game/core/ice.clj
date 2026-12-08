@@ -12,7 +12,7 @@
     [game.core.update :refer [update!]]
     [game.macros :refer [continue-ability effect msg req wait-for]]
     [game.utils :refer [same-card? pluralize quantify remove-once]]
-    [jinteki.i18n :refer [->msg-map msg-type?]]
+    [jinteki.i18n :refer [->effect-msg ->maybe-pay-msg ->msg-map msg-type? ]]
     [jinteki.utils :refer [make-label]]
     [clojure.string :as string]
     [clojure.set :as set]
@@ -265,12 +265,10 @@
    ;; this has led to a few game loses over the last year, do not change this later - nbk, 2025
    (if-let [subroutines (seq (remove #(or (:broken %) (:fired %) (= false (:resolve %))) (:subroutines ice)))]
      (wait-for (resolve-next-unbroken-sub state side (make-eid state eid) ice subroutines)
-               (system-msg state :corp (str "resolves " (quantify (count async-result) "unbroken subroutine")
-                                            " on " (:title ice)
-                                            " (\"[subroutine] "
-                                            (string/join "\" and \"[subroutine] "
-                                                  (map :label (sort-by :index async-result)))
-                                            "\")"))
+               (system-msg state :corp {:msg/type :msg_resolve-subroutines
+                                        :msg/title (:title ice)
+                                        :msg/count (count async-result)
+                                        :msg/subroutines (map :label (sort-by :index async-result))})
                (effect-completed state side eid))
      (effect-completed state side eid))))
 
@@ -543,8 +541,9 @@
                        (complete-with-result state side eid {:broken-subs broken-subs
                                                              :early-exit (zero? (count breakable-subs))})))))}))
 
-(defn break-subroutines-msg
-  ([ice broken-subs breaker] (break-subroutines-msg ice broken-subs breaker nil))
+;; TODO currently in use by Grappling Hook. remove once that's migrated over
+(defn break-subroutines-msg-old
+  ([ice broken-subs breaker] (break-subroutines-msg-old ice broken-subs breaker nil))
   ([ice broken-subs breaker args]
    (str "use " (:title breaker)
         " to break " (quantify (count broken-subs)
@@ -560,6 +559,15 @@
         (string/join "\" and \"[subroutine] "
               (map :label (sort-by :index broken-subs)))
         "\")")))
+
+(defn break-subroutines-msg
+  ([ice broken-subs breaker payment] (break-subroutines-msg ice broken-subs breaker payment nil))
+  ([ice broken-subs breaker payment args]
+   (->maybe-pay-msg :msg_break-subroutines payment
+                    {:msg/title (:title breaker)
+                     :msg/count (count broken-subs)
+                     :msg/title2 (:title ice)
+                     :msg/subroutines (map :label (sort-by :index broken-subs))})))
 
 (defn break-subs-event-context
   [state ice broken-subs breaker]
@@ -590,14 +598,13 @@
                                                                 (assoc args
                                                                        :break-cost cost
                                                                        :broken-subs broken-subs)
-                                                                card ice))
-                           message (when (seq broken-subs)
-                                     (break-subroutines-msg ice broken-subs breaker args))]
+                                                                card ice))]
                        (wait-for [payment (pay state side card total-cost)]
                          (if-not payment
                            (effect-completed state side eid)
-                           (do (when (not (string/blank? message))
-                                 (system-msg state :runner (str (:msg payment) " to " message)))
+                           (do (when-let [message (when (seq broken-subs)
+                                                    (break-subroutines-msg ice broken-subs breaker (:cost-paid payment)))]
+                                 (system-msg state :runner message))
                                (doseq [sub broken-subs]
                                  (break-subroutine! state (get-card state ice) sub breaker)
                                  (resolve-ability state side (make-eid state {:source card

@@ -67,8 +67,7 @@
                                         (unregister-events state side card)
                                         (unregister-static-abilities state side card)
                                         (when (= zone :rfg)
-                                          (system-msg state side
-                                                      (str "removes " (:title c) " from the game instead of trashing it")))
+                                          (system-msg state side {:msg/type :msg_rfg-instead-of-trash-card :msg/title (:title c)}))
                                         (when (has-subtype? card "Terminal")
                                           (lose state side :click (-> @state side :click))
                                           (swap! state assoc-in [:corp :register :terminal] true))

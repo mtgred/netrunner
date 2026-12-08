@@ -30,7 +30,7 @@
     [game.core.update :refer [update!]]
     [game.macros :refer [continue-ability effect wait-for]]
     [game.utils :refer [dissoc-in quantify remove-once same-card? same-side? server-cards to-keyword]]
-    [jinteki.i18n :refer [->effect-msg msg-type?]]
+    [jinteki.i18n :refer [->effect-msg ->maybe-pay-msg msg-type?]]
     [taoensso.timbre :as timbre]))
 
 (defn- without-history
@@ -222,7 +222,7 @@
 
 (defn trash-button
   [state side eid card]
-  (system-msg state side (str "trashes " (card-str state card)))
+  (system-msg state side {:msg/type :msg_trash-card :msg/card-str card})
   (trash state side eid card {:unpreventable true}))
 
 (defn- finish-prompt [state side prompt card]
@@ -398,9 +398,10 @@
       (wait-for (pay state side (make-eid state eid) card total-pump-cost)
                 (dotimes [_ times-pump]
                   (resolve-ability state side (dissoc pump-ability :cost :msg) (get-card state card) nil))
-                (system-msg state side (str (build-spend-msg (:msg async-result) "increase")
-                                            "the strength of " (:title card) " to "
-                                            (get-strength (get-card state card))))
+                (system-msg state side (->effect-msg (merge {:msg/type (if (empty? (:cost-paid async-result)) :msg_increase-strength :msg_pay-increase-strength)
+                                                             :msg/title (:title card)
+                                                             :msg/value (get-strength (get-card state card))}
+                                                            (when-not (empty? (:cost-paid async-result)) {:msg/payments (vals (:cost-paid async-result))}))))
                 (effect-completed state side eid)))))
 
 (defn- play-heap-breaker-auto-pump-and-break-impl
@@ -470,16 +471,16 @@
                 (if x-breaker
                   (pump state side (get-card state card) x-number)
                   (pump state side (get-card state card) (* pump-strength-at-once ability-uses-needed)))
-                (let [payment-str (:msg async-result)
+                (let [payment-str (:cost-paid (:msg async-result))
                       sub-groups-to-break (if (and (number? subs-broken-at-once) (pos? subs-broken-at-once))
-                                        (partition subs-broken-at-once subs-broken-at-once nil (remove :broken (:subroutines current-ice)))
-                                        [(remove :broken (:subroutines current-ice))])]
+                                            (partition subs-broken-at-once subs-broken-at-once nil (remove :broken (:subroutines current-ice)))
+                                            [(remove :broken (:subroutines current-ice))])]
                   (wait-for (resolve-ability state side (play-heap-breaker-auto-pump-and-break-impl state side sub-groups-to-break current-ice) card nil)
-                            (system-msg state side
-                                        (str (build-spend-msg payment-str "increase")
-                                             "the strength of " (:title card)
-                                             " to " (get-strength (get-card state card))
-                                             " and break all subroutines on " (:title current-ice)))
+                            (system-msg state side (->maybe-pay-msg :msg_match-and-break-subroutines payment-str
+                                                                    {:msg/title (:title card)
+                                                                     :msg/value (get-strength (get-card state card))
+                                                                     :msg/count unbroken-subs
+                                                                     :msg/title2 (:title current-ice)}))
                             (continue state side nil)))))))
 
 (defn- play-auto-pump-and-break-impl
@@ -570,26 +571,22 @@
                   (dotimes [_ times-pump]
                     (resolve-ability state side (dissoc pump-ability :cost :msg) (get-card state card) nil))
                   (let [payment-eid (make-eid state (select-keys async-result [:cost-paid]))
-                        payment-str (:msg async-result)
+                        payment-str (:cost-paid async-result)
                         sub-groups-to-break (if (pos? subs-broken-at-once)
                                               (partition subs-broken-at-once subs-broken-at-once nil (remove :broken (:subroutines current-ice)))
                                               [(remove :broken (:subroutines current-ice))])]
                     (wait-for (resolve-ability state side (play-auto-pump-and-break-impl state side payment-eid sub-groups-to-break current-ice break-ability) card nil)
                               (system-msg state side
                                           (if (pos? times-pump)
-                                            (str (build-spend-msg payment-str "increase")
-                                                 "the strength of " (:title card)
-                                                 " to " (get-strength (get-card state card))
-                                                 " and break all " (when (< 1 unbroken-subs) unbroken-subs)
-                                                 " subroutines on " (:title current-ice))
-                                            (str (build-spend-msg payment-str "use")
-                                                 (:title card)
-                                                 " to break "
-                                                 (if some-already-broken
-                                                   "the remaining "
-                                                   "all ")
-                                                 unbroken-subs " subroutines on "
-                                                 (:title current-ice))))
+                                            (->maybe-pay-msg :msg_match-and-break-subroutines payment-str
+                                                             {:msg/title (:title card)
+                                                              :msg/value (get-strength (get-card state card))
+                                                              :msg/count unbroken-subs
+                                                              :msg/title2 (:title current-ice)})
+                                            (->maybe-pay-msg :msg_break-unbroken-subroutines payment-str
+                                                             {:msg/title (:title card)
+                                                              :msg/count unbroken-subs
+                                                              :msg/title2 (:title current-ice)})))
                               (when once-key (register-once state side {:once once-key} card))
                               (continue state side nil))))))))
 
