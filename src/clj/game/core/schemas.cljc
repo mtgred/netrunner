@@ -462,6 +462,8 @@
 (def $choice [:choice :string])
 (def $count [:count non-neg-int])
 (def $credits [:credits non-neg-int])
+(def $cost-adjustment [:cost-adjustment :int])
+(def $cost-modifier [:cost-modifier :keyword])
 (def $damage [:damage [:or :string :keyword]])
 (def $discount [:discount non-neg-int])
 (def $position [:position non-neg-int])
@@ -669,7 +671,7 @@
 
 ;; rezzing
 
-(register-effect :rez-card $card-str)
+(register-effect :rez-card $card-str $cost-modifier)
 (register-effect :derez-card $card-str)
 (register-effect :derez-cards $card-strs)
 
@@ -933,6 +935,8 @@
 (register-msg :msg_trash-card $username $card-str)
 (register-msg :msg_trash-cards $username $count $titles)
 
+(register-msg :msg_rez-card $username $card-str $cost-modifier)
+(register-msg :msg_pay-rez-card)
 (register-msg :msg_derez-card $username $card-str)
 (register-msg :msg_derez-cards $username $card-strs)
 (register-msg :msg_rfg-n-cards-from-stack $username $count $card-strs)

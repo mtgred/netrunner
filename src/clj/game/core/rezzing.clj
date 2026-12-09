@@ -24,7 +24,7 @@
    [game.core.update :refer [update!]]
    [game.macros :refer [continue-ability effect wait-for]]
    [game.utils :refer [enumerate-str make-timestamp to-keyword]]
-   [jinteki.i18n :refer [->use-card-msg]]))
+   [jinteki.i18n :refer [->maybe-pay-msg ->use-card-msg]]))
 
 (defn get-rez-cost
   [state side card {:keys [ignore-cost alternative-cost cost-bonus]}]
@@ -55,24 +55,34 @@
 (defn rez-message
   [state side eid card cost-str {:keys [alternative-cost cost-bonus ignore-cost msg-keys cost-msg] :as args}]
   (let [source-card (or (:title (:source eid)) (:printed-title (:source eid)))
-        title-card (card-str state card {:visible true})
-        prepend-cost-str (get-in msg-keys [:include-cost-from-eid :latest-payment-str])
+        title-card (assoc card :visible true)
+        prepend-cost-str (get-in msg-keys [:include-cost-from-eid :latest-payment-vals])
         cost-str (when-not (= ignore-cost :all-costs) cost-msg)
-        pre-lhs (when (every? (complement string/blank?) [cost-str prepend-cost-str])
-                  (str prepend-cost-str ", and then "))
-        modified-cost-str (if (string/blank? cost-str)
+        ;; TODO currently breaks ", and then" handling -- need to support multiple levels for payments first
+        pre-lhs #_(when (every? (complement empty?) [cost-str prepend-cost-str]) TODO)
+                (merge prepend-cost-str cost-str)
+        modified-cost-str pre-lhs #_(if (empty? cost-str)
                             prepend-cost-str
-                            (if (string/blank? pre-lhs)
+                            (when (empty? pre-lhs)
                               cost-str
-                              (str cost-str ",")))
-        rhs (cond alternative-cost " by paying its alternative cost"
-                  ignore-cost " at no cost"
-                  cost-bonus (if (pos? cost-bonus)
-                               (str " (paying " cost-bonus " [Credits] more)")
-                               (str " (paying " (- cost-bonus) " [Credits] less)")))
+                              pre-lhs))
+        cost-bonus (or cost-bonus 0)
+        rhs (cond alternative-cost :cost-modifier-alt-cost
+                  ignore-cost :cost-modifier-no-cost
+                  (pos? cost-bonus) :cost-modifier-cost-increase
+                  (neg? cost-bonus) :cost-modifier-cost-decrease
+                  :else :cost-modifier-none)
         final-msg (if source-card
-                    (str (build-spend-msg modified-cost-str "use" "uses") source-card " to rez " title-card rhs)
-                    (str (build-spend-msg modified-cost-str "rez" "rezzes") title-card rhs))]
+                    (->maybe-pay-msg :msg_use-card modified-cost-str
+                                     {:msg/title source-card
+                                      :msg/effect-msgs {:effect/type :rez-card
+                                                        :effect/card-str title-card
+                                                        :effect/cost-modifier rhs
+                                                        :effect/cost-adjustment cost-bonus}})
+                    (->maybe-pay-msg :msg_rez-card modified-cost-str
+                                     {:msg/card-str title-card
+                                      :msg/cost-modifier rhs
+                                      :msg/cost-adjustment cost-bonus}))]
     (system-msg state side final-msg)
     (set-last-played-or-rezzed state card)))
 
@@ -97,7 +107,7 @@
                                               (update-in [:zone] #(map to-keyword %))
                                               (update-in [:host :zone] #(map to-keyword %)))))
                     (when-not no-msg
-                      (rez-message state side eid card msg (assoc args :cost-msg msg))
+                      (rez-message state side eid card msg (assoc args :cost-msg #_msg cost-paid))
                       (implementation-msg state card))
                     (when (and (not no-warning) (:corp-phase-12 @state))
                       (toast state :corp "You are not allowed to rez cards between Start of Turn and Mandatory Draw.
