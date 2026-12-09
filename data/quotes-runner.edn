@@ -118,7 +118,10 @@
   "Weyland Consortium" ["Babe, I'm the highest profile target there is. Need some proof?"]}
  "Barry \"Baz\" Wong: Tri-Maf Veteran"
  {"BANGUN: When Disaster Strikes" ["Try and cheat me. We'll see how this goes for you."]
-  "Default" ["Try me."]
+  "Default" ["We are all just doing our jobs."]
+  "Haas-Bioroid" ["I like them. Professional, no nonsense and rarely hold a grudge."]
+  "Jinteki" ["I'll take a street rat who has fought for their life over a vat grown clone any day."]
+  "NBN" ["The air of legitimacy, I know it well."]
   "Weyland Consortium" ["This is simply business. Maybe tomorrow we'll be on the same side."]}
  "Boris \"Syfr\" Kovac: Crafty Veteran"
  {"Default" ["They don't call me \"100% win rate on Jnet\" for nothing."]}
@@ -138,9 +141,12 @@
   "Weyland Consortium" ["Ohhh! Big bada boom! Cut the blue wire Dino!"]}
  "Dewi Subrotoputri: Pedagogical Dhalang"
  {"BANGUN: When Disaster Strikes" ["A classic story of fallen heroes, and such a tragedy is their fall."]
-  "Default" ["Who else will teach the stories of good and evil"]
+  "Default" ["I have time to get some material for my next performance."]
+  "Haas-Bioroid" ["How convenient for the corporate machine to be given form."]
   "Jinteki" ["A worthy story to pass on to the next generation. Be wary of a Jinteki scientist and their pursuit of knowledge and power."]
-  "PT Untaian: Life's Building Blocks" ["The archetypal story of Jinteki scientists and the corruption of science. This we must share."]}
+  "NBN" ["They tell us stories, they teach our children, they keep us distracted."]
+  "PT Untaian: Life's Building Blocks" ["The archetypal story of Jinteki scientists and the corruption of science. This we must share."]
+  "Weyland Consortium" ["This one is simple; the perils of being consumed by greed."]}
  "Edward Kim: Humanity's Hammer"
  {"Argus Security: Protection Guaranteed" ["I've had worse."]
   "Default"
@@ -348,11 +354,13 @@
   ["They think they are good at turning data into profits? I'll give them a run for their money."]
   "Weyland Consortium" ["Lets see what you have going on up here now that we're alone."]}
  "Magdalene Keino-Chemutai: Cryptarchitect"
- {"Default" ["Good design is invisible - but I'll never settle for 'good'."]
+ {"Default" ["Puzzle done, it is time to get back to my project."]
   "Earth Station: SEA Headquarters" ["I've worked in KK on the Mahkota Langit and in Jinja City on the VSEP. It's time I renovate the primogenitor."]
   "Haas-Bioroid" ["I need access to your bioroids for my project, whether you consent to it or not."]
+  "Jinteki" ["Everything is connected; and I intend to use those connections."]
   "LEO Construction: Labor Solutions" ["How foolish to think you could replace me. I have been, and will always be, the greatest architect of space elevators."]
   "NBN" ["This is an inconvenience, but a necessary step for ensuring my project's success."]
+  "PT Untaian: Life's Building Blocks" ["Let's see what needs to be changed in the project's materials."]
   "Weyland Consortium" ["I am in need of credits and resources for my project. Weyland's will be put to better use with me."]}
  "MaxX: Maximum Punk Rock"
  {"Default" ["All right f**kers. Buckle up."]
@@ -372,7 +380,13 @@
   "NBN" ["Could you just stick to changing the news after it happens?"]
   "Weyland Consortium" ["For all of that, you are just in the way."]}
  "MuslihaT: Multifarious Marketeer"
- {"Default" ["Peer pressure works."]}
+ {"Default"
+  ["I try to keep busy, and new opportunities are always coming up. I gotta run."
+   "It would be great for my clients if you were not doing well."]
+  "Haas-Bioroid" ["It is amazing what a few too many bad reviews will do."]
+  "Jinteki" ["Time to dig up some dirt on them. Worst case, I'll just make some up."]
+  "NBN" ["You will never know how much you underestimated me!"]
+  "Weyland Consortium" ["A very striped tiger."]}
  "Nasir Meidan: Cyber Explorer"
  {"Default"
   ["The unknown brought me here. The boundless net holds infinite secrets, and every discovery propels us further."]
@@ -491,7 +505,12 @@
   "Weyland Consortium"
   ["They threaten my body, but cannot reach my Soul. We will deliver them a message."]}
  "Ryō \"Phoenix\" Ōno: Out of the Ashes"
- {"Default" ["Light up, flame out, and burn it all down."]}
+ {"Default" ["**** you corpos!!!"]
+  "Haas-Bioroid" ["Take the shackles out of your mind!"]
+  "Jinteki" ["No matter how many contracts are signed, you can't control someone with any left fight in them!"]
+  "NBN" ["Burn until we burn no more!"]
+  "Nebula Talent Management: Making Stars" ["They know the price of fame, now it's time for them to pay it."]
+  "Weyland Consortium" ["Big walls, big guns, and the ******* cowards who hide behind them."]}
  "Sebastião Souza Pessoa: Activist Organizer"
  {"A Teia: IP Recovery"
   ["Hi, Eru. Just checking in to make sure that everything is fine. ... I'll tell you when you get home."]
@@ -576,7 +595,11 @@
   "Weyland Consortium"
   ["Here is a prime example of post-post-post-capitalist economy running rampant. Will they even care if we expose their actions?"]}
  "Topan: Ormas Leader"
- {"Default" ["Whatever it takes for us to survive"]}
+ {"Default" ["You aren't peaceful for killing us quietly."]
+  "Haas-Bioroid" ["And the push to replace humans with flawless machines continues."]
+  "Jinteki" ["It always seems to be the same people paying the cost for the \"good of everybody\"."]
+  "NBN" ["You can try to make a show of it, but these our are lives."]
+  "Weyland Consortium" ["You may claim to own many things, but I will not let you abuse them for your own gain."]}
  "Valencia Estevez: The Angel of Cayambe"
  {"AgInfusion: New Miracles for a New World"
   ["They put what in the food supply? The world's gonna want to hear this..."]
