@@ -49,7 +49,9 @@
   "Shaper"
   ["They seem quite prepared. Have the field units deal with their contacts, they won't be able to face us alone."]}
  "AU Co.: The Gold Standard in Clones"
- {"Default" ["I, Phật Gioan Baotixita, make the best company. Don't you agree?"]
+ {"Anarch" ["We have recreated the greatest philosopers of history, why should we listen to you?"]
+  "Criminal" ["Make sure to highlight the effectiveness of our response in the press release."]
+  "Default" ["I, Phật Gioan Baotixita, make the best company. Don't you agree?"]
   "Shaper" ["I am already bored of this. Let's play a three-round game with this runner!"]}
  "Azmari EdTech: Shaping the Future"
  {"Anarch"
@@ -65,7 +67,7 @@
  "BANGUN: When Disaster Strikes"
  {"Anarch" ["Where would you be without us? Lost at sea? Engulfed by a disaster without the help of the Vimāna?"]
   "Criminal" ["Will you support BANGUN off the books, or will you be yet another soul lost in the nick of time?"]
-  "Default" ["... we'll be there."]
+  "Default" ["Not worth saving."]
   "Shaper" ["There are questions as dangerous as a disaster. Best be careful what answers you seek, runner."]}
  "Blue Sun: Powering the Future"
  {"Anarch" ["You can't fight fusion with petrol bombs."]
@@ -302,7 +304,10 @@
   "Shaper"
   ["You may appreciate what you find, but that will not let you master it."]}
  "LEO Construction: Labor Solutions"
- {"Default" ["Workers of the World, Delivered"]}
+ {"Anarch" ["This is why people want bioroids, they complain less."]
+  "Criminal" ["We provide the most faithful and unquestioning workers."]
+  "Default" ["Working in hostile conditions is our workers' specialty."]
+  "Shaper" ["Probably never did a steady 6-6 in their life."]}
  "Méliès U: Only the Brightest"
  {"Anarch"
   ["We will not allow ourselves to be distracted by the politics of the day."
@@ -376,7 +381,10 @@
   "Shaper"
   ["We've found an unusual anomaly in the packets going through the main relays of Node #2918. Please investigate and make sure we don't have any signal interruptions."]}
  "Nebula Talent Management: Making Stars"
- {"Default" ["Igniting your potential."]}
+ {"Anarch" ["Burn half as long."]
+  "Criminal" ["If you want to stay in the shadows, don't approach the spotlight."]
+  "Default" ["We have already prepared the stage."]
+  "Shaper" ["Famous in their own little echo chamber."]}
  "New Angeles Sol: Your News"
  {"Anarch"
   ["BREAKING! RIOTS IN THE SUBURBS OF NEW ANGELES, PLEASE REMAIN CALM AND FOLLOW THE INSTRUCTIONS OF UNIFORMED LAW ENFORCEMENT OFFICERS."]
@@ -428,14 +436,20 @@
   "Shaper"
   ["They hunger for our knowledge? Lets show them that their eyes are bigger than their stomachs."]}
  "Poétrï Luxury Brands: All the Rage"
- {"Default" ["Fashion fades. Poétrï is eternal."]}
+ {"Anarch" ["Brutish, wouldn't know fashion if it crawled up their skulljack and bit them on the cerebellum."]
+  "Criminal" ["Clean and professional air, appear as if you know what you are doing."]
+  "Default" ["Boring, cheap, off-the shelf."]
+  "Shaper" ["I guess we call that \"alt.\"?"]}
  "Pravdivost Consulting: Political Solutions"
  {"Anarch" ["Leave it at \"demands\" and then move on to the protest."]
   "Criminal" ["Make sure to frame them as part of a growing trend of crime."]
   "Default" ["Never let facts get in the way of our story."]
   "Shaper" ["They have to be crazy, they can't just be eccentric."]}
  "PT Untaian: Life's Building Blocks"
- {"Default" ["The Looming Future."]}
+ {"Anarch" ["Why should you get to stand in the way of the best structure ever made?"]
+  "Criminal" ["Perhaps my third most cutthroat audience."]
+  "Default" ["We are creating the best bridge to the stars there will ever be."]
+  "Shaper" ["If your favourite fun fact isn't true, make it so."]}
  "Saraswati Mnemonics: Endless Exploration"
  {"Anarch" ["Mnemonics Now Erase Man’s Oldest Nemesis, Insufficient Cerebral Storage"]
   "Criminal" ["Every Bad Runner Deserves Cyber Knives"]
@@ -491,7 +505,10 @@
  {"Default"
   ["Our dynamic structures have suffered worse than this. By the time they realized what they are dealing with we'll be far beyond them"]}
  "Synapse Global: Faster than Thought"
- {"Default" ["Every Impulse Monitored."]}
+ {"Anarch" ["Can you not cause outages! People love their streams."]
+  "Criminal" ["The system flagged some possible illicit activity, make sure someone follows that up."]
+  "Default" ["If you have nothing to hide, why are you hiding?"]
+  "Shaper" ["You don't build the best network in the world by hacking together spare parts."]}
  "SYNC: Everything, Everywhere"
  {"Anarch"
   ["\"Information wants to be free\"? So does snow in an avalanche - watch out where you tread."]
@@ -539,7 +556,9 @@
   ["We have noticed some disruptions. Soon they will discover that the world is not so kind to those who step out of line."]}
  "The Zwicky Group: Invisible Hands"
  {"Anarch" ["Even your light, your destiny has been laid out so clearly by Plutus."]
-  "Default" ["Action at a distance." "Say its name, Sibling."]}
+  "Criminal" ["The blind walk within light they cannot see."]
+  "Default" ["Action at a distance." "Say its name, Sibling."]
+  "Shaper" ["A tree of bright paths, but so many end soon."]}
  "Thule Subsea: Safety Below"
  {"Anarch"
   ["You don't need to worry, just accept the world the way we have made it."]
