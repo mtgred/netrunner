@@ -1,13 +1,14 @@
 (ns nr.new-game
   (:require
-    [jinteki.utils :refer [str->int descriptions]]
+    [jinteki.utils :refer [str->int descriptions slug->format]]
     [jinteki.preconstructed :refer [all-matchups matchup-by-key]]
     [nr.appstate :refer [app-state]]
     [nr.auth :refer [authenticated] :as auth]
     [jinteki.i18n :refer [tr tr-format tr-side tr-element tr-span]]
-    [nr.utils :refer [cond-button focus-on-mount precon-decklist-links slug->format]]
+    [nr.utils :refer [cond-button focus-on-mount]]
     [nr.ws :as ws]
-    [reagent.core :as r]))
+    [reagent.core :as r]
+    [views.utils :refer [precon-decklist-links]]))
 
 (def new-game-keys
   [:allow-spectator

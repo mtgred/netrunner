@@ -4,37 +4,22 @@
    [nr.gameboard.actions :refer [concede mute-spectators]]
    [nr.gameboard.replay :refer [set-replay-side]]
    [nr.lobby :refer [filter-games leave-game]]
-   [nr.player-view :refer [player-view]]
    [jinteki.i18n :refer [tr tr-span]]
    [nr.ws :as ws]
    [nr.zoom :as zoom]
-   [reagent.core :as r]))
+   [reagent.core :as r]
+   [views.status-bar :as status-bar :refer [in-game-buttons]]))
 
 (defn current-game-count [user games connected?]
   (r/with-let [c (r/track (fn [] (count (filter-games @user @games (:visible-formats @app-state)))))]
-    [:div.float-right
-     [tr-span [:nav_game-count] {:cnt @c}]
-     (when (not @connected?)
-       [:a.reconnect-button {:on-click #(ws/chsk-reconnect!)} [tr-span [:game_attempt-reconnect "Attempt reconnect"]]])]))
+    [status-bar/game-count {:on (fn [_] {:on-click #(ws/chsk-reconnect!)})} @c @connected?]))
 
-(defn in-game-buttons [user current-game gameid]
-  (when (and (:started @current-game)
-             (not= "local-replay" @gameid))
-    (let [user-id (-> @user :_id)
-          is-player (some #(= user-id (-> % :user :_id)) (:players @current-game))]
-      [:div.float-right
-       (when is-player
-         [:a.concede-button {:on-click #(concede)}
-          [tr-span [:game_concede "Concede"]]])
-       [:a.leave-button {:on-click #(leave-game)}
-        (if (:replay @current-game)
-          [tr-span [:game_leave-replay "Leave replay"]]
-          [tr-span [:game_leave "Leave game"]])]
-       (when is-player
-         [:a.mute-button {:on-click #(mute-spectators)}
-          (if (:mute-spectators @current-game)
-            [tr-span [:game_unmute "Unmute spectators"]]
-            [tr-span [:game_mute "Mute spectators"]])])])))
+(def ^:private in-game-ctx
+  {:on (fn [element]
+         {:on-click (case element
+                      :concede #(concede)
+                      :leave-game #(leave-game)
+                      :mute-spectators #(mute-spectators))})})
 
 (defn replay-and-spectator-buttons [gameid]
   (when (not (nil? @gameid))
@@ -55,14 +40,7 @@
 
 (defn spectator-list [current-game]
   (when-let [game @current-game]
-    (when (:started game)
-      (let [c (count (:spectators game))]
-        (when (pos? c)
-          [:div.spectators-count.float-right [tr-span [:game_spec-count] {:cnt c}]
-           [:div.blue-shade.spectators
-            (for [p (:spectators game)]
-              ^{:key (get-in p [:user :_id])}
-              [player-view p])]])))))
+    [status-bar/spectator-list game]))
 
 (defn status []
   (r/with-let [user (r/cursor app-state [:user])
@@ -71,8 +49,13 @@
                current-game (r/cursor app-state [:current-game])
                connected? (r/cursor app-state [:connected])]
     [:div
-     [zoom/zoom-controls]
+     [status-bar/zoom-controls {:on (fn [element]
+                                      {:on-click (case element
+                                                   :zoom-out zoom/zoom-out!
+                                                   :zoom-reset zoom/reset-zoom!
+                                                   :zoom-in zoom/zoom-in!)})}
+      (zoom/current-zoom)]
      [current-game-count user games connected?]
-     [in-game-buttons user current-game gameid]
+     [in-game-buttons in-game-ctx @user @current-game @gameid]
      [replay-and-spectator-buttons gameid]
      [spectator-list current-game]]))

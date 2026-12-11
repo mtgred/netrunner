@@ -10,6 +10,7 @@
    [ring.middleware.keyword-params :refer [wrap-keyword-params]]
    [ring.middleware.params :refer [wrap-params]]
    [ring.middleware.session :refer [wrap-session]]
+   [ring.middleware.session.memory :refer [memory-store]]
    [ring.middleware.stacktrace :refer [wrap-stacktrace]]
    [ring.util.response :refer [resource-response]]
    [reitit.middleware :as middleware]
@@ -21,6 +22,7 @@
    [web.decks :as decks]
    [web.game-api :as game-api]
    [web.pages :as pages]
+   [web.pages.next.routes :refer [mpa-routes]]
    [web.stats :as stats]
    [web.tournament :as tournament]
    [web.prizes :as prizes]
@@ -30,12 +32,12 @@
 
 (def paths ["" "chat" "cards" "deckbuilder" "play" "help" "account" "stats" "about" "tournament" "admin" "users" "prizes"])
 
-(defn base-routes []
+(defn spa-routes []
   (ring/router
     (mapv (fn [path] [(str "/" path) {:get pages/index-page :middleware [wrap-anti-forgery]}]) paths)))
 
 (comment
-  ((ring/ring-handler (base-routes)) {:request-method :get :uri "/"})
+  ((ring/ring-handler (spa-routes)) {:request-method :get :uri "/"})
   )
 
 ;; Taken from puppetlabs/ring-middleware
@@ -150,8 +152,8 @@
     (apply merge (map r/options routes))))
 
 (comment
-  (r/routes (merge-routes (base-routes) (api-routes)))
-  ((ring/ring-handler (merge-routes (base-routes) (api-routes))) {:request-method :get :uri "/play"})
+  (r/routes (merge-routes (spa-routes) (api-routes) (mpa-routes)))
+  ((ring/ring-handler (merge-routes (spa-routes) (api-routes) (mpa-routes))) {:request-method :get :uri "/play"})
   )
 
 (defn make-default-routes []
@@ -183,9 +185,9 @@
                    (assoc :system/ws-config (:web/ws system))
                    (handler))))}))
 
-(defn make-middleware [system]
+(defn make-middleware [system session-store]
   {:middleware [wrap-return-favicon
-                wrap-session
+                [wrap-session {:store session-store}]
                 wrap-content-type
                 ;; Removed to allow reset password flow to work
                 ;; wrap-anti-forgery
@@ -196,17 +198,24 @@
                 [wrap-system system]
                 auth/wrap-user]})
 
-(defn make-app [system]
-  (ring/ring-handler
-    (merge-routes (base-routes) (api-routes))
-    (make-default-routes)
-    (make-middleware system)))
+(defn make-app
+  "The site's handler. In dev it's rebuilt for every request, so a new or changed route shows
+  without a restart, and the sessions are kept."
+  [{:keys [server-mode] :as system}]
+  (let [session-store (memory-store)
+        app #(ring/ring-handler
+               (merge-routes (spa-routes) (api-routes) (mpa-routes))
+               (make-default-routes)
+               (make-middleware system session-store))]
+    (if (= "dev" server-mode)
+      (ring/reloading-ring-handler app)
+      (app))))
 
 (defn make-dev-app [system]
   (ring/ring-handler
-    (merge-routes (base-routes) (api-routes))
+    (merge-routes (spa-routes) (api-routes) (mpa-routes))
     (make-default-routes)
-    (update (make-middleware system) :middleware #(vec (cons wrap-stacktrace %)))))
+    (update (make-middleware system (memory-store)) :middleware #(vec (cons wrap-stacktrace %)))))
 
 (comment
   ((make-app nil) {:request-method :get :uri "/chat/config"})

@@ -3,14 +3,14 @@
             [jinteki.utils :refer [clamp]]
             [nr.appstate :refer [app-state]]
             [nr.gameboard.card-preview :refer [zoom-channel]]
-            [nr.gameboard.diagrams :refer [run-timing-pane turn-timing-pane]]
             [nr.gameboard.log :refer [log-pane]]
             [nr.gameboard.pane-size :refer [resize-card-zoom reset-pane-size! set-pane-size!]]
             [nr.gameboard.replay :refer [notes-pane notes-shared-pane]]
             [nr.gameboard.state :refer [game-state]]
             [nr.gameboard.settings :refer [settings-pane]]
             [jinteki.i18n :refer [tr-span]]
-            [reagent.core :as r]))
+            [reagent.core :as r]
+            [views.gameboard.diagrams :refer [run-timing-pane turn-timing-pane]]))
 
 (defonce loaded-tabs (r/atom {}))
 (defonce available-tabs
