@@ -123,8 +123,8 @@
   [type content]
   [:div {:class (str "toast toast-" type)
          :aria-live "polite"
-         :data-init "nr.toast.show(el)"
-         :data-on:click "nr.toast.hide(el)"}
+         :data-init "@toastShow()"
+         :data-on:click "@toastHide()"}
    [:div.toast-message content]])
 
 (defn sse-response
@@ -149,6 +149,8 @@
                              (.lastModified (io/file "resources/public/lib/js/mpa.js"))
                              @frontend-version)))
 
+(def ^:private datastar-url "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js")
+
 (def ^:private init-js
   (str "nr.init(" (json/generate-string {:zoomMin zoom-min :zoomMax zoom-max :zoomDefault zoom-default :zoomStep zoom-step}) ")"))
 
@@ -170,7 +172,7 @@
           [:script {:src (script server-mode)}]
           [:script (h/raw init-js)]
           [:style "@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }"]
-          [:script {:type "module" :src "https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"}]]
+          [:script {:type "module"} (h/raw (str "import * as datastar from '" datastar-url "'; nr.register(datastar)"))]]
          [:body
           [:div#sente-csrf-token {:style {:display "hidden"}
                                   :data-csrf-token (force anti-forgery/*anti-forgery-token*)}]

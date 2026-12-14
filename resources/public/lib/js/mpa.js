@@ -1,8 +1,9 @@
-// Browser behaviour of the /next pages, as window.nr.
+// Browser behaviour of the /next pages, as Datastar actions: an attribute calls one as @name(),
+// see actions below. A data-* attribute holds $signals and @actions, with a line of glue at most.
+// Actions can't read signals: an attribute passes the values they need.
 //
-// A data-* attribute holds what needs Datastar: $signals and @actions, with a line of glue at most.
-// DOM work and state kept between events go here, as functions that take and return values.
-// They can't read signals or call actions, which exist only in Datastar expressions.
+// window.nr has only what runs outside Datastar: init in <head>, register when Datastar loads, and
+// sounds for the server's scripts.
 window.nr = (() => {
   let settings;
 
@@ -57,14 +58,17 @@ window.nr = (() => {
   let zoomRequest;
 
   const cardZoom = {
-    // Call when asking for a zoom. Returns the AbortController its request takes.
+    // Call when asking for a zoom. Returns the options of its request, which ends the one before.
     start() {
       zoomRequest?.abort();
       zoomRequest = new AbortController();
       document.querySelector('.card-zoom').classList.add('fade');
       document.querySelector('.right-pane > .implementation')?.remove();
-      return zoomRequest;
+      return { requestCancellation: zoomRequest, retry: 'never' };
     },
+    // The card title under the mouse, as the SPA's card-preview-mouse-over finds it.
+    title: ({ target }) =>
+      target.dataset?.cardTitle || (target.tagName === 'BUTTON' && target.firstChild?.dataset?.cardTitle),
     clear() {
       zoomRequest?.abort();
       const el = document.querySelector('.card-zoom');
@@ -158,6 +162,24 @@ window.nr = (() => {
     el.dataset.i18nParamTimestamp = time;
   };
 
+  // Hides the card image el while it doesn't load, so the card's name under it shows.
+  const cardImg = (el) => {
+    const hide = () => { el.style.display = 'none'; };
+    el.addEventListener('error', hide);
+    el.addEventListener('load', () => el.style.display === 'none' && el.removeAttribute('style'));
+    if (el.complete && !el.naturalWidth) hide();
+  };
+
+  // A log line's time, in the browser's time zone, as the SPA shows it.
+  const logTime = (ms) => '[' + new Date(ms).toLocaleTimeString().replace(/\s\w*/g, '') + ']';
+
+  // Clicks el on Enter down or Space up, as a button does. The click has the key's shift.
+  const keyClick = (evt, el) => {
+    if (evt.key === (evt.type === 'keydown' ? 'Enter' : ' ')) {
+      el.dispatchEvent(new MouseEvent('click', { shiftKey: evt.shiftKey }));
+    }
+  };
+
   // Sounds.
   const sounds = {
     // Plays the sounds named, as nr.sounds' play-sfx does. volume is 0 to 1.
@@ -183,18 +205,107 @@ window.nr = (() => {
     },
   };
 
+  // Datastar's actions, set by register: get and post send requests.
+  let datastar;
+
+  // The URL that sends edn, as text, to path: the handler reads it with ds/data.
+  const url = (path, edn) => (edn == null ? path : path + '?a=' + encodeURIComponent(edn));
+
+  // The options of a request that changes something.
+  const csrf = () => ({ headers: { 'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken } });
+
+  const send = (ctx, path, edn, opts) => datastar.post(ctx, url(path, edn), { ...csrf(), ...opts });
+  const getZoom = (ctx, edn) => datastar.get(ctx, url('/next/game/zoom', edn), cardZoom.start());
+  const saveSize = (ctx, width, top) =>
+    send(ctx, '/next/game/page', `{:options {:log-width ${width}, :log-top ${top}}}`);
+
+  // Each gets Datastar's ctx, with the element el and the event evt, then the attribute's args.
+  const actions = {
+    // POSTs edn, EDN text, to path. opts are more options of Datastar's @post. ds/post writes it.
+    send,
+
+    // A click on the card of el's data-card.
+    cardClick: (ctx) =>
+      send(ctx, '/next/game/card', `{:card ${ctx.el.dataset.card}, :shift ${ctx.evt.shiftKey}}`),
+    // A drop area gets the card, unless move is false: the identity can be dragged, not moved.
+    cardDragStart({ el, evt }, move = true) {
+      evt.target.classList.add('dragged');
+      if (move) evt.dataTransfer.setData('card', el.dataset.card);
+    },
+    cardDragEnd: ({ evt }) => evt.target.classList.remove('dragged'),
+    cardImg: ({ el }) => cardImg(el),
+    // Clicks el on Enter down or Space up, as a button does.
+    keyClick: ({ el, evt }) => keyClick(evt, el),
+
+    // A drop area el, with the server of its data-server.
+    dropEnter: ({ evt }) => evt.target.classList.add('dragover'),
+    dropLeave: ({ evt }) => evt.target.classList.remove('dragover'),
+    dropOver: ({ evt }) => evt.preventDefault(),
+    dropCard(ctx) {
+      actions.dropLeave(ctx);
+      const card = ctx.evt.dataTransfer.getData('card');
+      const server = JSON.stringify(ctx.el.dataset.server);
+      if (card) send(ctx, '/next/game/action', `{:command "move", :args {:server ${server}, :card ${card}}}`);
+    },
+
+    // The card zoom. zoom shows the one of edn, EDN text that zoom-handler reads.
+    zoom: getZoom,
+    // The card of el's data-card and data-title.
+    zoomCard: (ctx) =>
+      getZoom(ctx, `{:card ${ctx.el.dataset.card}, :title ${JSON.stringify(ctx.el.dataset.title)}}`),
+    // The card title under the mouse, if any.
+    zoomTitle(ctx) {
+      const title = cardZoom.title(ctx.evt);
+      if (title) getZoom(ctx, `{:title ${JSON.stringify(title)}}`);
+    },
+    zoomTitleOut: ({ evt }) => cardZoom.title(evt) && cardZoom.clear(),
+    zoomClear: () => cardZoom.clear(),
+
+    // A resize handle of the right pane. width and top are the default size, which a double press
+    // sets. A drag shows the handle's card, if it has one, and keeps the size it leaves.
+    paneDown(ctx, width, top) {
+      if (pane.down(ctx.evt, ctx.el)) actions.paneReset(ctx, width, top);
+      else if (ctx.el.dataset.card) actions.zoomCard(ctx);
+    },
+    // dir is the handle's: w, n or nw.
+    paneMove: ({ evt }, dir) => pane.move(evt, dir),
+    paneUp(ctx) {
+      const size = pane.up();
+      if (size) saveSize(ctx, ...size);
+    },
+    paneCancel: () => pane.up(),
+    paneReset(ctx, width, top) {
+      pane.size(width, top);
+      saveSize(ctx, width, top);
+    },
+
+    // The zoom of the page, in the controls el.
+    pageZoomIn: ({ el }) => zoom.step(el, 1),
+    pageZoomOut: ({ el }) => zoom.step(el, -1),
+    pageZoomReset: () => zoom.reset(),
+    pageZoomControls: () => zoom.controls(),
+
+    // The game timer el, see timer.tick for opts.
+    timerTick: ({ el }, opts) => timer.tick(el, opts),
+    timerToggle: ({ el }) => timer.toggle(el),
+    localTime: ({ el }) => localTime(el),
+    logTime: (ctx, ms) => logTime(ms),
+
+    toastShow: ({ el }) => toast.show(el),
+    toastHide: ({ el }) => toast.hide(el),
+  };
+
   return {
     // Runs in <head>, so the page shows zoomed.
     init(s) {
       settings = s;
       applyZoom(zoomOf());
     },
-    zoom,
-    cardZoom,
-    pane,
-    timer,
-    localTime,
+    // Adds the actions to Datastar, its module. It runs before Datastar reads the page.
+    register(module) {
+      datastar = module.actions;
+      for (const [name, apply] of Object.entries(actions)) module.action({ name, apply });
+    },
     sounds,
-    toast,
   };
 })();

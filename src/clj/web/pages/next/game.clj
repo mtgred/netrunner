@@ -8,7 +8,6 @@
   (:require
    [cheshire.core :as json]
    [clojure.core.async :as async]
-   [clojure.edn :as edn]
    [clojure.string :as str]
    [game.core.card :refer [get-card identity?]]
    [game.core.diffs :as diffs]
@@ -17,7 +16,6 @@
    [jinteki.i18n :refer [tr tr-element tr-span]]
    [jinteki.settings :as settings]
    [jinteki.sounds :refer [new-sounds pick-sound]]
-   [ring.util.codec :refer [url-encode]]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [starfederation.datastar.clojure.api :as d*]
    [taoensso.timbre :as timbre]
@@ -62,7 +60,7 @@
   "The browser formats the time, in its time zone, as the SPA does."
   [timestamp]
   (when timestamp
-    [:span {:data-text (str "'[' + new Date(" (inst-ms timestamp) ").toLocaleTimeString().replace(/\\s\\w*/g, '') + ']'")}]))
+    [:span {:data-text (str "@logTime(" (inst-ms timestamp) ")")}]))
 
 (defonce ^:private page-states (atom {}))
 
@@ -97,7 +95,7 @@
   [command args]
   (ds/post "/next/game/action" {:command command :args (command-args args)}))
 
-(def ^:private shift-key (ds/js "evt.shiftKey"))
+(def ^:private shift-key (ds/js-edn "evt.shiftKey"))
 
 (defn- post-menu
   "JS that changes the open card menu, then sends command, if any. The menu closes, unless keep,
@@ -120,51 +118,46 @@
            deck? {:command "close-deck"}
            msg {:command "system-msg" :args {:msg msg}})))
 
-(defn- zoom-get
-  "JS that shows the zoom the server renders for query-js, a JS expression of the query string.
-  Only the last zoom asked for shows."
-  [query-js]
-  (str "@get('/next/game/zoom?' + " query-js ", {requestCancellation: nr.cardZoom.start(), retry: 'never'})"))
+(def ^:private zoom-clear "@zoomClear()")
 
-(def ^:private zoom-clear "nr.cardZoom.clear()")
-
-(defn- card-query
-  "The zoom-handler query of a card."
+(defn- card-data
+  "Attrs with the keys the server finds the card by, for the element's handlers to send."
   [card]
-  (str "c=" (url-encode (pr-str (card-menus/card-for-click card)))
-       "&title=" (url-encode (or (:title card) (:printed-title card) ""))))
+  {:data-card (ds/edn (card-menus/card-for-click card))})
+
+(defn- zoom-data
+  "Attrs with what the server finds the card to zoom by, for @zoomCard()."
+  [card]
+  (assoc (card-data card) :data-title (or (:title card) (:printed-title card) "")))
 
 (defn- card-zoom-attrs
   "Hover zoom attrs, as the SPA's put-game-card-in-channel on enter and a false zoom on leave."
   [card zoom? pin-zoom?]
-  (merge (when zoom? {:data-on:mouseenter (zoom-get (str "'" (card-query card) "'"))})
+  (merge (when zoom? (assoc (zoom-data card) :data-on:mouseenter "@zoomCard()"))
          (when-not pin-zoom? {:data-on:mouseleave zoom-clear})))
 
-(def ^:private reset-pane-size
-  (let [size (select-keys (settings/defaults) [:log-width :log-top])]
-    (str "(nr.pane.size(" (:log-width size) ", " (:log-top size) "), " (post-page {:options size}) ")")))
+(defn- pane-action
+  "JS of the mpa.js action name, which takes the right pane's default size."
+  [action]
+  (let [{:keys [log-width log-top]} (settings/defaults)]
+    (str "@" action "(" log-width ", " log-top ")")))
 
 (defn- resize-handle
   "The SPA's right pane resize handle for dir, :w, :n or :nw. Dragging shows the runner-id card in
   the zoom, and a double press resets the size."
   [dir runner-id]
-  [:div {:class ["resize-handle" (str "resize-handle-" (name dir))]
-         :data-on:pointerdown (str "nr.pane.down(evt, el) ? " reset-pane-size " : "
-                                   (if runner-id (zoom-get (str "'" (card-query runner-id) "'")) "null"))
-         :data-on:pointermove (str "nr.pane.move(evt, '" (name dir) "')")
-         :data-on:pointerup (str "const size = nr.pane.up(); size && "
-                                 (post-page {:options {:log-width (ds/js "size[0]") :log-top (ds/js "size[1]")}}))
-         :data-on:pointercancel "nr.pane.up()"}])
-
-(def ^:private hovered-title
-  "The card title under the mouse, as the SPA's card-preview-mouse-over finds it."
-  "(evt.target.dataset?.cardTitle || (evt.target.tagName === 'BUTTON' && evt.target.firstChild?.dataset?.cardTitle))")
+  [:div (merge {:class ["resize-handle" (str "resize-handle-" (name dir))]
+                :data-on:pointerdown (pane-action "paneDown")
+                :data-on:pointermove (str "@paneMove('" (name dir) "')")
+                :data-on:pointerup "@paneUp()"
+                :data-on:pointercancel "@paneCancel()"}
+               (when runner-id (zoom-data runner-id)))])
 
 (defn- title-zoom-attrs
   "Hover zoom attrs for the card titles in an element, as the SPA's card-preview-mouse-over and out."
   [pin-zoom?]
-  (merge {:data-on:mouseover (str hovered-title " && " (zoom-get (str "'title=' + encodeURIComponent(" hovered-title ")")))}
-         (when-not pin-zoom? {:data-on:mouseout (str hovered-title " && " zoom-clear)})))
+  (merge {:data-on:mouseover "@zoomTitle()"}
+         (when-not pin-zoom? {:data-on:mouseout "@zoomTitleOut()"})))
 
 (def ^:private say
   "JS that sends the chat input's text. It's a browser-only signal, so it goes as the payload."
@@ -184,8 +177,8 @@
   "Handler attrs for an element that clicks, Enter and Space activate."
   [js]
   {:data-on:click js
-   :data-on:keydown (str "evt.key === 'Enter' && " js)
-   :data-on:keyup (str "evt.key === ' ' && " js)})
+   :data-on:keydown "@keyClick()"
+   :data-on:keyup "@keyClick()"})
 
 (def ^:private ^:dynamic *missing*
   "Called with a view element that has no handler here, and so renders without one. Logs it, once.
@@ -207,22 +200,20 @@
                                               ".observe(el, {childList: true, subtree: true})")}
                              (title-zoom-attrs pin-zoom?))
         :button-pane (title-zoom-attrs pin-zoom?)
-        :card (let [[card {:keys [disable-click draggable? zoom?]}] args]
-                (merge (card-zoom-attrs card zoom? pin-zoom?)
-                       (when (and player? (not disable-click))
-                         (activate (ds/post "/next/game/card" {:card (card-menus/card-for-click card) :shift shift-key})))
-                       (when (and player? draggable?)
+        :card (let [[card {:keys [disable-click draggable? zoom?]}] args
+                    click? (and player? (not disable-click))
+                    drag? (and player? draggable?)]
+                (merge (when (or click? drag?) (card-data card))
+                       (card-zoom-attrs card zoom? pin-zoom?)
+                       (when click? (activate "@cardClick()"))
+                       (when drag?
                          {:draggable true
-                          :data-on:dragstart (str "evt.target.classList.add('dragged')"
-                                                  (when-not (identity? card)
-                                                    (str "; evt.dataTransfer.setData('card', " (json/generate-string (pr-str (command-card card))) ")")))
-                          :data-on:dragend "evt.target.classList.remove('dragged')"})))
-        :drop-area (let [[server] args]
-                     {:data-on:drop (str "evt.target.classList.remove('dragover'); evt.dataTransfer.getData('card') && "
-                                         (post-action "move" {:server server :card (ds/js-edn "evt.dataTransfer.getData('card')")}))
-                      :data-on:dragenter "evt.target.classList.add('dragover')"
-                      :data-on:dragleave "evt.target.classList.remove('dragover')"
-                      :data-on:dragover "evt.preventDefault()"})
+                          :data-on:dragstart (if (identity? card) "@cardDragStart(false)" "@cardDragStart()")
+                          :data-on:dragend "@cardDragEnd()"})))
+        :drop-area {:data-on:drop "@dropCard()"
+                    :data-on:dragenter "@dropEnter()"
+                    :data-on:dragleave "@dropLeave()"
+                    :data-on:dragover "@dropOver()"}
         :card-zoom (let [[card] args]
                      (card-zoom-attrs card true pin-zoom?))
         :decklist-card (title-zoom-attrs pin-zoom?)
@@ -238,12 +229,12 @@
                       {:data-on:mouseover (str "$_chatHi = " i)
                        :data-on:click (choose-completion "el.parentElement" "el.parentElement.dataset.autosend != null" true)})
         :set-option (let [[k from] args]
-                      {:data-on:change (post-page {:options {k (ds/js (case from
-                                                                          :checked "el.checked"
-                                                                          :value "el.value"
-                                                                          :high-res "el.checked ? 'high' : 'default'"))}})})
+                      {:data-on:change (post-page {:options {k (case from
+                                                                 :checked (ds/js-edn "el.checked")
+                                                                 :value (ds/js "el.value")
+                                                                 :high-res (ds/js "el.checked ? 'high' : 'default'"))}})})
         :save-options {:data-on:click (post-page {:save-options true})}
-        :reset-pane-size {:data-on:click reset-pane-size}
+        :reset-pane-size {:data-on:click (pane-action "paneReset")}
         :show-decklists {:data-on:click (post-page {:display-decklists (not display-decklists)})}
         :start-ident (let [[op?] args]
                        {:data-on:click (post-page {:op-quote? op?})})
@@ -258,9 +249,7 @@
         :popup-close (let [[id msg shuffle? deck?] args]
                        {:data-on:click__stop (post-page (close-popup id msg shuffle? deck?))})
         :card-img {:data-preserve-attr "style"
-                   :data-init "el.complete && !el.naturalWidth && (el.style.display = 'none')"
-                   :data-on:error "el.style.display = 'none'"
-                   :data-on:load "el.style.display === 'none' && el.removeAttribute('style')"}
+                   :data-init "@cardImg()"}
         :card-icon (let [[source-cid] args]
                      {:data-on:mouseenter (post-page {:icon-hovered source-cid})
                       :data-on:mouseleave (post-page {:icon-hovered nil})})
@@ -293,7 +282,7 @@
             :stat-change (let [[k delta] args]
                            {:data-on:click (post-action "change" {:key k :delta delta})})
             :gameplay-option (let [[k] args]
-                               {:data-on:change (post-action "set-property" {:key k :value (ds/js "el.checked")})})
+                               {:data-on:change (post-action "set-property" {:key k :value (ds/js-edn "el.checked")})})
             :start-choice (let [[eid uuid] args]
                             {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
             :say (let [[message] args]
@@ -308,7 +297,7 @@
                       {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
             :submit-number {:data-on:click (post-action "choice" {:eid eid :choice (ds/js "parseInt(document.getElementById('credit').value, 10)")})}
             :submit-on-enter (let [[selector] args]
-                               {:data-on:keyup (str "evt.key === 'Enter' && document.querySelector('" selector "').click()")})
+                               {:data-on:keyup (str "if (evt.key === 'Enter') document.querySelector('" selector "').click()")})
             :select-card (let [[card] args]
                            {:data-on:click (post-action "select" {:card card :eid eid :shift-key-held shift-key})})
             :bad-pub {:data-on:click (post-action "bad-pub-choice" {:eid eid :shift-key-held shift-key})}
@@ -527,14 +516,14 @@
   [resource t]
   (update (tr-element :span.float-center resource {:timestamp (str t)}) 1 assoc
           :data-ignore-morph ""
-          :data-init "nr.localTime(el)"))
+          :data-init "@localTime()"))
 
 (defn- game-timer
   "The SPA's time-remaining when there's a timer of minutes, else its match-duration, ticking in the
   browser."
   [start-date minutes]
   (let [start-ms (inst-ms start-date)
-        tick (str "nr.timer.tick(el, "
+        tick (str "@timerTick("
                   (json/generate-string
                     (if minutes
                       {:end (+ start-ms (* minutes 60000))
@@ -544,7 +533,7 @@
                        :minutes (layout/html [tr-span [:game_minutes "m:"]])
                        :seconds (layout/html [tr-span [:game_seconds "s"]])}))
                   ")")
-        toggle "nr.timer.toggle(el)"]
+        toggle "@timerToggle()"]
     [:<>
      [:span.pm {:data-on:click toggle :data-ignore-morph ""} "-"]
      [:span {:data-on:click toggle :data-ignore-morph "" :data-on-interval tick}
@@ -612,9 +601,9 @@
 (def ^:private status-ctx
   {:on (fn [element]
          (when-let [js (case element
-                         :zoom-out "nr.zoom.step(el, -1)"
-                         :zoom-reset "nr.zoom.reset()"
-                         :zoom-in "nr.zoom.step(el, 1)"
+                         :zoom-out "@pageZoomOut()"
+                         :zoom-reset "@pageZoomReset()"
+                         :zoom-in "@pageZoomIn()"
                          (:concede :leave-game :mute-spectators) (ds/post "/next/game/status" {:event element})
                          (*missing* element))]
            {:data-on:click js}))})
@@ -636,7 +625,7 @@
   [:div#status
    [:div
     (let [[tag & children] (zoom-controls status-ctx settings/zoom-default)]
-      (into [tag {:data-ignore-morph "" :data-init "nr.zoom.controls()"}] children))
+      (into [tag {:data-ignore-morph "" :data-init "@pageZoomControls()"}] children))
     (game-count status-ctx (game-count-of viewer) true)
     (in-game-buttons status-ctx viewer lobby nil)
     (spectator-list (lobby/lobby-summary lobby true))]])
@@ -885,25 +874,25 @@
                (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
 
 (defn zoom-handler
-  "The zoomed card, as the SPA's zoom-channel gets it: the card with keys c in the game the user
-  sees, merged into the card titled title, or only that card. img-side=false shows it as the
-  other one of image and text than the :card-zoom option."
-  [{user :user {:keys [c title img-side]} :params :as request}]
+  "The zoomed card, as the SPA's zoom-channel gets it: the card with keys :card in the game the user
+  sees, merged into the card titled :title, or only that card. An :img-side of false shows it as
+  the other one of image and text than the :card-zoom option."
+  [{user :user :as request}]
   (if-let [{:keys [lobby] :as game} (user-game user)]
     (let [{:keys [ctx gs]} (game-view user game (diffs/public-states (:state lobby)))
           all-cards (cards-and-flips @cards/all-cards)
-          card (some->> c edn/read-string (find-card gs))
+          {:keys [title img-side] :as data} (ds/data request)
+          card (some->> (:card data) (find-card gs))
           card (if card
                  (merge (get all-cards (or (:title card) (:printed-title card))) card)
                  (get all-cards title))
-          img-side? (not= "false" img-side)
-          query (str "c=" (url-encode (or c "")) "&title=" (url-encode (or title "")))
+          img-side? (not (false? img-side))
           {:keys [options]} ctx
           zoom-ctx (assoc ctx
                           :all-cards @cards/all-cards
                           :on (fn [element & _]
                                 (case element
-                                  :zoom-flip {:data-on:click (zoom-get (str "'" query "&img-side=" (not img-side?) "'"))}
+                                  :zoom-flip {:data-on:click (str "@zoom(" (ds/template (assoc (select-keys data [:card :title]) :img-side (not img-side?))) ")")}
                                   :zoom-unpin {:data-on:click zoom-clear}
                                   :zoom-img nil
                                   (*missing* element))))]
