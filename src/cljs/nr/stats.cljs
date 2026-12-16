@@ -9,8 +9,7 @@
    [nr.utils :refer [card-patterns set-scroll-top]]
    [nr.ws :as ws]
    [reagent.core :as r]
-   [views.stats :as view]
-   [views.utils :refer [faction-icon]]))
+   [views.stats :as view]))
 
 (def state (r/atom {:games nil}))
 
@@ -58,8 +57,6 @@
     (fn [_]
       (go (let [result (<! (DELETE "/profile/stats/user"))]
             (swap! app-state assoc :stats result))))))
-
-(def faction-icon-memo (memoize faction-icon))
 
 (defn fetch-log [state game]
   (go (let [{:keys [status json]} (<! (GET (str "/profile/history/" (:gameid game))))]
