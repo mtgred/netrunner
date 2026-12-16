@@ -1,5 +1,6 @@
 (ns web.pages.next.game-test
   (:require
+   [cheshire.core :as json]
    [clojure.test :refer [deftest is testing]]
    [game.core :as core]
    [game.core.diffs :as diffs]
@@ -8,7 +9,9 @@
    [hiccup2.core :as h]
    [views.gameboard.card-menus :as card-menus]
    [web.pages.next.game :as game]
-   [web.pages.next.layout :as layout]))
+   [web.pages.next.layout :as layout]
+   [web.pages.next.replay :as replay]
+   [web.stats :as stats]))
 
 (def ^:private players
   {:corp {:hand ["Ice Wall" "Enigma" "PAD Campaign" "Hostile Takeover"] :deck [(tf/qty "Hedge Fund" 5)] :credits 20}
@@ -83,3 +86,39 @@
     (testing (str scene " " state-key)
       (is (= side (with-bindings {#'game/*missing* #(throw (ex-info "No MPA handler for view element" {:element %}))}
                     (:side (board scene game state-key viewer))))))))
+
+(defn- replay-record
+  "A replay of a short game, as the database has it."
+  []
+  (let [state (board-game)]
+    (tf/run-empty-server state :hq)
+    (json/parse-string (stats/generate-replay state) true)))
+
+(deftest every-replay-step-renders
+  (let [viewer {:_id "replay" :username "Test Replay Viewer"}
+        session (replay/start! nil viewer (replay-record) "local-replay" nil)
+        act! #(replay/act! (:username viewer) session % (fn []))]
+    (try
+      (doseq [side [:spectator :corp :runner]]
+        (act! {:action :side :side side})
+        (act! {:action :jump :n 0})
+        (loop [n 0]
+          (testing (str side " step " n)
+            (let [view (#'game/game-view viewer {:replay session} nil)
+                  html (with-bindings {#'game/*missing* #(throw (ex-info "No MPA handler for view element" {:element %}))}
+                         (str (h/html (layout/expand (#'game/render view (get-in view [:gs :log]))))))]
+              (is (= side (get-in view [:gs :side])))
+              (is (re-find #"id=\"timeline\"" html))))
+          (act! {:action :step-forward})
+          (let [n' (:n (:status (replay/view session)))]
+            (when (not= n n') (recur n')))))
+      (testing "notes are kept by step, and notes sent from another step are dropped"
+        (act! {:action :jump :n 1})
+        (let [at (:notes-at (replay/view session))]
+          (act! {:action :notes :at at :field :click :text "a click"})
+          (act! {:action :jump :n 2})
+          (is (= "" (get-in (replay/view session) [:notes :click])))
+          (act! {:action :notes :at at :field :click :text "late"})
+          (act! {:action :jump :n 1})
+          (is (= "a click" (get-in (replay/view session) [:notes :click])))))
+      (finally (replay/end! (:username viewer))))))

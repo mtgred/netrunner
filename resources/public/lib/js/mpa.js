@@ -173,6 +173,19 @@ window.nr = (() => {
   // A log line's time, in the browser's time zone, as the SPA shows it.
   const logTime = (ms) => '[' + new Date(ms).toLocaleTimeString().replace(/\s\w*/g, '') + ']';
 
+  // The SPA's scroll-timeline: keeps the replay timeline el's active step in its middle.
+  const timeline = (el) => {
+    const center = () => {
+      const step = el.querySelector('.active-step');
+      if (!step) return;
+      const s = step.getBoundingClientRect();
+      const t = el.getBoundingClientRect();
+      el.scrollLeft -= (t.left + t.width / 2) - (s.left + s.width / 2);
+    };
+    center();
+    new MutationObserver(center).observe(el, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  };
+
   // Clicks el on Enter down or Space up, as a button does. The click has the key's shift.
   const keyClick = (evt, el) => {
     if (evt.key === (evt.type === 'keydown' ? 'Enter' : ' ')) {
@@ -290,6 +303,7 @@ window.nr = (() => {
     timerToggle: ({ el }) => timer.toggle(el),
     localTime: ({ el }) => localTime(el),
     logTime: (ctx, ms) => logTime(ms),
+    timeline: ({ el }) => timeline(el),
 
     toastShow: ({ el }) => toast.show(el),
     toastHide: ({ el }) => toast.hide(el),

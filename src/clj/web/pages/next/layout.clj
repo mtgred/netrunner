@@ -169,40 +169,42 @@
   (str "nr.init(" (json/generate-string {:zoomMin zoom-min :zoomMax zoom-max :zoomDefault zoom-default :zoomStep zoom-step}) ")"))
 
 (defn page
-  [{user :user server-mode :system/server-mode} route href content]
-  (html-response
-    200
-    (str
-      (h/html
-        (h/raw "<!DOCTYPE html>\n")
-        [:html
-         [:head
-          [:meta {:charset "utf-8"}]
-          [:meta {:name "viewport" :content "width=device-width, initial-scale=0.6, minimal-ui"}]
-          [:link {:rel "apple-touch-icon" :href "/img/icons/jinteki_167.png"}]
-          [:title "Jinteki"]
-          [:link {:rel "stylesheet" :href "/lib/css/toastr.min.css"}]
-          [:link {:rel "stylesheet" :href (css server-mode)}]
-          [:script {:src (script server-mode)}]
-          [:script (h/raw init-js)]
-          [:style "@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }"]
-          [:script {:type "module"} (h/raw (str "import * as datastar from '" datastar-url "'; nr.register(datastar)"))]]
-         [:body
-          [:div#sente-csrf-token {:style {:display "hidden"}
-                                  :data-csrf-token (force anti-forgery/*anti-forgery-token*)}]
-          [:div#main-content
-           (expand
-             [:<>
-              [:nav.topnav.blue-shade
-               [:div#left-menu [navbar {:user user} route href]]
-               [:div#right-menu [auth-menu user {}]]
-               [:div#status]]
-              [:div#auth-forms]
-              [:div#main
-               [:div.item content]]])]
-          [:div#toast-container.toast-card {:data-ignore-morph ""}]
-          [:script {:src "https://code.jquery.com/jquery-2.1.1.min.js"}]
-          [:script {:src "https://maxcdn.bootstrapcdn.com/bootstrap/3.2.0/js/bootstrap.min.js"}]]]))))
+  "The page of route with content, and the toast, if any."
+  ([request route href content] (page request route href content nil))
+  ([{user :user server-mode :system/server-mode} route href content toast]
+   (html-response
+     200
+     (str
+       (h/html
+         (h/raw "<!DOCTYPE html>\n")
+         [:html
+          [:head
+           [:meta {:charset "utf-8"}]
+           [:meta {:name "viewport" :content "width=device-width, initial-scale=0.6, minimal-ui"}]
+           [:link {:rel "apple-touch-icon" :href "/img/icons/jinteki_167.png"}]
+           [:title "Jinteki"]
+           [:link {:rel "stylesheet" :href "/lib/css/toastr.min.css"}]
+           [:link {:rel "stylesheet" :href (css server-mode)}]
+           [:script {:src (script server-mode)}]
+           [:script (h/raw init-js)]
+           [:style "@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }"]
+           [:script {:type "module"} (h/raw (str "import * as datastar from '" datastar-url "'; nr.register(datastar)"))]]
+          [:body
+           [:div#sente-csrf-token {:style {:display "hidden"}
+                                   :data-csrf-token (force anti-forgery/*anti-forgery-token*)}]
+           [:div#main-content
+            (expand
+              [:<>
+               [:nav.topnav.blue-shade
+                [:div#left-menu [navbar {:user user} route href]]
+                [:div#right-menu [auth-menu user {}]]
+                [:div#status]]
+               [:div#auth-forms]
+               [:div#main
+                [:div.item content]]])]
+           [:div#toast-container.toast-card {:data-ignore-morph ""} (some-> toast expand)]
+           [:script {:src "https://code.jquery.com/jquery-2.1.1.min.js"}]
+           [:script {:src "https://maxcdn.bootstrapcdn.com/bootstrap/3.2.0/js/bootstrap.min.js"}]]])))))
 
 (defn page-with-toast
   "page for Datastar to morph in, then toast appended to #toast-container. Morphs skip that

@@ -39,6 +39,13 @@
   [route]
   (if (= "/" route) "/next" (str "/next" route)))
 
+(defn- open-replay
+  "Opens the request's replay, then the game page shows it. Else the game page says why not."
+  [request]
+  (if-let [toast (game/open-replay! request)]
+    (layout/page request "/play" next-path (game/content request) toast)
+    {:status 302 :headers {"Location" "/next/play"}}))
+
 (defn mpa-routes []
   (ring/router
     (conj (vec (for [[route content] pages]
@@ -73,8 +80,11 @@
            ["/formats" {:post #'lobby/formats-handler}]
            ["/join" {:post #'lobby/join-handler}]
            ["/create" {:post #'lobby/create-handler}]
+           ["/replay" {:post #'lobby/replay-handler}]
            ["/command" {:post #'lobby/command-handler}]
            ["/mod" {:post #'lobby/mod-handler}]]
+          ["/next/replay/:gameid" {:get open-replay :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
+          ["/next/bug-report/:bugid" {:get open-replay :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/game/stream" {:get #'game/stream-handler :middleware [auth/wrap-authentication-required]}]
           ["/next/game" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
            ["/say" {:post #'game/say-handler}]
@@ -83,4 +93,7 @@
            ["/menu" {:post #'game/menu-handler}]
            ["/status" {:post #'game/status-handler}]
            ["/page" {:post #'game/page-handler}]
-           ["/zoom" {:get #'game/zoom-handler}]])))
+           ["/zoom" {:get #'game/zoom-handler}]
+           ["/replay/act" {:post #'game/replay-act-handler}]
+           ["/replay/new-game" {:post #'game/replay-new-game-handler}]
+           ["/replay/annotations" {:get #'game/replay-annotations-handler}]])))

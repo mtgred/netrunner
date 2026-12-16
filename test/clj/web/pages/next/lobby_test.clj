@@ -54,6 +54,7 @@
                                  :form (assoc (views.new-game/new-game-defaults (user "outsider") "competitive")
                                               :protected true :timed true :timer 35 :format "preconstructed"
                                               :flash-message "Please fill a game title.")}]
+   :replay [(user "outsider") {:replay true :replay-flash true}]
    :mod [(user "mod" :isadmin true) {:mod-menus #{"pending" "started"}}]
    :to [(user "to" :tournament-organizer true) {:mod-menus #{"tournament"} :room "competitive"}]})
 
@@ -83,6 +84,8 @@
     (is (re-find #"lobby/create" (:new-game html)))
     (is (re-find #"Please fill a game title" (:new-game html)))
     (is (re-find #"Timer length" (:new-game html)) "the timer shows outside the casual room")
+    (is (re-find #"lobby/replay" (:replay html)) "a replay file starts a replay")
+    (is (re-find #"Select a valid replay file" (:replay html)))
     (is (re-find #"Reset Game Name" (:mod html)))
     (is (not (re-find #"Reset Game Name" (:to html))) "only a superuser resets names")
     (is (re-find #"(?i)shift game to" (:to html)))

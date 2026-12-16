@@ -4,13 +4,14 @@
   when their game starts. Commands go to the websocket's handlers through POSTs. Each viewer's page
   state, like their room tab, is kept here, with their decks."
   (:require
+   [cheshire.core :as json]
    [jinteki.settings :as settings]
    [jinteki.utils :refer [slug->format superuser? to?]]
    [monger.collection :as mc]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [starfederation.datastar.clojure.api :as d*]
    [taoensso.timbre :as timbre]
-   [views.lobby :refer [button-bar game-list password-prompt]]
+   [views.lobby :refer [button-bar game-list password-prompt start-replay]]
    [views.new-game :refer [form-error new-game-defaults new-game-form new-game-keys]]
    [views.pending-game :refer [pending-game select-deck-modal]]
    [web.app-state :as app-state]
@@ -18,6 +19,7 @@
    [web.lobby :as lobby]
    [web.pages.next.ds :as ds]
    [web.pages.next.layout :as layout]
+   [web.pages.next.replay :as replay]
    [web.pages.next.status :refer [status-bar visible-formats]]
    [web.ws :as ws]))
 
@@ -86,7 +88,11 @@
       :room {:data-on:click (post-page {:room game})}
       :reload {:data-on:click (post-page {})}
       :new-game {:data-on:click (post-page {:editing true})}
-      :load-replay nil
+      :load-replay {:data-on:click (post-page {:replay true})}
+      :start-replay {:data-on:click (ds/post "/next/lobby/replay" nil {:payload "{json: $_replayFile}"})}
+      :cancel-replay {:data-on:click (post-page {:replay false})}
+      :replay-file {:data-signals:_replay-file__ifmissing "''"
+                    :data-on:change "el.files[0] ? el.files[0].text().then(text => $_replayFile = text) : $_replayFile = ''"}
       :create {:data-on:click (ds/post "/next/lobby/create")}
       :cancel {:data-on:click (post-page {:editing false})}
       :field (let [[kind] args]
@@ -122,7 +128,7 @@
 (defn- lobby-view
   "The lobby as viewer sees it, with their page state."
   [{:keys [username] :as viewer}]
-  (let [{:keys [room mod-menus password-game password-error editing form deck-modal decks]} (get @pages username)
+  (let [{:keys [room mod-menus password-game password-error editing form deck-modal decks replay replay-flash]} (get @pages username)
         ctx {:on (on-fn viewer)}
         lobby {:user viewer
                :games (vec (lobby/filter-lobby-list (lobby/sorted-lobbies (app-state/get-lobbies)) viewer))
@@ -142,6 +148,8 @@
             current-game (:current-game lobby)
             room (assoc lobby :options (merge (settings/defaults) (:options viewer)))]
         (cond
+          replay
+          (start-replay ctx replay-flash)
           editing
           (new-game-form ctx form (:block-game-creation @app-state/app-state) (:has-api-keys viewer))
           prompt-game
@@ -246,8 +254,8 @@
     (assoc form k v)))
 
 (defn page-handler
-  "A change to the user's page state: :room, :toggle-mod-menu, :password-game, :editing, and a new
-  game form's :field, as [k v]."
+  "A change to the user's page state: :room, :toggle-mod-menu, :password-game, :editing, :replay,
+  and a new game form's :field, as [k v]."
   [{{:keys [username options] :as user} :user :as request}]
   (let [{:keys [room toggle-mod-menu editing field] :as change} (ds/data request)
         [k v] field]
@@ -259,6 +267,8 @@
                (false? editing) (dissoc :editing :form)
                (and (:form page) (contains? form-fields k)) (update :form set-field k v options)
                (contains? change :deck-modal) (assoc :deck-modal (:deck-modal change))
+               (contains? change :replay) (-> (assoc :replay (:replay change))
+                                              (dissoc :replay-flash))
                (contains? change :password-game) (-> (assoc :password-game (:password-game change))
                                                      (dissoc :password-error))
                (#{"casual" "competitive"} room) (assoc :room room)
@@ -268,6 +278,20 @@
                                                        (conj ids toggle-mod-menu)))))))
     (push-to! [username]))
   {:status 204})
+
+(defn replay-handler
+  "Starts the replay in the :json of a replay file, in the body, as the SPA's start-replay-div does,
+  then goes to the board that shows it."
+  [{{:keys [username] :as user} :user db :system/db {file :json} :body :as request}]
+  (if-let [record (try (let [record (json/parse-string file true)]
+                         (when (seq (:history record)) record))
+                       (catch Exception _ nil))]
+    (do (replay/start! db user record "local-replay" nil)
+        (swap! pages update username dissoc :replay :replay-flash)
+        (layout/sse-once request #(d*/redirect! % "/next/play")))
+    (do (swap! pages assoc-in [username :replay-flash] true)
+        (push-to! [username])
+        {:status 204})))
 
 (defn formats-handler
   "Shows or hides a :format in the user's lobby, and saves it on their account."
