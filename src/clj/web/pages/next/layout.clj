@@ -69,7 +69,7 @@
   (case element
     :logout {:data-on:click (ds/post "/next/auth/logout")}
     :signup {:data-on:click "document.querySelector(\"input[name='email']\").focus()"}
-    :submit {:data-on:submit__prevent (ds/post (str "/next/auth/" (name form)) nil {:contentType "'form'"})}
+    :submit {:data-on:submit__prevent (ds/post-form (str "/next/auth/" (name form)))}
     :input (when (contains? #{[:register :email] [:register :username] [:forgot :email]} [form field])
              {:data-on:blur (ds/post "/next/auth/check" {:form form :field field :value (ds/js "el.value")})})
     :show {:data-toggle "modal" :data-target (str "#" (name form) "-form")}))

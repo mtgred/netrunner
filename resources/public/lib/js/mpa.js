@@ -259,8 +259,8 @@ window.nr = (() => {
 
   // Requests. edn is EDN text, which the handler reads with ds/data: a POST has it in its body, so
   // that it can be long, and a GET in its URL.
-  const send = (ctx, path, edn, opts) =>
-    datastar.actions.post(ctx, path, { ...csrf(), payload: body(edn), ...opts });
+  const send = (ctx, path, edn) => datastar.actions.post(ctx, path, { ...csrf(), payload: body(edn) });
+  const sendForm = (ctx, path) => datastar.actions.post(ctx, path, { ...csrf(), contentType: 'form' });
   const getZoom = (ctx, edn) =>
     datastar.actions.get(ctx, '/next/game/zoom?a=' + encodeURIComponent(edn), cardZoom.start());
   const saveSize = (ctx, width, top) =>
@@ -268,8 +268,10 @@ window.nr = (() => {
 
   // Each gets Datastar's ctx, with the element el and the event evt, then the attribute's args.
   const actions = {
-    // POSTs edn, EDN text, to path. opts are more options of Datastar's @post. ds/post writes it.
+    // POSTs edn, EDN text, to path. ds/post writes it.
     send,
+    // POSTs the fields of el's form to path. ds/post-form writes it.
+    sendForm,
 
     // A click on the card of el's data-card.
     cardClick: (ctx) =>

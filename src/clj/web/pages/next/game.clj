@@ -167,8 +167,8 @@
          (when-not pin-zoom? {:data-on:mouseout "@zoomTitleOut()"})))
 
 (def ^:private say
-  "JS that sends the chat input's text. It's a browser-only signal, so it goes as the payload."
-  (str "$_logPinned = true, " (ds/post "/next/game/say" nil {:payload "{chat: $_chat}"}) ", $_chat = ''"))
+  "JS that sends the chat input's text."
+  (str "$_logPinned = true, " (ds/post "/next/game/say" {:msg (ds/js "$_chat")}) ", $_chat = ''"))
 
 (defn- choose-completion
   "JS that chooses the completion in the li element, as the SPA's completion click and keys do.
@@ -527,10 +527,9 @@
                 " && (document.activeElement.click(), document.activeElement.blur())")}]))
 
 (defn- post-replay
-  "JS that runs a replay action, see replay/act!, with the text of the JS expression text, which
-  can be long, in the body."
-  ([args] (ds/post "/next/game/replay/act" args))
-  ([args text] (ds/post "/next/game/replay/act" args {:payload (str "{text: " text "}")})))
+  "JS that runs a replay action, see replay/act!."
+  [args]
+  (ds/post "/next/game/replay/act" args))
 
 (def ^:private replay-keys
   "The SPA's replay handle-keydown."
@@ -561,13 +560,13 @@
         :start-new-game {:data-on:click (ds/post "/next/game/replay/new-game")}
         ;; the notes typed are in signals, which the stream sets when the step changes
         :notes-turn {:data-bind:_notes-turn ""
-                     :data-on:input__debounce.300ms (post-replay {:action :notes :at notes-at :field :turn} "$_notesTurn")}
+                     :data-on:input__debounce.300ms (post-replay {:action :notes :at notes-at :field :turn :text (ds/js "$_notesTurn")})}
         :notes-click {:data-bind:_notes-click ""
-                      :data-on:input__debounce.300ms (post-replay {:action :notes :at notes-at :field :click} "$_notesClick")}
+                      :data-on:input__debounce.300ms (post-replay {:action :notes :at notes-at :field :click :text (ds/js "$_notesClick")})}
         :note-type {:data-on:click (post-replay {:action :notes :type arg})}
         (:load-annotations :delete-annotations) {:data-on:click (post-replay {:action element :i arg})}
         :annotations-file {:data-on:change "el.files[0]?.text().then(text => $_annotationsFile = text)"}
-        :load-annotations-file {:data-on:click (post-replay {:action :load-annotations-file} "$_annotationsFile")}
+        :load-annotations-file {:data-on:click (post-replay {:action :load-annotations-file :text (ds/js "$_annotationsFile")})}
         :save-annotations-file {:data-on:click "location.href = '/next/game/replay/annotations'"}
         (apply on element args)))))
 
@@ -1029,12 +1028,11 @@
     {:status 204}))
 
 (defn say-handler
-  "Chat, through the websocket's handler: the :msg sent, or the chat input's signal. Closes the
-  chat completions, as the SPA's send does."
-  [{{:keys [username] :as user} :user {:keys [chat]} :body :as request}]
+  "Chat, through the websocket's handler. Closes the chat completions, as the SPA's send does."
+  [{{:keys [username] :as user} :user :as request}]
   (when-let [{:keys [lobby]} (live-game user)]
     (update-page-state! username (:gameid lobby) assoc :completions nil)
-    (if-let [message (not-empty (or (:msg (ds/data request)) chat))]
+    (if-let [message (not-empty (:msg (ds/data request)))]
       (ws/event-msg-handler {:id :game/say :uid username :ring-req {:user user}
                              :?data {:gameid (:gameid lobby) :msg message}})
       (push-later! lobby username)))
@@ -1060,7 +1058,7 @@
   "A replay :action, see replay/act!."
   [{{:keys [username]} :user :as request}]
   (when-let [session (replay/session username)]
-    (replay/act! username session (assoc (ds/data request) :text (get-in request [:body :text])) #(push-user! username))
+    (replay/act! username session (ds/data request) #(push-user! username))
     (push-user! username))
   {:status 204})
 

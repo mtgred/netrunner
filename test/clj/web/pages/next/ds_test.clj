@@ -49,9 +49,6 @@
       (is (= {:m long-text} (ds/data {:body {:a (ds/edn {:m long-text})}})))))
   (testing "a GET has its data in the URL"
     (is (= {:title "Hedge Fund"} (ds/data {:params {:a "{:title 'Hedge Fund'}"}}))))
-  (testing "more options"
-    (is (= "@send('/next/x', null, {payload: {chat: $_chat}})"
-           (ds/post "/next/x" nil {:payload "{chat: $_chat}"}))))
   (testing "data can't hold the character that marks browser values"
     (is (thrown? clojure.lang.ExceptionInfo (ds/post "/next/x" {:msg "a\u0000b"}))))
   (testing "a browser value can't hold what would end the template's ${}"

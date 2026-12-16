@@ -116,16 +116,16 @@
          "`")))
 
 (defn post
-  "JS that POSTs data to path, see template, with the CSRF header, by mpa.js's @send. opts are more
-  options of Datastar's @post, by name, each a JS expression."
-  ([path] (post path nil nil))
-  ([path data] (post path data nil))
-  ([path data opts]
-   (str "@send('" path "'"
-        (cond (some? data) (str ", " (template data))
-              opts ", null")
-        (when opts (str ", {" (str/join ", " (for [[k v] opts] (str (name k) ": " v))) "}"))
-        ")")))
+  "JS that POSTs data to path, see template, with the CSRF header, by mpa.js's @send."
+  ([path] (post path nil))
+  ([path data]
+   (str "@send('" path "'" (when (some? data) (str ", " (template data))) ")")))
+
+(defn post-form
+  "JS that POSTs the fields of the element's form to path, with the CSRF header, by mpa.js's
+  @sendForm. The handler reads them in :params."
+  [path]
+  (str "@sendForm('" path "')"))
 
 (defn connect
   "The element that opens the stream at path when the page shows, and again whenever it drops. A
