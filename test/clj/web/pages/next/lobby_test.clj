@@ -1,0 +1,63 @@
+(ns ^:eftest/synchronized web.pages.next.lobby-test
+  (:require
+   [cljc.java-time.instant :as inst]
+   [clojure.test :refer [deftest is testing]]
+   [hiccup2.core :as h]
+   [web.app-state :as app-state]
+   [web.pages.next.layout :as layout]
+   [web.pages.next.lobby :as lobby]))
+
+(defn- user [username & {:as more}]
+  (merge {:_id username :username username :options {}} more))
+
+(defn- player [username side]
+  {:user (user username) :uid username :side side})
+
+(defn- game [gameid players & {:as options}]
+  (merge {:gameid gameid :date (inst/now) :title (str gameid " title") :format "standard" :room "casual"
+          :players players :original-players players
+          :spectators [] :corp-spectators [] :runner-spectators [] :messages []
+          :allow-spectator true}
+         options))
+
+(def ^:private lobbies
+  (let [pending (game "pending" [(player "creator" "Corp")]
+                      :messages [{:user "__system__" :text "creator has created the game." :timestamp 1}
+                                 {:user (user "creator") :text "hello" :timestamp 2}])
+        full (game "full" [(player "first" "Corp") (player "second" "Runner")])
+        started (game "started" [(player "corp" "Corp") (player "runner" "Runner")]
+                      :started true :spectatorhands true :spectators [(player "spectator" nil)])
+        locked (game "locked" [(player "locker" "Corp")] :password "hash" :save-replay true :format "system-gateway"
+                     :precon :beginner :description "new-game_new-player")
+        tournament (game "tournament" [(player "first-t" "Corp")] :room "competitive")]
+    (into {} (for [g [pending full started locked tournament]] [(:gameid g) g]))))
+
+(def ^:private viewers
+  "Each viewer, and their page state."
+  {:logged-out [nil nil]
+   :outsider [(user "outsider") nil]
+   :creator [(user "creator") nil]
+   :second [(user "second") nil]
+   :spectator [(user "spectator") nil]
+   :filtered [(user "filtered" :options {:visible-formats ["casual"]}) nil]
+   :tournament-room [(user "first-t") {:room "competitive"}]})
+
+(defn- render [viewer page]
+  (with-redefs [app-state/app-state (atom {:lobbies lobbies})]
+    (swap! @#'lobby/pages assoc (:username viewer) page)
+    (try
+      (with-bindings {#'lobby/*missing* #(throw (ex-info "No MPA handler for lobby element" {:element %}))}
+        (str (h/html (layout/expand (#'lobby/page viewer)))))
+      (finally (swap! @#'lobby/pages dissoc (:username viewer))))))
+
+(deftest every-viewer-renders
+  (doseq [[k [viewer page]] viewers]
+    (testing (name k)
+      (is (string? (render viewer page))))))
+
+(deftest what-viewers-see
+  (let [html (into {} (for [[k [viewer page]] viewers] [k (render viewer page)]))]
+    (is (re-find #"gameline active" (:creator html)) "the viewer's game is marked")
+    (is (re-find #"filtered" (:filtered html)))
+    (is (re-find #"first-t" (:tournament-room html)))
+    (is (not (re-find #"lobby/stream" (:logged-out html))) "no stream without a user")))

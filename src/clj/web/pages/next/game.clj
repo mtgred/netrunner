@@ -28,14 +28,15 @@
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.log :refer [autosend? command-completions command-menu-button completions find-matches indicate-action input-completions
                                 log-entries log-messages message-completions message-menu-button show-decklists]]
-   [views.status-bar :refer [game-count in-game-buttons spectator-list zoom-controls]]
    [views.utils :as utils]
    [web.app-state :as app-state]
    [web.auth :as auth]
    [web.ws :as ws]
    [web.lobby :as lobby]
    [web.pages.next.ds :as ds]
-   [web.pages.next.layout :as layout]))
+   [web.pages.next.layout :as layout]
+   [web.pages.next.lobby :as next-lobby]
+   [web.pages.next.status :as status]))
 
 (defn- user-game
   "The started game the user is in, and the public state they see."
@@ -598,38 +599,6 @@
                                                 (and (:spectator-view-hidden? ctx) spectate-side?))
                                         [button-pane ctx gs me-side])}))
 
-(def ^:private status-ctx
-  {:on (fn [element]
-         (when-let [js (case element
-                         :zoom-out "@pageZoomOut()"
-                         :zoom-reset "@pageZoomReset()"
-                         :zoom-in "@pageZoomIn()"
-                         (:concede :leave-game :mute-spectators) (ds/post "/next/game/status" {:event element})
-                         (*missing* element))]
-           {:data-on:click js}))})
-
-(defn- game-count-of
-  "The lobby games the SPA's top bar counts for user. The SPA hides the formats the user hid on
-  that device, the MPA only those hidden by default."
-  [user]
-  (let [games (lobby/filter-lobby-list (lobby/sorted-lobbies (app-state/get-lobbies)) user)]
-    (count (if (= "tournament" (:room (first games)))
-             games
-             (filter #(or (contains? (:players %) (:username user))
-                          (contains? settings/default-visible-formats (:format %)))
-                     games)))))
-
-(defn- status-bar
-  "The SPA's top bar in a game. The zoom is the device's, so the browser shows it and morphs skip it."
-  [viewer lobby]
-  [:div#status
-   [:div
-    (let [[tag & children] (zoom-controls status-ctx settings/zoom-default)]
-      (into [tag {:data-ignore-morph "" :data-init "@pageZoomControls()"}] children))
-    (game-count status-ctx (game-count-of viewer) true)
-    (in-game-buttons status-ctx viewer lobby nil)
-    (spectator-list (lobby/lobby-summary lobby true))]])
-
 (defonce ^:private streams (atom {}))
 
 (defn- send-board!
@@ -640,7 +609,7 @@
         {:keys [sounds sounds-volume] :as options} (:options ctx)
         log (vec (:log gs))]
     (d*/patch-elements! sse (layout/html (render view nil)) {d*/selector "#main .gameview"})
-    (d*/patch-elements! sse (layout/html (status-bar viewer lobby)))
+    (d*/patch-elements! sse (layout/html (status/status-bar viewer lobby)))
     (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) (new-sounds sfx-id (:sfx gs))))))]
       (d*/execute-script! sse (str "nr.sounds.play(" (json/generate-string picked) ", " (/ (double sounds-volume) 100) ")")))
     (cond
@@ -921,15 +890,12 @@
   {:status 204})
 
 (defn content
-  "The /play page: the user's game, which then follows the game over SSE."
-  [{viewer :user}]
+  "The /play page: the user's game, which then follows the game over SSE, else the lobby."
+  [{viewer :user :as request}]
   (if-let [game (user-game viewer)]
     [:<>
      (let [states (diffs/public-states (get-in game [:lobby :state]))
            view (game-view viewer game states)]
        (render view (get-in view [:gs :log])))
      [:div {:data-init "@get('/next/game/stream', {retry: 'always', retryMaxCount: Infinity, openWhenHidden: true})"}]]
-    [:div.page-container
-     [:div.panel.content-page.blue-shade
-      [:h3 "No game in progress"]
-      [:p "Start or join one from the " [:a {:href "/play"} "lobby"] "."]]]))
+    (next-lobby/content request)))

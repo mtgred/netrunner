@@ -266,8 +266,11 @@
        (assoc :round-end-time (maybe-round-end-time lobby))
        (select-non-nil-keys lobby-keys))))
 
-(defn get-blocked-list [user]
-  (->> (app-state/get-user (:username user)) :options :blocked-users (map str/lower-case)))
+(defn get-blocked-list
+  "The user's blocked users, from the websocket's user cache, or from user when they have no
+  websocket, as on the /next pages."
+  [user]
+  (->> (or (app-state/get-user (:username user)) user) :options :blocked-users (map str/lower-case)))
 
 (defn filter-lobby-list
   [lobbies user]
@@ -320,6 +323,9 @@
   []
   (filter #(app-state/receive-lobby-updates? %) (ws/connected-uids)))
 
+(defonce ^{:doc "Called after every lobby list broadcast. The /next lobby page sets it."}
+  on-broadcast (atom (fn [])))
+
 (defn broadcast-lobby-list!
   "Sends the lobby list to all users or a given list of users.
   Filters the list per each users block list."
@@ -333,7 +339,8 @@
    (let [lobbies (app-state/get-lobbies)]
      (doseq [[uid ev] (prepare-lobby-list lobbies users)]
        (when uid
-         (ws/chsk-send! uid ev))))))
+         (ws/chsk-send! uid ev)))
+     (@on-broadcast))))
 
 (defn lobby->participant-uids [{:keys [players spectators] :as lobby}]
   (vec (set (concat (map :uid players) (map :uid spectators)))))
