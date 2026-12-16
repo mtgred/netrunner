@@ -5,9 +5,7 @@
   :news-msg :version-msg :banned and :announce-msg."
   (:require
    [clojure.string :as str]
-   [views.utils :refer [iso-ish-date render-icons]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [iso-ish-date on render-icons]]))
 
 (defn- msg-form [ctx inputs k placeholder button]
   (let [disabled (str/blank? (get inputs k ""))]

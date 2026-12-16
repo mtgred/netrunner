@@ -6,9 +6,7 @@
    [jinteki.i18n :refer [tr tr-element tr-format tr-side tr-span]]
    [jinteki.preconstructed :refer [all-matchups matchup-by-key]]
    [jinteki.utils :refer [descriptions slug->format]]
-   [views.utils :refer [precon-decklist-links]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [on precon-decklist-links]]))
 
 (def new-game-keys
   [:allow-spectator

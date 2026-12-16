@@ -12,9 +12,7 @@
    [jinteki.i18n :refer [tr tr-element tr-game-prompt tr-side tr-span]]
    [views.gameboard.card :refer [card-view playable?]]
    [views.gameboard.card-menus :refer [menu-item]]
-   [views.utils :refer [banned-span render-icons] :as utils]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [banned-span on render-icons] :as utils]))
 
 (defn- render-message [ctx input] (utils/render-message (:card-patterns ctx) input))
 

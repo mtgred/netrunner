@@ -5,9 +5,7 @@
   (:require
    [jinteki.i18n :refer [tr tr-span]]
    [views.avatar :refer [avatar]]
-   [views.utils :refer [valid-email?]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [on valid-email?]]))
 
 (defn logged-menu [user ctx]
   [:ul

@@ -5,9 +5,8 @@
   (:require
    [clojure.string :refer [capitalize lower-case]]
    [jinteki.i18n :refer [tr-element tr-pronouns tr-span]]
-   [views.avatar :refer [avatar]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.avatar :refer [avatar]]
+   [views.utils :refer [on]]))
 
 (defn stat-controls
   "Create an overlay to increase/decrease a player attribute (e.g. credits)."

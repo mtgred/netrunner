@@ -5,9 +5,8 @@
    [game.core.card :refer [get-title]]
    [jinteki.i18n :refer [tr-element]]
    [views.cardbrowser :refer [card-as-text]]
-   [views.gameboard.card :refer [image-url]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.gameboard.card :refer [image-url]]
+   [views.utils :refer [on]]))
 
 (defn card-implementation [card log-width]
   (when card

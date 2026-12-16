@@ -21,9 +21,8 @@
    [views.deck-status :refer [deck-status-span]]
    [views.lobby :refer [cond-button]]
    [views.utils :refer [alliance-dots banned-span deck-name deck-points-card-span default-deck? dots-html
-                        influence-dot influence-dots mdy-date render-message restricted-span safe-divide]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+                        influence-dot influence-dots mdy-date on render-message restricted-span
+                        safe-divide]]))
 
 (defn deck-stats-line [db deck]
   (when (and (:stats deck) (not= "none" (get-in db [:options :deckstats])))

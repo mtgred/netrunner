@@ -12,9 +12,7 @@
    [jinteki.utils :refer [other-side]]
    [views.end-of-game-stats :refer [build-game-stats]]
    [views.gameboard.card :refer [card-side facedown-card-url image-url]]
-   [views.utils :refer [map-longest precon-decklist-links render-message]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [map-longest on precon-decklist-links render-message]]))
 
 (defn win-box [ctx gs]
   (when (and (:winner gs)

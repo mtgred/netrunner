@@ -9,9 +9,7 @@
   (:require
    [clojure.string :as s]
    [jinteki.i18n :refer [tr tr-element tr-span]]
-   [views.utils :refer [render-icons]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [on render-icons]]))
 
 (defn- step-symbol [step-type]
   (case step-type

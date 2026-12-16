@@ -5,9 +5,8 @@
   disabled."
   (:require
    [clojure.string :as str]
-   [jinteki.card-backs :as card-backs]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [jinteki.card-backs :as card-backs]
+   [views.utils :refer [on]]))
 
 (defn- assign-card-backs [ctx {:keys [selected-user]}]
   [:section

@@ -13,9 +13,8 @@
    [jinteki.i18n :refer [tr tr-element tr-format tr-room-type tr-span]]
    [jinteki.preconstructed :refer [matchup-by-key]]
    [jinteki.utils :refer [slug->format superuser? to?]]
-   [views.player-view :refer [player-view]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.player-view :refer [player-view]]
+   [views.utils :refer [on]]))
 
 (defn cond-button
   "A button with attrs, or a disabled one without them when attrs is nil."

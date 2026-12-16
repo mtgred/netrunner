@@ -14,9 +14,8 @@
    [jinteki.card-backs :as card-backs]
    [jinteki.cards :refer [all-cards]]
    [jinteki.i18n :refer [tr-data]]
-   [jinteki.utils :refer [get-image-path image-or-face]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [jinteki.utils :refer [get-image-path image-or-face]]
+   [views.utils :refer [on]]))
 
 (defn card-side
   "The side of a card is \"Corp\" or \"Runner\", the side of a player is :corp or :runner."

@@ -5,9 +5,8 @@
   (:submit k blank?), :ip-lookup-form, (:ip-unban username) and :ip-ban-form. The inputs are :mods
   :specials :tos :banned :ip-lookup and :ip-ban."
   (:require
-   [clojure.string :as str]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [clojure.string :as str]
+   [views.utils :refer [on]]))
 
 (def ^:private rows
   [{:h3 "Moderators" :key :mods :h4 "Add moderator"}

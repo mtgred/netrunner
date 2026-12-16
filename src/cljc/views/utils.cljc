@@ -9,6 +9,13 @@
    #?(:cljs [goog.object :as gobject])
    [jinteki.i18n :refer [build-msg tr tr-data]]))
 
+(defn on
+  "The handlers of an element of a view, as attributes: (on ctx :save) or (on ctx :card card).
+  A view only names its elements. Each frontend says what they do, in the :on fn of the ctx it
+  gives the view: the SPA answers with React handlers, a /next page with Datastar attributes."
+  [ctx & args]
+  (apply (:on ctx) args))
+
 (defn deck-name
   ([deck] (deck-name deck 40))
   ([deck limit]

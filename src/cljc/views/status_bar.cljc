@@ -4,9 +4,8 @@
   (:require
    [jinteki.i18n :refer [tr tr-span]]
    [jinteki.settings :refer [zoom-max zoom-min]]
-   [views.player-view :refer [player-view]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.player-view :refer [player-view]]
+   [views.utils :refer [on]]))
 
 (defn zoom-controls
   "factor is the zoom, a fraction."

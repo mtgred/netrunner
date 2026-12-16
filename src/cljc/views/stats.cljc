@@ -8,10 +8,8 @@
    [jinteki.i18n :refer [tr tr-format tr-room-type tr-side]]
    [views.avatar :refer [avatar]]
    [views.end-of-game-stats :refer [build-game-stats]]
-   [views.utils :refer [day-word-date faction-icon notnum->zero player-highlight-class
+   [views.utils :refer [day-word-date faction-icon notnum->zero on player-highlight-class
                         render-message render-player-highlight safe-divide]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
 
 (defn replay-link [origin game]
   (str origin "/replay/" (:gameid game)))

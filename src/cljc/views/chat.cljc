@@ -8,9 +8,7 @@
    [jinteki.i18n :refer [tr tr-element tr-pronouns tr-span]]
    [views.avatar :refer [avatar]]
    [views.news :refer [news-box]]
-   [views.utils :refer [day-word-date render-message]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [day-word-date on render-message]]))
 
 (def channels
   [:general :america :europe :asia-pacific :united-kingdom :français :español :italia :polska

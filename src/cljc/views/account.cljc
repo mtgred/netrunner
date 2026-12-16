@@ -11,9 +11,7 @@
    [jinteki.sounds :refer [bespoke-sounds]]
    [jinteki.utils :refer [descriptions get-image-path image-or-face slug->format]]
    [views.avatar :refer [avatar]]
-   [views.utils :refer [card-colors-class card-colors-custom-style iso-ish-date valid-email?]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [card-colors-class card-colors-custom-style iso-ish-date on valid-email?]]))
 
 (defn- tr-option
   [tr-vec ref]

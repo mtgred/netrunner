@@ -13,9 +13,7 @@
    [views.deck-status :refer [deck-format-status-span]]
    [views.lobby :refer [cond-button]]
    [views.player-view :refer [player-view]]
-   [views.utils :refer [deck-name default-deck? mdy-date precon-decklist-links]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [deck-name default-deck? mdy-date on precon-decklist-links]]))
 
 (defn deck-valid-for-lobby?
   [deck {:keys [format singleton]} side]

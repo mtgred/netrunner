@@ -9,9 +9,7 @@
    [jinteki.i18n :refer [tr tr-span]]
    [jinteki.utils :refer [command-info]]
    [views.avatar :refer [avatar]]
-   [views.utils :refer [player-highlight-class render-message render-player-highlight]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [on player-highlight-class render-message render-player-highlight]]))
 
 (defn- log-entry [{:keys [options users card-patterns log-time]} {:keys [user text timestamp]}]
   (let [time (when (:log-timestamps options) (log-time timestamp))]

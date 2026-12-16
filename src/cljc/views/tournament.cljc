@@ -10,9 +10,8 @@
    [cljc.java-time.instant :as inst]
    [cljc.java-time.temporal.chrono-unit :as chrono]
    [clojure.string :as str]
-   [views.lobby :refer [cond-button]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.lobby :refer [cond-button]]
+   [views.utils :refer [on]]))
 
 (def default-settings
   {:reporting {:self-reporting false

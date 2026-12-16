@@ -11,9 +11,7 @@
    [jinteki.i18n :refer [tr-game-prompt tr-span]]
    [jinteki.utils :refer [add-cost-to-label select-non-nil-keys]]
    [views.gameboard.card :refer [card-side playable?]]
-   [views.utils :refer [banned-span render-icons]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.utils :refer [banned-span on render-icons]]))
 
 (defn action-list
   [gs {:keys [zone advancementcost current-advancement-requirement] :as card}]

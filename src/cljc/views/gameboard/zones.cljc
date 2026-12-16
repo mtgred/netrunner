@@ -16,9 +16,8 @@
    [jinteki.utils :refer [str->int]]
    [views.gameboard.card :refer [card-img card-side card-view facedown-card graveyard-highlight-card?
                                  playable? show-distinct-cards]]
-   [views.gameboard.stats :refer [stat-controls]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [views.gameboard.stats :refer [stat-controls]]
+   [views.utils :refer [on]]))
 
 (defn remote->num [server]
   (-> server str (split #":remote") last str->int))

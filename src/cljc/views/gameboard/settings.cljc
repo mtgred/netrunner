@@ -3,9 +3,8 @@
   :reset-pane-size and :set-option key from, which sets the option key from the input's :checked,
   its :value, or for :high-res, \"high\" when checked and \"default\" otherwise."
   (:require
-   [jinteki.i18n :refer [tr-element tr-span]]))
-
-(defn- on [ctx & args] (apply (:on ctx) args))
+   [jinteki.i18n :refer [tr-element tr-span]]
+   [views.utils :refer [on]]))
 
 (defn settings-pane [ctx]
   [:div.settings
