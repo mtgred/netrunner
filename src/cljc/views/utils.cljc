@@ -36,6 +36,8 @@
 
 (def ^:private mdy-formatter (us-formatter "MMM d YYYY"))
 
+(def ^:private day-word-with-time-formatter (us-formatter "EEEE, MMM d, YYYY - HH:mm"))
+
 (defn- local-date
   "date, a zoned date time text, by formatter in the local time zone: the browser's, or the
   server's."
@@ -48,6 +50,11 @@
   "date as MMM d YYYY, see local-date."
   [date]
   (local-date mdy-formatter date))
+
+(defn day-word-date
+  "date as EEEE, MMM d, YYYY - HH:mm, see local-date."
+  [date]
+  (local-date day-word-with-time-formatter date))
 
 (defn card-colors-class
   [palette]

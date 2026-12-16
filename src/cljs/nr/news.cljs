@@ -3,9 +3,8 @@
   (:require
    [cljs.core.async :refer [<!]]
    [nr.ajax :refer [GET]]
-   [nr.utils :refer [day-word-with-time-formatter format-date-time]]
-   [views.utils :refer [render-icons]]
-   [reagent.core :as r]))
+   [reagent.core :as r]
+   [views.news :refer [news-box]]))
 
 (def news-state (r/atom {}))
 
@@ -13,11 +12,4 @@
 
 (defn news []
   (r/with-let [news (r/cursor news-state [:news])]
-    [:div#news.news-box.panel.blue-shade
-     (into
-       [:ul.list]
-       (for [d @news]
-         [:li.news-item
-          {:key (:date d)}
-          [:span.date (format-date-time day-word-with-time-formatter (:date d))]
-          [:span.title (render-icons (:item d ""))]]))]))
+    [news-box @news]))
