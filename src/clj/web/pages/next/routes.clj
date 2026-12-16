@@ -1,6 +1,5 @@
 (ns web.pages.next.routes
   (:require
-   [clojure.string :as str]
    [reitit.ring :as ring]
    [ring.middleware.anti-forgery :refer [wrap-anti-forgery]]
    [views.help :refer [help-page]]
@@ -19,12 +18,6 @@
    [web.pages.next.stats :as stats]
    [web.pages.next.tournament :as tournament]
    [web.pages.next.users :as users]))
-
-(defn- nyi [{uri :uri}]
-  [:div.page-container
-   [:div.panel.content-page.blue-shade
-    [:h3 "Not yet implemented"]
-    [:p [:a {:href (or (not-empty (str/replace-first uri #"^/next" "")) "/")} "Go to the current page"]]]])
 
 (def pages
   {"/" (fn [_] [landing])
