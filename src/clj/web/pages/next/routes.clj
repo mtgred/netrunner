@@ -3,6 +3,7 @@
    [clojure.string :as str]
    [reitit.ring :as ring]
    [ring.middleware.anti-forgery :refer [wrap-anti-forgery]]
+   [views.help :refer [help-page]]
    [views.landing :refer [landing]]
    [web.auth :as auth]
    [web.pages.next.about :as about]
@@ -10,7 +11,8 @@
    [web.pages.next.deckbuilder :as deckbuilder]
    [web.pages.next.game :as game]
    [web.pages.next.layout :as layout]
-   [web.pages.next.lobby :as lobby]))
+   [web.pages.next.lobby :as lobby]
+   [web.pages.next.prizes :as prizes]))
 
 (defn- nyi [{uri :uri}]
   [:div.page-container
@@ -24,14 +26,14 @@
    "/cards" #'cards/content
    "/deckbuilder" #'deckbuilder/content
    "/play" #'game/content
-   "/help" nyi
+   "/help" (fn [_] (help-page))
    "/account" nyi
    "/stats" nyi
    "/about" #'about/content
    "/tournament" nyi
    "/admin" nyi
    "/users" nyi
-   "/prizes" nyi})
+   "/prizes" #'prizes/content})
 
 (defn- next-path
   "TODO(spa removal): remove this and the navbar href arg"
@@ -49,6 +51,8 @@
                                      :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/deckbuilder/act" {:post #'deckbuilder/act-handler
                                     :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
+          ["/next/prizes/act" {:post #'prizes/act-handler
+                               :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/lobby/stream" {:get #'lobby/stream-handler :middleware [auth/wrap-authentication-required]}]
           ["/next/lobby" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
            ["/page" {:post #'lobby/page-handler}]
