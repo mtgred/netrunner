@@ -77,12 +77,12 @@
            :content nil
            :set {:data-on:change (act :set {:k arg
                                             :value (case from
-                                                     :checked (ds/js-edn "el.checked")
+                                                     :checked (ds/js "el.checked")
                                                      :value (ds/js "el.value")
                                                      :high-res (ds/js "el.checked ? 'high' : 'default'"))})}
            :type (typed arg)
-           :bespoke {:data-on:change (act :bespoke {:grouping arg :value (ds/js-edn "el.checked")})}
-           :volume {:data-on:change (act :set {:k [:sounds-volume] :value (ds/js-edn "el.value")})
+           :bespoke {:data-on:change (act :bespoke {:grouping arg :value (ds/js "el.checked")})}
+           :volume {:data-on:change (act :set {:k [:sounds-volume] :value (ds/js "el.valueAsNumber")})
                     :data-on:mouseup (act :preview-volume {:value (ds/js "el.value")})}
            :update-profile {:data-on:submit__prevent (act :update-profile)}
            :change-email {:data-on:click__prevent (act :change-email)}

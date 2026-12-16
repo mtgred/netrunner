@@ -102,7 +102,7 @@
   [command args]
   (ds/post "/next/game/action" {:command command :args (command-args args)}))
 
-(def ^:private shift-key (ds/js-edn "evt.shiftKey"))
+(def ^:private shift-key (ds/js "evt.shiftKey"))
 
 (defn- post-menu
   "JS that changes the open card menu, then sends command, if any. The menu closes, unless keep,
@@ -232,7 +232,7 @@
                        :data-on:click (choose-completion "el.parentElement" "el.parentElement.dataset.autosend != null" true)})
         :set-option (let [[k from] args]
                       {:data-on:change (post-page {:options {k (case from
-                                                                 :checked (ds/js-edn "el.checked")
+                                                                 :checked (ds/js "el.checked")
                                                                  :value (ds/js "el.value")
                                                                  :high-res (ds/js "el.checked ? 'high' : 'default'"))}})})
         :save-options {:data-on:click (post-page {:save-options true})}
@@ -284,7 +284,7 @@
             :stat-change (let [[k delta] args]
                            {:data-on:click (post-action "change" {:key k :delta delta})})
             :gameplay-option (let [[k] args]
-                               {:data-on:change (post-action "set-property" {:key k :value (ds/js-edn "el.checked")})})
+                               {:data-on:change (post-action "set-property" {:key k :value (ds/js "el.checked")})})
             :start-choice (let [[eid uuid] args]
                             {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
             :say (let [[message] args]

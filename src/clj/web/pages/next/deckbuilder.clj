@@ -56,7 +56,7 @@
       :cancel-edit {:data-on:click (act :cancel-edit)}
       :confirm-delete {:data-on:click (act :confirm-delete)}
       :cancel-delete {:data-on:click (act :cancel-delete)}
-      (:show-mu-cost :show-credit-cost) {:data-on:change (act element {:value (ds/js-edn "el.checked")})}
+      (:show-mu-cost :show-credit-cost) {:data-on:change (act element {:value (ds/js "el.checked")})}
       :line-qty {:data-on:click (act :line-qty {:title (:title arg) :delta arg2})}
       :deck-name (ds/typed "_deckName" (fn [text] (act :deck-name {:value text})))
       :notes (ds/typed "_deckNotes" (fn [text] (act :notes {:value text})))

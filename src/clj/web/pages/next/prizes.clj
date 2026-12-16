@@ -18,7 +18,7 @@
          (case element
            :load-form {:data-on:submit__prevent (act :load {:username (ds/js "$_prizeUser")})}
            :load-input {:data-bind "_prizeUser"}
-           :card-back {:data-on:change (act :card-back {:k k :value (ds/js-edn "el.checked")})}
+           :card-back {:data-on:change (act :card-back {:k k :value (ds/js "el.checked")})}
            :save {:data-on:click (act :save)}
            (ds/unhandled :prizes element)))})
 

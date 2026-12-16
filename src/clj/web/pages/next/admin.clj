@@ -23,7 +23,7 @@
                                                            (fn [text] (act k {:text text})))}
            :input {:data-bind (ds/signal :admin k)}
            :submit (ds/disabled-while-blank (ds/signal :admin k))
-           :pause {:data-on:change (act :pause {:paused (ds/js-edn "el.checked")})}
+           :pause {:data-on:change (act :pause {:paused (ds/js "el.checked")})}
            (ds/unhandled :admin element)))})
 
 (defn- page [{db :system/db user :user :as request}]

@@ -45,11 +45,6 @@
   [expr]
   (browser-value (str "JSON.stringify(" expr ")")))
 
-(defn js-edn
-  "Like js, for an expression that gives EDN text. A boolean or a number is that as it is."
-  [expr]
-  (browser-value expr))
-
 (defn- requote
   "EDN text with the strings that are in from quotes in to quotes. Strings in skip quotes stay."
   [^String text from to skip]

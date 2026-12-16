@@ -61,12 +61,12 @@
 (defn- on-field
   "Handlers of the new game form's field k, which send its value as the browser has it."
   [k kind]
-  (let [send #(post-page {:field [k (%1 %2)]})]
+  (let [send #(post-page {:field [k (ds/js %)]})]
     (case kind
-      :text {:data-on:input__debounce.300ms (send ds/js "el.value")}
-      :number {:data-on:change (send ds/js "el.value")}
-      :checkbox {:data-on:change (send ds/js-edn "el.checked")}
-      (:select :radio) {:data-on:change (send ds/js "el.value")})))
+      :text {:data-on:input__debounce.300ms (send "el.value")}
+      :number {:data-on:change (send "el.value")}
+      :checkbox {:data-on:change (send "el.checked")}
+      (:select :radio) {:data-on:change (send "el.value")})))
 
 (def ^:private signed-in-elements
   "Elements that ask a signed-out user to log in, as the lobby keeps its state by username."
