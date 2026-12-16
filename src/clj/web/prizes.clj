@@ -18,32 +18,44 @@
 (defn auth [_]
   (response 200 {:message "ok"}))
 
-(defmethod ws/-msg-handler :prizes/load-user
-  prizes--load-user
-  [{{db :system/db user :user} :ring-req
-    {:keys [username] :as data} :?data
-    uid :uid}]
-  (if (and (active-user? user)
-           (or (:ismoderator user) (:isadmin user)))
+(defn- allowed? [user]
+  (and (active-user? user)
+       (or (:ismoderator user) (:isadmin user))))
+
+(defn load-user
+  "The prizes of username, for user to edit: {:success {:_id :username :prizes}} or {:error text}."
+  [db user username]
+  (if (allowed? user)
     (if-let [user (mc/find-one-as-map db "users" {:username username} [:_id :username :options])]
       (let [user (dissoc (assoc user :prizes (-> user :options :prizes)) :options)]
-        (ws/broadcast-to! [uid] :prizes/load-user {:success (update user :_id str)}))
-      (ws/broadcast-to! [uid] :prizes/load-user {:error "No such user"}))
-    (ws/broadcast-to! [uid] :prizes/load-user {:error "Not allowed"})))
+        {:success (update user :_id str)})
+      {:error "No such user"})
+    {:error "Not allowed"}))
 
-(defmethod ws/-msg-handler :prizes/update-user
-  prizes--update-user
-  [{{db :system/db user :user} :ring-req
-    {:keys [username prizes] :as data} :?data
-    uid :uid}]
-  (if (and (active-user? user)
-           (or (:ismoderator user) (:isadmin user)))
+(defn update-user!
+  "Sets the prizes of username, as user. Returns {:success text} or {:error text}."
+  [db user username prizes]
+  (if (allowed? user)
     (if-let [user (mc/find-one-as-map db "users" {:username username} [:_id :username :options])]
       (let [new-options (assoc (:options user) :prizes prizes)]
         (if (acknowledged? (mc/update db "users"
                                       {:username username}
                                       {"$set" {:options new-options}}))
-          (ws/broadcast-to! [uid] :prizes/update-user {:success (str "updated prizes for " username)})
-          (ws/broadcast-to! [uid] :prizes/update-user {:error (str "failed updating prizes for " username)})))
-      (ws/broadcast-to! [uid] :prizes/update-user {:error (str "failed updating prizes for " username)}))
-    (ws/broadcast-to! [uid] :prizes/update-user {:error (str "failed updating prizes for " username)})))
+          {:success (str "updated prizes for " username)}
+          {:error (str "failed updating prizes for " username)}))
+      {:error (str "failed updating prizes for " username)})
+    {:error (str "failed updating prizes for " username)}))
+
+(defmethod ws/-msg-handler :prizes/load-user
+  prizes--load-user
+  [{{db :system/db user :user} :ring-req
+    {:keys [username]} :?data
+    uid :uid}]
+  (ws/broadcast-to! [uid] :prizes/load-user (load-user db user username)))
+
+(defmethod ws/-msg-handler :prizes/update-user
+  prizes--update-user
+  [{{db :system/db user :user} :ring-req
+    {:keys [username prizes]} :?data
+    uid :uid}]
+  (ws/broadcast-to! [uid] :prizes/update-user (update-user! db user username prizes)))
