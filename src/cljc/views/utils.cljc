@@ -21,6 +21,11 @@
   [num1 num2]
   (if (pos? num2) (/ (double num1) (double num2)) 0.0))
 
+(defn notnum->zero
+  "A positive number as it is, anything else as zero."
+  [input]
+  (if (and (number? input) (pos? input)) input 0))
+
 (defn default-deck?
   "Whether deck is the default one of its side and format in the user's options."
   [options deck]
