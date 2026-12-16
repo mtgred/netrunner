@@ -90,11 +90,14 @@
    :tos :tournament-organizer
    :banned :banned})
 
-(defmethod ws/-msg-handler :admin/edit-user
-  admin--edit-user
-  [{{db :system/db user :user} :ring-req
-    {:keys [action user-type username] :as data} :?data
-    uid :uid}]
+(defn- staff? [user]
+  (and (active-user? user)
+       (or (:ismoderator user) (:isadmin user))))
+
+(defn edit-user!
+  "Adds or removes, by :action, the :user-type of :username, as user. Returns {:success data} with
+  the edited :user, or {:error text}."
+  [db user {:keys [action user-type username] :as data}]
   (if (and (active-user? user)
            (or (:isadmin user)
                (and (:ismoderator user)
@@ -114,97 +117,124 @@
                      (update :_id str)))]
       (if user
         (do
-          (ws/broadcast-to! [uid] :admin/user-edit {:success (assoc data :user user)})
           (when (= user-type :banned)
             (when-let [connected-user ((:users @app-state/app-state) username)]
-              (ws/broadcast-to! [(:uid connected-user)] :system/force-disconnect {}))))
-        (ws/broadcast-to! [uid] :admin/user-edit {:error "Not found"})))
-    (ws/broadcast-to! [uid] :admin/user-edit {:error "Not allowed"})))
+              (ws/broadcast-to! [(:uid connected-user)] :system/force-disconnect {})))
+          {:success (assoc data :user user)})
+        {:error "Not found"}))
+    {:error "Not allowed"}))
+
+(defmethod ws/-msg-handler :admin/edit-user
+  admin--edit-user
+  [{{db :system/db user :user} :ring-req
+    data :?data
+    uid :uid}]
+  (ws/broadcast-to! [uid] :admin/user-edit (edit-user! db user data)))
 
 (def ip-ban-collection "ip-bans")
+
+(defn look-up-ip
+  "The last IP address of username: {:success {:username :last-ip-address}} or {:error text}."
+  [db user username]
+  (if (staff? user)
+    (if-let [res (mc/find-one-as-map db user-collection {:username username}
+                                     {:username 1
+                                      :lastIpAddress 1
+                                      :last-ip-address 1
+                                      :_id 0})]
+      {:success (-> res
+                    (dissoc :lastIpAddress)
+                    (assoc :last-ip-address (last-ip-address res)))}
+      {:error "Not found"})
+    {:error "Not allowed"}))
 
 (defmethod ws/-msg-handler :admin/look-up-ip
   admin--look-up-ip
   [{{db :system/db user :user} :ring-req
-    {:keys [username] :as data} :?data
+    {:keys [username]} :?data
     uid :uid}]
-  (if (and (active-user? user)
-           (or (:ismoderator user) (:isadmin user)))
-    (if-let [res (mc/find-one-as-map db user-collection {:username username}
-                                         {:username 1
-                                          :lastIpAddress 1
-                                          :last-ip-address 1
-                                          :_id 0})]
-      (ws/broadcast-to! [uid] :admin/look-up-ip {:success (-> res
-                                                              (dissoc :lastIpAddress)
-                                                              (assoc :last-ip-address (last-ip-address res)))})
-      (ws/broadcast-to! [uid] :admin/look-up-ip {:error "Not found"}))
-    (ws/broadcast-to! [uid] :admin/look-up-ip {:error "Not allowed"})))
+  (ws/broadcast-to! [uid] :admin/look-up-ip (look-up-ip db user username)))
+
+(defn fetch-ip-bans
+  "{:success [{:username :ip-address}]} or {:error text}."
+  [db user]
+  (if (staff? user)
+    {:success (mc/find-maps db ip-ban-collection {}
+                            {:username 1
+                             :ip-address 1
+                             :_id 0})}
+    {:error "Not allowed"}))
 
 (defmethod ws/-msg-handler :admin/fetch-ip-bans
   admin--fetch-ip-bans
   [{{db :system/db user :user} :ring-req
     uid :uid}]
-  (if (and (active-user? user)
-           (or (:ismoderator user) (:isadmin user)))
-    (let [ip-bans (mc/find-maps db ip-ban-collection {}
-                                {:username 1
-                                 :ip-address 1
-                                 :_id 0})]
-      (ws/broadcast-to! [uid] :admin/fetch-ip-bans {:success ip-bans}))
-    (ws/broadcast-to! [uid] :admin/fetch-ip-bans {:error "Not allowed"})))
+  (ws/broadcast-to! [uid] :admin/fetch-ip-bans (fetch-ip-bans db user)))
 
-(defmethod ws/-msg-handler :admin/ip-ban-user
-  admin--ip-ban-user
-  [{{db :system/db user :user} :ring-req
-    {:keys [username] :as data} :?data
-    uid :uid}]
-  (if (and (active-user? user)
-           (or (:ismoderator user) (:isadmin user)))
+(defn ip-ban-user!
+  "Bans the last IP address of username. Returns {:success {:username :ip-address}} or
+  {:error text}."
+  [db user username]
+  (if (staff? user)
     (if-let [res (mc/find-one-as-map db user-collection {:username username}
-                                         {:username 1
-                                          :lastIpAddress 1
-                                          :last-ip-address 1
-                                          :_id 0})]
+                                     {:username 1
+                                      :lastIpAddress 1
+                                      :last-ip-address 1
+                                      :_id 0})]
       (if-let [ip (last-ip-address res)]
         (do
           (prn "res: " res)
           (prn "ip: " ip)
           (mc/insert db ip-ban-collection {:username username :ip-address ip})
-          (ws/broadcast-to! [uid] :admin/ip-ban-user {:success {:username username
-                                                                :ip-address ip}}))
-        (ws/broadcast-to! [uid] :admin/ip-ban-user {:error "Legacy user? No IP Address on record"}))
-      (ws/broadcast-to! [uid] :admin/ip-ban-user {:error "Not found"}))
-    (ws/broadcast-to! [uid] :admin/ip-ban-user {:error "Not allowed"})))
+          {:success {:username username
+                     :ip-address ip}})
+        {:error "Legacy user? No IP Address on record"})
+      {:error "Not found"})
+    {:error "Not allowed"}))
 
-(defmethod ws/-msg-handler :admin/ip-unban-user
-  admin--ip-unban-user
-    [{{db :system/db user :user} :ring-req
-    {:keys [username] :as data} :?data
-      uid :uid}]
-  (if (and (active-user? user)
-           (or (:ismoderator user) (:isadmin user)))
+(defmethod ws/-msg-handler :admin/ip-ban-user
+  admin--ip-ban-user
+  [{{db :system/db user :user} :ring-req
+    {:keys [username]} :?data
+    uid :uid}]
+  (ws/broadcast-to! [uid] :admin/ip-ban-user (ip-ban-user! db user username)))
+
+(defn ip-unban-user!
+  "Lifts the IP ban of username. Returns {:success username} or {:error text}."
+  [db user username]
+  (if (staff? user)
     (let [result (mc/remove db ip-ban-collection {:username username})
           n (.getN result)]
       (if (pos? n)
-        (ws/broadcast-to! [uid] :admin/ip-unban-user {:success username})
-        (ws/broadcast-to! [uid] :admin/ip-unban-user {:error "Not found"})))
-    (ws/broadcast-to! [uid] :admin/ip-unban-user {:error "Not allowed"})))
+        {:success username}
+        {:error "Not found"}))
+    {:error "Not allowed"}))
+
+(defmethod ws/-msg-handler :admin/ip-unban-user
+  admin--ip-unban-user
+  [{{db :system/db user :user} :ring-req
+    {:keys [username]} :?data
+    uid :uid}]
+  (ws/broadcast-to! [uid] :admin/ip-unban-user (ip-unban-user! db user username)))
+
+(defn fetch-users
+  "The moderators, alt art users, tournament organizers and banned users:
+  {:success users} or {:error text}."
+  [db user]
+  (if (staff? user)
+    {:success (->> (mc/find-maps db user-collection {$or [{:ismoderator true}
+                                                          {:special {$exists true}}
+                                                          {:tournament-organizer true}
+                                                          {:banned true}]}
+                                 [:_id :username :ismoderator :special :tournament-organizer :banned])
+                   (map #(update % :_id str)))}
+    {:error "Not allowed"}))
 
 (defmethod ws/-msg-handler :admin/fetch-users
   admin--fetch-users
   [{{db :system/db user :user} :ring-req
     uid :uid}]
-  (if (and (active-user? user)
-           (or (:ismoderator user) (:isadmin user)))
-    (let [users (->> (mc/find-maps db user-collection {$or [{:ismoderator true}
-                                                            {:special {$exists true}}
-                                                            {:tournament-organizer true}
-                                                            {:banned true}]}
-                                   [:_id :username :ismoderator :special :tournament-organizer :banned])
-                     (map #(update % :_id str)))]
-      (ws/broadcast-to! [uid] :admin/fetch-users {:success users}))
-    (ws/broadcast-to! [uid] :admin/fetch-users {:error "Not allowed"})))
+  (ws/broadcast-to! [uid] :admin/fetch-users (fetch-users db user)))
 
 (defmethod ws/-msg-handler :admin/block-game-creation
   admin--block-game-creation
