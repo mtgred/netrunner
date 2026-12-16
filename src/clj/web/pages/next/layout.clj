@@ -127,6 +127,20 @@
          :data-on:click "@toastHide()"}
    [:div.toast-message content]])
 
+(defn modal
+  "A Bootstrap modal with content, as reagent-modals shows it. A click outside it or Escape runs
+  close, JS."
+  [close content]
+  [:<>
+   [:div.modal-backdrop.fade.in]
+   [:div.modal.fade.in {:style {:display "block"}
+                        :tabindex "-1"
+                        :role "dialog"
+                        :data-on:click (str "evt.target === el && " close)
+                        :data-on:keydown__window (str "evt.key === 'Escape' && " close)}
+    [:div.modal-dialog
+     [:div.modal-content content]]]])
+
 (defn sse-response
   "hk-gen/->sse-response, brotli compressed when the browser accepts it."
   [request opts]

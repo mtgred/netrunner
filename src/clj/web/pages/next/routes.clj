@@ -7,6 +7,7 @@
    [web.auth :as auth]
    [web.pages.next.about :as about]
    [web.pages.next.cards :as cards]
+   [web.pages.next.deckbuilder :as deckbuilder]
    [web.pages.next.game :as game]
    [web.pages.next.layout :as layout]
    [web.pages.next.lobby :as lobby]))
@@ -21,7 +22,7 @@
   {"/" (fn [_] [landing])
    "/chat" nyi
    "/cards" #'cards/content
-   "/deckbuilder" nyi
+   "/deckbuilder" #'deckbuilder/content
    "/play" #'game/content
    "/help" nyi
    "/account" nyi
@@ -46,6 +47,8 @@
           ["/next/cards/select-art" {:post #(let [[request toast] (cards/save-art %)]
                                               (layout/page-with-toast request "/cards" next-path (cards/content request) toast))
                                      :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
+          ["/next/deckbuilder/act" {:post #'deckbuilder/act-handler
+                                    :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/lobby/stream" {:get #'lobby/stream-handler :middleware [auth/wrap-authentication-required]}]
           ["/next/lobby" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
            ["/page" {:post #'lobby/page-handler}]
