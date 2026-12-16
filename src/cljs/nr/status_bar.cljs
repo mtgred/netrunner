@@ -3,11 +3,12 @@
    [nr.appstate :refer [app-state]]
    [nr.gameboard.actions :refer [concede mute-spectators]]
    [nr.gameboard.replay :refer [set-replay-side]]
-   [nr.lobby :refer [filter-games leave-game]]
+   [nr.lobby :refer [leave-game]]
    [jinteki.i18n :refer [tr tr-span]]
    [nr.ws :as ws]
    [nr.zoom :as zoom]
    [reagent.core :as r]
+   [views.lobby :refer [filter-games]]
    [views.status-bar :as status-bar :refer [in-game-buttons]]))
 
 (defn current-game-count [user games connected?]

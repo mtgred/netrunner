@@ -3,12 +3,11 @@
   (:require
     [cljs.core.async :refer [<!] :as async]
     [clojure.set :refer [difference union]]
-    [clojure.string :as str]
     [game.replay :as game-replay]
     [nr.ajax :refer [GET]]
     [nr.appstate :refer [app-state current-gameid]]
     [nr.auth :refer [authenticated] :as auth]
-    [nr.game-row :refer [game-row]]
+    [nr.game-row :refer [on-game-row]]
     [nr.local-storage :as ls]
     [nr.gameboard.actions :refer [leave-game!]]
     [nr.gameboard.state :refer [game-state]]
@@ -17,12 +16,12 @@
     [nr.pending-game :refer [pending-game]]
     [nr.replay-game :refer [start-replay-div]]
     [nr.sounds :refer [play-sound resume-sound]]
-    [jinteki.i18n :refer [tr tr-span tr-element tr-format]]
-    [nr.utils :refer [cond-button non-game-toast tr-non-game-toast]]
-    [jinteki.utils :refer [slug->format]]
+    [jinteki.i18n :refer [tr]]
+    [nr.utils :refer [non-game-toast tr-non-game-toast]]
     [nr.ws :as ws]
     [reagent.core :as r]
-    [taoensso.sente :as sente]))
+    [taoensso.sente :as sente]
+    [views.lobby :refer [button-bar game-list]]))
 
 (defmethod ws/event-msg-handler :lobby/list [{data :?data}]
   (swap! app-state assoc :games data))
@@ -96,134 +95,39 @@
                  #(when (sente/cb-success? %)
                     (leave-game!)))))
 
-(defn- hidden-formats
-  "Remove games which the user has opted to hide"
-  [visible-formats game]
-  (contains? visible-formats (get game :format)))
-
-(defn filter-games
-  [user games visible-formats]
-  (if (= "tournament" (:room (first games)))
-    games
-    (let [is-visible #(or (contains? (get % :players) (:username user))
-                          (hidden-formats visible-formats %))]
-      (filter is-visible games))))
-
-(def open-games-symbol "○")
-(def closed-games-symbol "●")
-
-(defn room-count-str [open-count closed-count]
-  (str " (" @open-count open-games-symbol " " @closed-count closed-games-symbol ")"))
-
-(defn- room-tab
-  "Creates the room tab for the specified room"
-  [user s games room room-name]
-  (r/with-let [room-games (r/track (fn [] (filter #(= room (:room %)) @games)))
-               filtered-games (r/track (fn [] (filter-games @user @room-games (:visible-formats @app-state))))
-               closed-count (r/track (fn [] (count (filter :started @filtered-games))))
-               open-count (r/track (fn [] (- (count @room-games) @closed-count)))]
-    [:div.roomtab
-     (if (= room (:room @s))
-       {:class "current"}
-       {:on-click #(do (swap! s assoc :room room)
-                       (swap! s dissoc :editing))})
-     [tr-span [(keyword (str "lobby_" room-name)) (str/capitalize room-name)] {:type room-name}]
-     (room-count-str open-count closed-count)]))
-
-(defn game-list [state user games current-game]
-  (r/with-let [editing (r/cursor state [:editing])
-               room (r/cursor state [:room])
-               visible-formats (r/cursor app-state [:visible-formats])]
-    (let [room-games (filter #(= (:room %) @room) @games)
-          filtered-games (filter-games @user room-games @visible-formats)]
-      [:<>
-       [:div.game-count
-        [tr-element :h4 (if (= (count slug->format) (count @visible-formats)) [:lobby_game-count] [:lobby_game-count-filtered]) {:cnt (count filtered-games)}]]
-       [:div.game-list
-        (if (empty? filtered-games)
-          [tr-element :h4 [:lobby_no-games "No games"]]
-          (doall
-            (for [game filtered-games]
-              ^{:key (:gameid game)}
-              [game-row state game @current-game @editing])))]])))
-
-(defn format-visible? [slug] (contains? (:visible-formats @app-state) slug))
-
 (defn- on-change-format-visibility
   "Handle change event for format-toggle input"
   [slug evt]
   (.stopPropagation evt)
-  (if (format-visible? slug)
+  (if (contains? (:visible-formats @app-state) slug)
     (swap! app-state update-in [:visible-formats] difference #{slug})
     (swap! app-state update-in [:visible-formats] union #{slug}))
   (ls/save! "visible-formats" (:visible-formats @app-state)))
 
-(defn format-toggle [slug]
-  (r/with-let [id (str "filter-" slug)]
-    [:div
-     [:input.visible-formats {:id id
-                              :type "checkbox"
-                              :on-change #(on-change-format-visibility slug %)
-                              :checked (format-visible? slug)}]
-     [:label {:for id
-              :on-click #(.stopPropagation %)}
-      (-> slug slug->format tr-format)]]))
-
-(defn new-game-button [s games gameid user]
-  [cond-button [tr-span [:lobby_new-game "New game"]]
-   ;; TODO: rewrite this check
-   (and (not (or @gameid
-                 (:editing @s)
-                 (= "tournament" (:room @s))))
-        (->> @games
-             (mapcat :players)
-             (filter #(= (-> % :user :_id) (:_id @user)))
-             empty?))
-   #(authenticated
-      (fn [_]
-        (ws/ws-send! [:lobby/block-game-creation])
-        (swap! s assoc :editing true)
-        (-> ".game-title" js/$ .select)
-        (resume-sound)))])
-
-(defn reload-lobby-button []
-  [:button.reload-button {:type "button"
-                          :on-click #(ws/ws-send! [:lobby/list])}
-   [tr-span [:lobby_reload "Reload list"]]])
-
-(defn load-replay-button [s games gameid user]
-  [cond-button [tr-span [:lobby_load-replay "Load replay"]]
-   ;; TODO: rewrite this check
-   (and (not (or @gameid
-                 (:editing @s)
-                 (= "tournament" (:room @s))))
-        (->> @games
-             (mapcat :players)
-             (filter #(= (-> % :user :_id) (:_id @user)))
-             empty?))
-   #(do (replay-game s)
-        (resume-sound))])
-
-(defn button-bar [s games current-game user visible-formats]
-  [:div.button-bar
-   [:div.rooms
-    [:div#filter.dropdown
-     [:a.dropdown-toggle {:href "" :data-toggle "dropdown"}
-      [tr-span [:lobby_filter "Filter"]]
-      [:b.caret]]
-     [:div.dropdown-menu.blue-shade
-      (doall (for [[k] slug->format]
-               ^{:key k}
-               [format-toggle k (contains? visible-formats k)]))]]
-    [room-tab user s games "casual" "casual"]
-    [room-tab user s games "competitive" "tournament"]]
-   [:div.lobby-buttons
-    [new-game-button s games current-game user]
-    [reload-lobby-button]
-    [load-replay-button s games current-game user]]])
+(defn- lobby-ctx
+  "The handlers of views.lobby's elements."
+  [s]
+  {:on (fn [element & args]
+         (case element
+           :filter nil
+           :format-toggle {:on-change #(on-change-format-visibility (first args) %)}
+           :format-label {:on-click #(.stopPropagation %)}
+           :room {:on-click #(do (swap! s assoc :room (first args))
+                                 (swap! s dissoc :editing))}
+           :new-game {:on-click #(authenticated
+                                   (fn [_]
+                                     (ws/ws-send! [:lobby/block-game-creation])
+                                     (swap! s assoc :editing true)
+                                     (-> ".game-title" js/$ .select)
+                                     (resume-sound)))}
+           :reload {:on-click #(ws/ws-send! [:lobby/list])}
+           :load-replay {:on-click #(do (replay-game s)
+                                        (resume-sound))}
+           (apply on-game-row s element args)))})
 
 (defn games-list-panel [state games current-game user visible-formats]
-  (let [visibilitychange-fn
+  (let [ctx (lobby-ctx state)
+        visibilitychange-fn
         (fn []
           (if (identical? (.-visibilityState js/document) "visible")
             (ws/lobby-updates-continue!)
@@ -241,13 +145,20 @@
 
      :reagent-render
      (fn []
-       [:div.games
-        [button-bar state games current-game user visible-formats]
-        (if @ws/lobby-updates-state
-          [game-list state user games current-game]
-          [:div
-           "Lobby updates halted." ; this should never be visible
-           [:button {:on-click #(ws/lobby-updates-continue!)} "Reenable lobby updates"]])])})))
+       (let [lobby {:user @user
+                    :games @games
+                    :room (:room @state)
+                    :visible-formats @visible-formats
+                    :current-game @current-game
+                    :editing (:editing @state)
+                    :mod-menus (:mod-menus @state)}]
+         [:div.games
+          [button-bar ctx lobby]
+          (if @ws/lobby-updates-state
+            [game-list ctx lobby]
+            [:div
+             "Lobby updates halted." ; this should never be visible
+             [:button {:on-click #(ws/lobby-updates-continue!)} "Reenable lobby updates"]])]))})))
 
 (defn right-panel
   [state current-game user]
