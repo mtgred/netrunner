@@ -1,0 +1,35 @@
+(ns ^:eftest/synchronized web.pages.next.admin-test
+  (:require
+   [clojure.test :refer [deftest is]]
+   [game.test-framework]
+   [hiccup2.core :as h]
+   [web.admin]
+   [web.data :as data]
+   [web.pages.next.admin :as next-admin]
+   [web.pages.next.layout :as layout]
+   [web.pages.next.users :as next-users]))
+
+(defn- html [x] (str (h/html (layout/expand x))))
+
+(defn- admin-page [user]
+  (with-redefs [data/news (fn [_] [{:_id "n1" :date "2026-01-02T10:00:00Z" :item "News [credit]"}])
+                web.admin/version-handler (fn [_] {:status 200 :body {:version "1.2"}})]
+    (html (#'next-admin/page {:user user}))))
+
+(defn- users-page [user]
+  (with-redefs [web.admin/fetch-users (fn [_ _] {:success [{:_id "1" :username "amod" :ismoderator true}
+                                                          {:_id "2" :username "anto" :tournament-organizer true}]})
+                web.admin/fetch-ip-bans (fn [_ _] {:success [{:username "bad" :ip-address "1.2.3.4"}]})]
+    (html (#'next-users/page nil user))))
+
+(deftest admins-see-the-admin-page
+  (is (re-find #"Site News" (admin-page {:username "a" :isadmin true})))
+  (is (re-find #"value=\"1.2\"" (admin-page {:username "a" :isadmin true})))
+  (is (not (re-find #"Site News" (admin-page {:username "m" :ismoderator true})))))
+
+(deftest staff-see-the-users-page
+  (let [page (users-page {:username "m" :ismoderator true})]
+    (is (re-find #"amod" page))
+    (is (re-find #"bad - 1.2.3.4" page))
+    (is (re-find #"data-bind=\"_userIpLookup\"" page)))
+  (is (not (re-find #"Moderators" (users-page {:username "u"})))))

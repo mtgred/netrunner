@@ -7,6 +7,7 @@
    [views.landing :refer [landing]]
    [web.auth :as auth]
    [web.pages.next.about :as about]
+   [web.pages.next.admin :as admin]
    [web.pages.next.cards :as cards]
    [web.pages.next.chat :as chat]
    [web.pages.next.deckbuilder :as deckbuilder]
@@ -14,7 +15,8 @@
    [web.pages.next.layout :as layout]
    [web.pages.next.lobby :as lobby]
    [web.pages.next.prizes :as prizes]
-   [web.pages.next.stats :as stats]))
+   [web.pages.next.stats :as stats]
+   [web.pages.next.users :as users]))
 
 (defn- nyi [{uri :uri}]
   [:div.page-container
@@ -33,8 +35,8 @@
    "/stats" #'stats/content
    "/about" #'about/content
    "/tournament" nyi
-   "/admin" nyi
-   "/users" nyi
+   "/admin" #'admin/content
+   "/users" #'users/content
    "/prizes" #'prizes/content})
 
 (defn- next-path
@@ -60,6 +62,10 @@
            ["/say" {:post #'chat/say-handler}]
            ["/act" {:post #'chat/act-handler}]
            ["/zoom" {:post #'chat/zoom-handler}]]
+          ["/next/admin/act" {:post #'admin/act-handler
+                              :middleware [wrap-anti-forgery auth/wrap-authorization-required]}]
+          ["/next/users/act" {:post #'users/act-handler
+                              :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/stats/act" {:post #'stats/act-handler
                               :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/lobby/stream" {:get #'lobby/stream-handler :middleware [auth/wrap-authentication-required]}]
