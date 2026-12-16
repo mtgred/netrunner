@@ -4,7 +4,7 @@
   (:require
    [clojure.string :as s]
    [jinteki.i18n :refer [clean-input tr tr-data tr-faction tr-format tr-set tr-side tr-type]]
-   [jinteki.utils :refer [buildable-format->slug get-image-path slug->buildable-format slugify]]
+   [jinteki.utils :refer [buildable-format->slug get-image-path image-or-face slug->buildable-format slugify]]
    [medley.core :refer [find-first]]
    [views.utils :refer [banned-span deck-points-card-span faction-icon influence-dots
                         render-safe-html restricted-span]]))
@@ -28,6 +28,21 @@
    (and (get-in app [:options :show-alt-art] true)
         (or allow-all-users
             (get-in app [:user :special] false)))))
+
+(defn image-url
+  "The image of card, in the alt art the user chose for it, when they may see alt arts."
+  ([app card] (image-url app card false))
+  ([app card allow-all-users]
+   (let [lang (get-in app [:options :card-language] "en")
+         res (get-in app [:options :card-resolution] "default")
+         alt-art (if (show-alt-art? app allow-all-users)
+                   (get-in app [:options :alt-arts (keyword (:code card))] "stock")
+                   "stock")
+         art (if (sequential? alt-art) (first alt-art) alt-art)
+         art-index (if (sequential? alt-art) (second alt-art) 0)
+         art-urls (get-image-path (image-or-face card) (keyword lang) (keyword res) (keyword art))
+         safe-index (min art-index (dec (count art-urls)))]
+     (nth art-urls safe-index))))
 
 (defn- base-image-url
   "The default card image. Displays an alternate image if the card is specified as one."

@@ -1,8 +1,53 @@
 (ns views.utils
   (:require
+   #?(:cljs ["@js-joda/locale_en-us" :as js-joda-locale])
    #?(:clj [clojure.core.memoize :as memo])
-   [clojure.string :refer [join]]
+   [cljc.java-time.format.date-time-formatter :as formatter]
+   [cljc.java-time.zone-id :as zone]
+   [cljc.java-time.zoned-date-time :as zdt]
+   [clojure.string :as str :refer [join]]
+   #?(:cljs [goog.object :as gobject])
    [jinteki.i18n :refer [build-msg tr tr-data]]))
+
+(defn deck-name
+  ([deck] (deck-name deck 40))
+  ([deck limit]
+   (when-let [deck-name (:name deck)]
+     (str (str/trim (subs deck-name 0 (min limit (count deck-name))))
+          (when (< limit (count deck-name)) "...")))))
+
+(defn safe-divide
+  "Divide two numbers iff the second number is positive"
+  [num1 num2]
+  (if (pos? num2) (/ (double num1) (double num2)) 0.0))
+
+(defn default-deck?
+  "Whether deck is the default one of its side and format in the user's options."
+  [options deck]
+  (let [side (keyword (get-in deck [:identity :side]))
+        fmt (keyword (:format deck))]
+    (= (:_id deck) (get-in options [:default-decks side fmt]))))
+
+(defn- us-formatter [pattern]
+  (-> (formatter/of-pattern pattern)
+      (formatter/with-locale #?(:clj java.util.Locale/US
+                                :cljs (some-> (gobject/get js-joda-locale "Locale")
+                                              (gobject/get "US"))))))
+
+(def ^:private mdy-formatter (us-formatter "MMM d YYYY"))
+
+(defn- local-date
+  "date, a zoned date time text, by formatter in the local time zone: the browser's, or the
+  server's."
+  [formatter date]
+  (try
+    (formatter/format formatter (zdt/with-zone-same-instant (zdt/parse date) (zone/system-default)))
+    (catch #?(:clj Exception :cljs js/Object) _ "dunno")))
+
+(defn mdy-date
+  "date as MMM d YYYY, see local-date."
+  [date]
+  (local-date mdy-formatter date))
 
 (defn card-colors-class
   [palette]

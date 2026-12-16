@@ -1,7 +1,7 @@
-(ns nr.deck-status
+(ns views.deck-status
   (:require
     [jinteki.validator :refer [calculate-deck-status trusted-deck-status]]
-    [jinteki.i18n :refer [tr tr-format tr-span]]
+    [jinteki.i18n :refer [language-cursor tr tr-format tr-span]]
     [jinteki.utils :refer [slug->format]]
     [clojure.string :as str]))
 
@@ -50,7 +50,9 @@
           [:span.status-tooltip.blue-shade
            [:span.invalid reason]]]))]))
 
-(defn- deck-status-span-impl [deck tooltip? violation-details? use-trusted-info]
+(defn- deck-status-span-impl
+  "The span in language, which the memo keys on, as it holds translated text."
+  [deck tooltip? violation-details? use-trusted-info _language]
   (format-deck-status-span (deck-status-details deck use-trusted-info) tooltip? violation-details?))
 
 (def deck-status-span-memoize (memoize deck-status-span-impl))
@@ -59,7 +61,7 @@
   "Returns a [:span] with standardized message and colors depending on the deck validity."
   ([deck] (deck-status-span deck false false true))
   ([deck tooltip? violation-details? use-trusted-info]
-   (deck-status-span-memoize deck tooltip? violation-details? use-trusted-info)))
+   (deck-status-span-memoize deck tooltip? violation-details? use-trusted-info @language-cursor)))
 
 (defn deck-format-status-span
   "Returns a [:span] with standardized message and colors depending on the deck validity for a single format."

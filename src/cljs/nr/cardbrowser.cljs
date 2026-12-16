@@ -5,7 +5,6 @@
    [cljs.core.async :refer [<! chan put!] :as async]
    [clojure.string :as s]
    [jinteki.cards :refer [all-cards] :as cards]
-   [jinteki.utils :refer [get-image-path image-or-face]]
    [nr.account]
    [nr.ajax :refer [GET]]
    [nr.appstate :refer [app-state]]
@@ -80,18 +79,7 @@
 
 (defn image-url
   ([card] (image-url card false))
-  ([card allow-all-users]
-   (let [lang (get-in @app-state [:options :card-language] "en")
-         res (get-in @app-state [:options :card-resolution] "default")
-         alt-art (if (show-alt-art? allow-all-users)
-                   (get-in @app-state [:options :alt-arts (keyword (:code card))] "stock")
-                   "stock")
-         art (if (sequential? alt-art) (first alt-art) alt-art)
-         art-index (if (sequential? alt-art) (second alt-art) 0)
-         images (image-or-face card)]
-     (let [art-urls (get-image-path images (keyword lang) (keyword res) (keyword art))
-           safe-index (min art-index (dec (count art-urls)))]
-       (nth art-urls safe-index)))))
+  ([card allow-all-users] (view/image-url @app-state card allow-all-users)))
 
 (defn- post-response [response]
   (if (= 200 (:status response))
