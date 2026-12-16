@@ -8,6 +8,7 @@
    [web.auth :as auth]
    [web.pages.next.about :as about]
    [web.pages.next.cards :as cards]
+   [web.pages.next.chat :as chat]
    [web.pages.next.deckbuilder :as deckbuilder]
    [web.pages.next.game :as game]
    [web.pages.next.layout :as layout]
@@ -22,7 +23,7 @@
 
 (def pages
   {"/" (fn [_] [landing])
-   "/chat" nyi
+   "/chat" #'chat/content
    "/cards" #'cards/content
    "/deckbuilder" #'deckbuilder/content
    "/play" #'game/content
@@ -53,6 +54,11 @@
                                     :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/prizes/act" {:post #'prizes/act-handler
                                :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
+          ["/next/chat/stream" {:get #'chat/stream-handler :middleware [auth/wrap-authentication-required]}]
+          ["/next/chat" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
+           ["/say" {:post #'chat/say-handler}]
+           ["/act" {:post #'chat/act-handler}]
+           ["/zoom" {:post #'chat/zoom-handler}]]
           ["/next/lobby/stream" {:get #'lobby/stream-handler :middleware [auth/wrap-authentication-required]}]
           ["/next/lobby" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
            ["/page" {:post #'lobby/page-handler}]
