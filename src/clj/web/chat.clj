@@ -119,7 +119,7 @@
 (defmethod ws/-msg-handler :chat/delete-all
   chat--delete-all
   [{{db :system/db
-     {:keys [username]} :user :as user} :ring-req
+     {:keys [username] :as user} :user} :ring-req
     {:keys [sender]} :?data
     id :id
     timestamp :timestamp}]
