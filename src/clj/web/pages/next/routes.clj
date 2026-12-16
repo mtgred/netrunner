@@ -88,46 +88,44 @@
                    [(next-path route) {:get #(layout/page % route next-path (content %))
                                        :middleware (cond-> [wrap-anti-forgery] (= "/play" route) (conj wrap-replay-viewer))}]))
             ["/next/cards/page" {:get #'cards/page-handler}]
-            ["/next/cards/select-art" {:post #(let [[request toast] (cards/save-art %)]
-                                                (layout/page-with-toast request "/cards" next-path (cards/content request) toast))
-                                       :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
-            ["/next/deckbuilder/act" {:post #'deckbuilder/act-handler
-                                      :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
-            ["/next/prizes/act" {:post #'prizes/act-handler
-                                 :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
+            ["/next/replay/:gameid" {:get open-replay :middleware [wrap-anti-forgery]}]
+            ["/next/bug-report/:bugid" {:get open-replay :middleware [wrap-anti-forgery]}]
             ["/next/auth" {:middleware [wrap-anti-forgery]}
              ["/login" {:post #'next-auth/login-handler}]
              ["/register" {:post #'next-auth/register-handler}]
              ["/forgot" {:post #'next-auth/forgot-handler}]
              ["/check" {:post #'next-auth/check-handler}]
              ["/logout" {:post #'next-auth/logout-handler :middleware [auth/wrap-authentication-required]}]]
-            ["/next/chat/stream" {:get #'chat/stream-handler :middleware [auth/wrap-authentication-required]}]
-            ["/next/chat" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
-             ["/say" {:post #'chat/say-handler}]
-             ["/act" {:post #'chat/act-handler}]
-             ["/zoom" {:post #'chat/zoom-handler}]]
-            ["/next/account/act" {:post #'account/act-handler
-                                  :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
+            ;; The streams of a signed-in user.
+            ["" {:middleware [auth/wrap-authentication-required]}
+             ["/next/status/stream" {:get #'lobby/status-stream-handler}]
+             ["/next/lobby/stream" {:get #'lobby/stream-handler}]
+             ["/next/chat/stream" {:get #'chat/stream-handler}]]
+            ;; What a signed-in user sends.
+            ["" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
+             ["/next/account/act" {:post #'account/act-handler}]
+             ["/next/cards/select-art" {:post #(let [[request toast] (cards/save-art %)]
+                                                 (layout/page-with-toast request "/cards" next-path (cards/content request) toast))}]
+             ["/next/chat"
+              ["/say" {:post #'chat/say-handler}]
+              ["/act" {:post #'chat/act-handler}]
+              ["/zoom" {:post #'chat/zoom-handler}]]
+             ["/next/deckbuilder/act" {:post #'deckbuilder/act-handler}]
+             ["/next/lobby"
+              ["/page" {:post #'lobby/page-handler}]
+              ["/formats" {:post #'lobby/formats-handler}]
+              ["/join" {:post #'lobby/join-handler}]
+              ["/create" {:post #'lobby/create-handler}]
+              ["/replay" {:post #'lobby/replay-handler}]
+              ["/command" {:post #'lobby/command-handler}]
+              ["/mod" {:post #'lobby/mod-handler}]]
+             ["/next/prizes/act" {:post #'prizes/act-handler}]
+             ["/next/stats/act" {:post #'stats/act-handler}]
+             ["/next/tournament/act" {:post #'tournament/act-handler}]
+             ["/next/users/act" {:post #'users/act-handler}]]
             ["/next/admin/act" {:post #'admin/act-handler
                                 :middleware [wrap-anti-forgery auth/wrap-authorization-required]}]
-            ["/next/tournament/act" {:post #'tournament/act-handler
-                                     :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
-            ["/next/users/act" {:post #'users/act-handler
-                                :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
-            ["/next/stats/act" {:post #'stats/act-handler
-                                :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
-            ["/next/status/stream" {:get #'lobby/status-stream-handler :middleware [auth/wrap-authentication-required]}]
-            ["/next/lobby/stream" {:get #'lobby/stream-handler :middleware [auth/wrap-authentication-required]}]
-            ["/next/lobby" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
-             ["/page" {:post #'lobby/page-handler}]
-             ["/formats" {:post #'lobby/formats-handler}]
-             ["/join" {:post #'lobby/join-handler}]
-             ["/create" {:post #'lobby/create-handler}]
-             ["/replay" {:post #'lobby/replay-handler}]
-             ["/command" {:post #'lobby/command-handler}]
-             ["/mod" {:post #'lobby/mod-handler}]]
-            ["/next/replay/:gameid" {:get open-replay :middleware [wrap-anti-forgery]}]
-            ["/next/bug-report/:bugid" {:get open-replay :middleware [wrap-anti-forgery]}]
+            ;; The board. A signed-out visitor can watch a replay.
             ["/next/game/stream" {:get #'game/stream-handler :middleware [wrap-replay-viewer auth/wrap-authentication-required]}]
             ["/next/game" {:middleware [wrap-replay-viewer wrap-anti-forgery auth/wrap-authentication-required]}
              ["/say" {:post #'game/say-handler}]
