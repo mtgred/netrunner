@@ -55,6 +55,7 @@
            ["/formats" {:post #'lobby/formats-handler}]
            ["/join" {:post #'lobby/join-handler}]
            ["/create" {:post #'lobby/create-handler}]
+           ["/command" {:post #'lobby/command-handler}]
            ["/mod" {:post #'lobby/mod-handler}]]
           ["/next/game/stream" {:get #'game/stream-handler :middleware [auth/wrap-authentication-required]}]
           ["/next/game" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}

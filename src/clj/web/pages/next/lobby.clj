@@ -2,8 +2,9 @@
   "The lobby, at /play when the user has no started game. An SSE stream sends the viewer the whole
   lobby again after every change to the lobby list or to their lobby, and moves them to the board
   when their game starts. Commands go to the websocket's handlers through POSTs. Each viewer's page
-  state, like their room tab, is kept here."
+  state, like their room tab, is kept here, with their decks."
   (:require
+   [jinteki.settings :as settings]
    [jinteki.utils :refer [slug->format superuser? to?]]
    [monger.collection :as mc]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
@@ -11,7 +12,9 @@
    [taoensso.timbre :as timbre]
    [views.lobby :refer [button-bar game-list password-prompt]]
    [views.new-game :refer [form-error new-game-defaults new-game-form new-game-keys]]
+   [views.pending-game :refer [pending-game select-deck-modal]]
    [web.app-state :as app-state]
+   [web.decks :as decks]
    [web.lobby :as lobby]
    [web.pages.next.ds :as ds]
    [web.pages.next.layout :as layout]
@@ -39,6 +42,20 @@
   (if password
     (post-page {:password-game {:gameid gameid :action action :request-side request-side}})
     (join game action request-side false)))
+
+(defn- command
+  "JS that runs command, a key of commands, with data, in the user's lobby."
+  ([k] (command k nil))
+  ([k data]
+   (ds/post "/next/lobby/command" (assoc data :command k))))
+
+(def ^:private chat-list
+  "The lobby chat stays at its end, unless the user scrolled up, as the game log does."
+  {:data-signals:_chat-pinned "true"
+   :data-on:scroll "$_chatPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15"
+   :data-init (str "el.scrollTop = el.scrollHeight;"
+                   " new MutationObserver(() => $_chatPinned && (el.scrollTop = el.scrollHeight))"
+                   ".observe(el, {childList: true, subtree: true})")})
 
 (defn- on-field
   "Handlers of the new game form's field k, which send its value as the browser has it."
@@ -89,18 +106,30 @@
       :game-title (when (or (superuser? user) (to? user))
                     {:data-on:click (post-page {:toggle-mod-menu (:gameid game)})})
       :mod-action {:data-on:click (ds/post "/next/lobby/mod" {:gameid (:gameid game) :action (first args)})}
+      :start {:data-on:click (command :start)}
+      :leave {:data-on:click (command :leave)}
+      :swap {:data-on:click (command :swap)}
+      :swap-side {:data-on:click (command :swap {:side game})}
+      :select-deck-open {:data-on:click (post-page {:deck-modal true})}
+      :select-deck {:data-on:click (command :deck {:deck-id (:_id game)})}
+      :chat-list chat-list
+      :chat-input {:data-bind:_lobby-chat ""}
+      :chat-send {:data-on:submit__prevent (str "$_chatPinned = true, "
+                                                (command :say {:text (ds/js "$_lobbyChat")})
+                                                ", $_lobbyChat = ''")}
       (*missing* element))))
 
 (defn- lobby-view
   "The lobby as viewer sees it, with their page state."
   [{:keys [username] :as viewer}]
-  (let [{:keys [room mod-menus password-game password-error editing form]} (get @pages username)
+  (let [{:keys [room mod-menus password-game password-error editing form deck-modal decks]} (get @pages username)
         ctx {:on (on-fn viewer)}
         lobby {:user viewer
                :games (vec (lobby/filter-lobby-list (lobby/sorted-lobbies (app-state/get-lobbies)) viewer))
                :room (or room "casual")
                :visible-formats (visible-formats viewer)
                :current-game (some-> (app-state/uid->lobby username) (lobby/lobby-summary true))
+               :decks decks
                :editing editing
                :mod-menus (set mod-menus)}]
     [:div#lobby-view {:style {:display "contents"}}
@@ -109,7 +138,9 @@
       [button-bar ctx lobby]
       [game-list ctx lobby]]
      [:div.game-panel
-      (let [prompt-game (some #(when (= (:gameid password-game) (:gameid %)) %) (:games lobby))]
+      (let [prompt-game (some #(when (= (:gameid password-game) (:gameid %)) %) (:games lobby))
+            current-game (:current-game lobby)
+            room (assoc lobby :options (merge (settings/defaults) (:options viewer)))]
         (cond
           editing
           (new-game-form ctx form (:block-game-creation @app-state/app-state) (:has-api-keys viewer))
@@ -117,7 +148,19 @@
           (let [{:keys [action request-side]} password-game
                 on (:on ctx)]
             (password-prompt (assoc ctx :on #(apply on %1 prompt-game action request-side %&))
-                             prompt-game action password-error))))]]]))
+                             prompt-game action password-error))
+          (and current-game (not (:started current-game)))
+          (pending-game ctx room)))]]
+     ;; Outside the panel, whose backdrop filter would hold the fixed modal inside it.
+     (when (and deck-modal (:current-game lobby))
+       (layout/modal (post-page {:deck-modal false})
+                     (select-deck-modal ctx (assoc lobby :options (merge (settings/defaults) (:options viewer))))))]))
+
+(defn- load-decks!
+  "Keeps the user's decks for the deck selection."
+  [{{:keys [username]} :user db :system/db}]
+  (when username
+    (swap! pages assoc-in [username :decks] (decks/user-decks db username))))
 
 (defn- page
   "The lobby page. The stream stays open in a hidden tab, so the user hears who joins and moves to
@@ -131,7 +174,9 @@
 
 (defn content
   "The /play page when the user has no started game."
-  [{viewer :user}]
+  [{viewer :user :as request}]
+  (load-decks! request)
+  (swap! pages update (:username viewer) dissoc :deck-modal)
   (page viewer))
 
 (defn- started?
@@ -164,6 +209,11 @@
 
 (reset! lobby/on-broadcast push!)
 
+(swap! ws/on-send assoc ::streams
+       (fn [uid [id]]
+         (when (= :lobby/state id)
+           (push-to! [uid]))))
+
 (defn stream-handler
   "A long-lived SSE stream of the user's lobby."
   [{viewer :user :as request}]
@@ -171,13 +221,16 @@
     request
     {hk-gen/on-open (fn [sse]
                       (let [stream {:viewer viewer}]
+                        (load-decks! request)
                         (swap! streams assoc-in [(:username viewer) sse] stream)
                         (send-lobby! sse stream)))
      hk-gen/on-close (fn [sse _]
-                       (let [username (:username viewer)]
-                         (swap! streams (fn [s]
-                                          (let [s (update s username dissoc sse)]
-                                            (cond-> s (empty? (get s username)) (dissoc username)))))))}))
+                       (let [username (:username viewer)
+                             s (swap! streams (fn [s]
+                                                (let [s (update s username dissoc sse)]
+                                                  (cond-> s (empty? (get s username)) (dissoc username)))))]
+                         (when-not (contains? s username)
+                           (swap! pages update username dissoc :decks))))}))
 
 (def ^:private form-fields
   #{:title :side :format :singleton :gateway-type :precon :description :allow-spectator :spectatorhands
@@ -205,6 +258,7 @@
                (true? editing) (assoc :editing true :form (new-game-defaults user (or room (:room page) "casual")))
                (false? editing) (dissoc :editing :form)
                (and (:form page) (contains? form-fields k)) (update :form set-field k v options)
+               (contains? change :deck-modal) (assoc :deck-modal (:deck-modal change))
                (contains? change :password-game) (-> (assoc :password-game (:password-game change))
                                                      (dissoc :password-error))
                (#{"casual" "competitive"} room) (assoc :room room)
@@ -268,6 +322,23 @@
       (do (swap! pages update username dissoc :editing :form)
           (send! request :lobby/create (select-keys form new-game-keys)))))
   (push-to! [username])
+  {:status 204})
+
+(defn command-handler
+  "A :command in the user's lobby, through the websocket's handler: :start, :leave, :swap with
+  :side, :deck with :deck-id, :say with :text."
+  [{{:keys [username]} :user :as request}]
+  (let [{:keys [command side deck-id text]} (ds/data request)]
+    (when-let [{:keys [gameid]} (app-state/uid->lobby username)]
+      (case command
+        :start (send! request :game/start {:gameid gameid})
+        :leave (send! request :lobby/leave {:gameid gameid})
+        :swap (send! request :lobby/swap (cond-> {:gameid gameid} side (assoc :side side)))
+        :deck (do (swap! pages update username dissoc :deck-modal)
+                  (send! request :lobby/deck {:gameid gameid :deck-id deck-id}))
+        :say (when (seq text) (send! request :lobby/say {:gameid gameid :text text}))
+        nil))
+    (push-to! [username]))
   {:status 204})
 
 (def ^:private mod-events

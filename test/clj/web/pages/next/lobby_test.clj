@@ -1,7 +1,9 @@
 (ns ^:eftest/synchronized web.pages.next.lobby-test
   (:require
    [cljc.java-time.instant :as inst]
+   [game.utils :refer [server-card]]
    [clojure.test :refer [deftest is testing]]
+   [game.test-framework]
    [hiccup2.core :as h]
    [web.app-state :as app-state]
    [web.pages.next.layout :as layout]
@@ -38,6 +40,10 @@
   {:logged-out [nil nil]
    :outsider [(user "outsider") nil]
    :creator [(user "creator") nil]
+   :deck-modal [(user "creator") {:deck-modal true
+                                  :decks [{:_id "deck" :name "My deck" :format "standard" :date "2026-01-02T00:00:00Z"
+                                           :identity (server-card "Custom Biotics: Engineered for Success" false)
+                                           :status {:standard {:legal true}}}]}]
    :second [(user "second") nil]
    :spectator [(user "spectator") nil]
    :filtered [(user "filtered" :options {:visible-formats ["casual"]}) nil]
@@ -67,6 +73,10 @@
 (deftest what-viewers-see
   (let [html (into {} (for [[k [viewer page]] viewers] [k (render viewer page)]))]
     (is (re-find #"gameline active" (:creator html)) "the viewer's game is marked")
+    (is (re-find #"Select Deck" (:creator html)) "a player in a pending game picks a deck")
+    (is (re-find #"hello" (:creator html)) "with the lobby chat")
+    (is (re-find #"My deck" (:deck-modal html)))
+    (is (re-find #"Jan 2 2026" (:deck-modal html)))
     (is (re-find #"lobby/join" (:outsider html)) "an outsider can join")
     (is (re-find #"Password for locked title" (:password html)))
     (is (re-find #"Invalid password" (:password html)))

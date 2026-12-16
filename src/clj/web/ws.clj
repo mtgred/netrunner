@@ -63,7 +63,12 @@
 (defn ch-chsk []
   (:ch-recv @server_))
 
+(defonce ^{:doc "Fns called with each uid and event sent, by name. The /next pages add theirs, for
+  the users they stream to."}
+  on-send (atom {}))
+
 (defn chsk-send! [uid ev]
+  (doseq [f (vals @on-send)] (f uid ev))
   (when-let [{:keys [send-fn]} @server_]
     (send-fn uid ev)))
 
