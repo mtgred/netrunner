@@ -2,23 +2,21 @@
   (:require-macros [cljs.core.async.macros :refer [go]])
   (:require
    [cljs.core.async :refer [<! chan put!] :as async]
-   [clojure.string :refer [lower-case] :as s]
+   [clojure.string :as s]
+   [jinteki.i18n :refer [tr]]
    [jinteki.utils :refer [superuser?]]
    [nr.account :as account]
    [nr.ajax :refer [GET]]
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [authenticated] :as auth]
-   [views.avatar :refer [avatar]]
    [nr.cardbrowser :refer [image-url]]
    [nr.gameboard.card-preview :refer [card-preview-mouse-out
                                       card-preview-mouse-over]]
-   [nr.news :refer [news]]
-   [jinteki.i18n :refer [tr tr-element tr-pronouns tr-span]]
-   [nr.utils :refer [non-game-toast render-message format-date-time
-                     day-word-with-time-formatter tr-non-game-toast
-                     scroll-to-bottom!]]
+   [nr.news :refer [news-state]]
+   [nr.utils :refer [card-patterns non-game-toast tr-non-game-toast scroll-to-bottom!]]
    [nr.ws :as ws]
-   [reagent.core :as r]))
+   [reagent.core :as r]
+   [views.chat :as view]))
 
 (defonce chat-state (atom {}))
 (defonce saved-scroll-positions (atom {}))
@@ -133,74 +131,42 @@
        (and max-len
             (>= msg-len max-len)))))
 
-(defn msg-input-view [channel s]
-  [:form.msg-box {:on-submit #(do (.preventDefault %)
-                                  (when-not (illegal-message s)
-                                    (send-msg s channel)))}
-   [:input {:type "text" :ref #(swap! chat-state assoc :msg-input %)
-            :placeholder (tr [:chat_placeholder "Say something..."])
-            :data-i18n-key :chat_placeholder
-            :accessKey "l" :value (:msg @s)
-            :on-change #(swap! s assoc :msg (-> % .-target .-value))}]
-   (let [disabled (illegal-message s)]
-     [:button {:disabled disabled
-               :class (if disabled "disabled" "")}
-      [tr-span [:chat_send "Send"]]])])
+(defn- toggle-block-menu [e]
+  (some-> e .-currentTarget .-parentElement (.querySelector ".block-menu") js/$ .toggle))
 
-(defn channel-view [{:keys [channel active-channel]} s]
-  [:div.block-link {:class (if (= active-channel channel) "active" "")
-                    :on-click #(do (swap! s assoc :scrolling false)
-                                   (swap! s assoc :new-msg-count 0)
-                                   (swap! s assoc :channel
-                                          (keyword (s/replace (-> % .-target .-innerHTML) #"#" ""))))}
-   (str "#" (name channel))])
+(defn- hide-block-menu [e]
+  (some-> e .-currentTarget (.closest ".block-menu") js/$ .hide))
 
-(defn- hide-block-menu [msg-state]
-  (-> (:msg-buttons @msg-state) js/$ .hide))
+(defn- chat-ctx [s curr-msg message-list-attrs]
+  {:on (fn [element & [arg]]
+         (case element
+           :channel {:on-click #(swap! s assoc :scrolling false :new-msg-count 0 :channel arg)}
+           :message-list message-list-attrs
+           :message-body {:on-mouse-over #(card-preview-mouse-over % (:zoom-ch @s))
+                          :on-mouse-out  #(card-preview-mouse-out % (:zoom-ch @s))}
+           :username {:on-click toggle-block-menu}
+           :delete-msg {:on-click #(do (delete-message arg) (hide-block-menu %))}
+           :delete-all {:on-click #(do (delete-all-messages arg) (hide-block-menu %))}
+           :block {:on-click #(do (block-user arg) (hide-block-menu %))}
+           :menu-cancel {:on-click hide-block-menu}
+           :new-messages (when (pos? (:new-msg-count @s))
+                           {:on-click #(do (scroll-to-bottom! (:message-list @chat-state))
+                                           (swap! s assoc :new-msg-count 0))})
+           :msg-form {:on-submit #(do (.preventDefault %)
+                                      (when-not (illegal-message curr-msg)
+                                        (send-msg curr-msg (:channel @s))))}
+           :msg-input {:ref #(swap! chat-state assoc :msg-input %)
+                       :value (:msg @curr-msg)
+                       :on-change #(swap! curr-msg assoc :msg (-> % .-target .-value))}
+           :msg-send nil))})
 
-(defn message-view [message _]
-  (let [msg-state (atom {})
-        user (:user @app-state)
-        my-msg (= (:username message) (:username user))]
-    (fn [message s]
-      [:div.message
-      [avatar message {:opts {:size 38}}]
-      [:div.content
-       [:div.name-menu
-        [:span.username
-         {:on-click #(-> (:msg-buttons @msg-state) js/$ .toggle)
-          :class (if my-msg "" "clickable")}
-         (:username message)]
-
-        (when-let [pronouns (:pronouns message)]
-          (let [pro-str (if (= "blank" pronouns) "" (str "(" (tr-pronouns pronouns) ")"))]
-            [:span.pronouns (lower-case pro-str)]))
-
-        (when user
-          (when (not my-msg)
-            [:div.panel.blue-shade.block-menu
-             {:ref #(swap! msg-state assoc :msg-buttons %)}
-             (when (or (:isadmin user) (:ismoderator user))
-               [:div {:on-click #(do
-                                   (delete-message message)
-                                   (hide-block-menu msg-state))}
-                [tr-span [:chat_delete "Delete Message"]]])
-             (when (or (:isadmin user) (:ismoderator user))
-               [:div {:on-click #(do
-                                   (delete-all-messages (:username message))
-                                   (hide-block-menu msg-state))}
-                [tr-span [:chat_delete-all "Delete All Messages From User"]]])
-             [:div {:on-click #(do
-                                 (block-user (:username message))
-                                 (hide-block-menu msg-state))}
-              [tr-span [:chat_block "Block User"]]]
-             [:div {:on-click #(hide-block-menu msg-state)}
-              [tr-span [:chat_cancel "Cancel"]]]]))
-         [:span.date (format-date-time day-word-with-time-formatter (:date message))]]
-       [:div
-        {:on-mouse-over #(card-preview-mouse-over % (:zoom-ch @s))
-         :on-mouse-out  #(card-preview-mouse-out % (:zoom-ch @s))}
-        (render-message (:msg message))]]])))
+(defn- chat-state-of [s]
+  {:user (:user @app-state)
+   :channel (:channel @s)
+   :messages (get-in @app-state [:channels (:channel @s)])
+   :card-patterns (when (:cards-loaded @app-state) (card-patterns))
+   :new-msg-count (:new-msg-count @s)
+   :app-version (:app-version @app-state)})
 
 (defn card-zoom-image
   [card]
@@ -222,11 +188,21 @@
 
 (fetch-all-messages)
 
-(defn message-panel [s old]
-  (r/with-let [cards-loaded (r/cursor app-state [:cards-loaded])
-               !node-ref (r/atom nil)]
+(defn chat [s curr-msg old]
+  (r/with-let [!node-ref (r/atom nil)
+               ctx (chat-ctx s curr-msg
+                             {:ref #(do (reset! !node-ref %)
+                                        (swap! chat-state assoc :message-list %))
+                              :on-scroll #(let [currElt (.-currentTarget %)
+                                                scroll-top (.-scrollTop currElt)
+                                                scroll-height (.-scrollHeight currElt)
+                                                client-height (.-clientHeight currElt)
+                                                scrolling (< (+ scroll-top client-height) scroll-height)]
+                                            (when (not scrolling)
+                                              (swap! s assoc :new-msg-count 0))
+                                            (swap! s assoc :scrolling scrolling))})]
     (r/create-class
-      {:display-name "message-panel"
+      {:display-name "chat"
        :component-did-mount
        (fn [_]
          (let [channel (:channel @s)
@@ -292,52 +268,13 @@
                (swap! old assoc :prev-msg-count curr-msg-count)))))
 
        :reagent-render
-       (fn [s _old]
-         [:div.blue-shade.panel.message-list {:ref #(do (reset! !node-ref %)
-                                                                                        (swap! chat-state assoc :message-list %))
-                                              :on-scroll #(let [currElt (.-currentTarget %)
-                                                                scroll-top (.-scrollTop currElt)
-                                                                scroll-height (.-scrollHeight currElt)
-                                                                client-height (.-clientHeight currElt)
-                                                                scrolling (< (+ scroll-top client-height) scroll-height)]
-                                                            (when (not scrolling)
-                                                              (swap! s assoc :new-msg-count 0))
-                                                            (swap! s assoc :scrolling scrolling))}
-          (if (not @cards-loaded)
-            [:h4 "Loading cards..."]
-            (let [message-list (get-in @app-state [:channels (:channel @s)])]
-              (doall (map-indexed
-                       (fn [i message]
-                         [:div {:key i}
-                          [message-view message s]])
-                       message-list))))])})))
-
-(defn chat []
-  (let [user (r/cursor app-state [:user])]
-    (fn [s curr-msg old]
-      [:div#chat.chat-app
-       [:div.blue-shade.panel.channel-list
-        [tr-element :h4 [:chat_channels "Channels"]]
-        (doall
-          (for
-            [ch [:general :america :europe :asia-pacific :united-kingdom :français :español :italia :polska
-                 :português :sverige :русский]]
-            ^{:key ch}
-            [channel-view {:channel ch :active-channel (:channel @s)} s]))]
-       [:div.chat-container
-        [:div.chat-card-zoom
-         (when-let [card (:zoom @s)]
-           [card-zoom (r/atom card)])]
-        [:div.chat-box
-         [message-panel s old]
-         (when (pos? (:new-msg-count @s))
-           [:button.new-messages-indicator
-            {:on-click #(do (scroll-to-bottom! (:message-list @chat-state))
-                            (swap! s assoc :new-msg-count 0))}
-            (str "↓ " (:new-msg-count @s) " new message" (when (> (:new-msg-count @s) 1) "s"))])
-         (when @user
-           [:div
-            [msg-input-view (:channel @s) curr-msg]])]]])))
+       (fn [s curr-msg _old]
+         [view/chat-page ctx
+          (assoc (chat-state-of s)
+                 :news (:news @news-state)
+                 :card-zoom (when-let [card (:zoom @s)]
+                              [card-zoom (r/atom card)]))
+          (illegal-message curr-msg)])})))
 
 (defn chat-page []
   (r/with-let [s (r/atom {:channel @saved-channel
@@ -355,7 +292,4 @@
     (fn []
       [:div.container
        [:div.home-bg]
-       [tr-element :h1 [:chat_title "Play Netrunner in your browser"]]
-       [news]
-       [chat s curr-msg old]
-       [:div#version [:span (str "Version " (or (get @app-state :app-version) "Unknown"))]]])))
+       [chat s curr-msg old]])))
