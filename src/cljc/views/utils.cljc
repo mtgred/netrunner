@@ -16,6 +16,11 @@
      (str (str/trim (subs deck-name 0 (min limit (count deck-name))))
           (when (< limit (count deck-name)) "...")))))
 
+(defn valid-email? [email]
+  (let [pattern #"[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"]
+    (and (string? email)
+         (re-matches pattern (str/lower-case email)))))
+
 (defn safe-divide
   "Divide two numbers iff the second number is positive"
   [num1 num2]
