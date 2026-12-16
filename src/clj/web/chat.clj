@@ -30,12 +30,14 @@
                               ["username" "options.blocked-users"])]
       [username blocks]))
 
-(defn messages-handler
-  [{db :system/db
-    user :user
-    {:keys [channel]} :path-params :as args}]
-  (if user
-    (let [messages (->> (q/with-collection
+(defonce ^{:doc "Called with each chat event, [:chat/message msg], [:chat/delete-msg msg] or
+  [:chat/delete-all {:username sender}], and the user who caused it. The /next chat sets it."}
+  on-event (atom (fn [_event _user])))
+
+(defn messages
+  "The last 100 messages of channel, of the senders user may see."
+  [db user channel]
+  (let [messages (->> (q/with-collection
                           db msg-collection
                           (q/find {:channel channel})
                           (q/sort (array-map :date -1))
@@ -52,7 +54,14 @@
                                username)
                              (into #{}))
           messages (filter #(contains? visible-users (:username %)) messages)]
-      (response 200 messages))
+    messages))
+
+(defn messages-handler
+  [{db :system/db
+    user :user
+    {:keys [channel]} :path-params}]
+  (if user
+    (response 200 (messages db user channel))
     (response 200 [])))
 
 (defn- within-rate-limit
@@ -64,15 +73,10 @@
                                              :date {"$gt" start-date}})]
     (< msg-cnt max-cnt)))
 
-(defmethod ws/-msg-handler :chat/say
-  chat--say
-  [{{db :system/db
-     chat-settings :system/chat
-     user :user} :ring-req
-    uid :uid
-    {:keys [channel msg]} :?data
-    id :id
-    timestamp :timestamp}]
+(defn say!
+  "Sends msg to channel as user. Returns {:reason :rate-exceeded} or {:reason :length-exceeded} when
+  the message is blocked."
+  [db chat-settings user channel msg]
   (when (and (active-user? user)
              (not (s/blank? msg)))
     (let [len-valid (<= (count msg) (chat-max-length chat-settings))
@@ -91,18 +95,28 @@
           (doseq [uid (ws/connected-uids)
                   :when (or (= (:username user) uid)
                             (visible-to-user user {:username uid} connected-users))]
-            (ws/broadcast-to! [uid] :chat/message inserted)))
-        (when uid
-          (ws/broadcast-to! [uid] :chat/blocked {:reason (if len-valid :rate-exceeded :length-exceeded)})))))
-  (lobby/log-delay! timestamp id))
+            (ws/broadcast-to! [uid] :chat/message inserted))
+          (@on-event [:chat/message inserted] user)
+          nil)
+        {:reason (if len-valid :rate-exceeded :length-exceeded)}))))
 
-(defmethod ws/-msg-handler :chat/delete-msg
-  chat--delete-msg
+(defmethod ws/-msg-handler :chat/say
+  chat--say
   [{{db :system/db
-     {:keys [username] :as user} :user} :ring-req
-    {:keys [msg]} :?data
+     chat-settings :system/chat
+     user :user} :ring-req
+    uid :uid
+    {:keys [channel msg]} :?data
     id :id
     timestamp :timestamp}]
+  (when-let [blocked (say! db chat-settings user channel msg)]
+    (when uid
+      (ws/broadcast-to! [uid] :chat/blocked blocked)))
+  (lobby/log-delay! timestamp id))
+
+(defn delete-msg!
+  "Deletes msg, when user is a moderator."
+  [db {:keys [username] :as user} msg]
   (when-let [id (:_id msg)]
     (when (superuser? user)
       (timbre/info {:type :mod-action} (str username "deleted message" msg "\n"))
@@ -113,16 +127,21 @@
                   :date (inst/now)
                   :msg msg})
       (doseq [uid (ws/connected-uids)]
-        (ws/broadcast-to! [uid] :chat/delete-msg msg))))
-  (lobby/log-delay! timestamp id))
+        (ws/broadcast-to! [uid] :chat/delete-msg msg))
+      (@on-event [:chat/delete-msg msg] user))))
 
-(defmethod ws/-msg-handler :chat/delete-all
-  chat--delete-all
-  [{{db :system/db
-     {:keys [username] :as user} :user} :ring-req
-    {:keys [sender]} :?data
+(defmethod ws/-msg-handler :chat/delete-msg
+  chat--delete-msg
+  [{{db :system/db user :user} :ring-req
+    {:keys [msg]} :?data
     id :id
     timestamp :timestamp}]
+  (delete-msg! db user msg)
+  (lobby/log-delay! timestamp id))
+
+(defn delete-all!
+  "Deletes all the messages of sender, when user is a moderator."
+  [db {:keys [username] :as user} sender]
   (when (and sender (superuser? user))
     (timbre/info {:type :mod-action} (str username "deleted all messages from user" sender "\n"))
     (mc/remove db msg-collection {:username sender})
@@ -132,5 +151,14 @@
                 :date (inst/now)
                 :sender sender})
     (doseq [uid (ws/connected-uids)]
-      (ws/broadcast-to! [uid] :chat/delete-all {:username sender})))
+      (ws/broadcast-to! [uid] :chat/delete-all {:username sender}))
+    (@on-event [:chat/delete-all {:username sender}] user)))
+
+(defmethod ws/-msg-handler :chat/delete-all
+  chat--delete-all
+  [{{db :system/db user :user} :ring-req
+    {:keys [sender]} :?data
+    id :id
+    timestamp :timestamp}]
+  (delete-all! db user sender)
   (lobby/log-delay! timestamp id))
