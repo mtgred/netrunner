@@ -35,17 +35,20 @@
 
 (defn- get-comp-lobbies [] (->> (app-state/get-lobbies) (filter #(= (:room %) "competitive"))))
 
-(defn- view-tables
-  [{uid :uid}]
-  ;; find all tables in the tournament lobbie
-  ;; strip them to just:
-  ;;   id, player1, player2, title, time-extension
+(defn tables
+  "The competitive lobbies, each stripped to its id, title, players, time extension and whether it's
+  excluded, and the round underway."
+  []
   (let [strip-players (fn [players] (mapv #(select-keys % [:uid :side]) players))
         comp-lobbies (->> (get-comp-lobbies)
                           (map #(select-keys % [:gameid :title :players :time-extension :excluded?]))
                           (map #(update % :players strip-players)))]
-    (ws/broadcast-to! [uid] :tournament/view-tables {:competitive-lobbies (vec comp-lobbies)
-                                                     :tournament-state (app-state/tournament-state)})))
+    {:competitive-lobbies (vec comp-lobbies)
+     :tournament-state (app-state/tournament-state)}))
+
+(defn- view-tables
+  [{uid :uid}]
+  (ws/broadcast-to! [uid] :tournament/view-tables (tables)))
 
 (defonce tasks (atom {}))
 
@@ -133,18 +136,21 @@
                (not (:exclude? lobby)))
       (schedule-lobby! lobby?))))
 
+(defn conclude-round! []
+  (swap! app-state/app-state assoc :tournament nil)
+  (cancel-all-tasks!))
+
 (defn- conclude-round
   [{uid :uid}]
-  (swap! app-state/app-state assoc :tournament nil)
-  (cancel-all-tasks!)
+  (conclude-round!)
   (view-tables {:uid uid}))
 
-(defn- declare-round
-  [{{:keys [tournament-settings]} :?data
-    uid :uid}]
+(defn declare-round!
+  "Starts a round with tournament-settings, declared by uid. Returns {:error text} when a round is
+  already underway."
+  [uid tournament-settings]
   (if (app-state/tournament-state)
-    (do (ws/broadcast-to! [uid] :tournament/declare-round {:error "A round is already underway"})
-        (view-tables {:uid uid}))
+    {:error "A round is already underway"}
     ;; we need to convert the tournament settings to timestamps
     (let [now (inst/truncated-to (inst/now) chrono/seconds)
           start-in (get-in tournament-settings [:round-start :start-in] 0)
@@ -186,8 +192,14 @@
           (when (and (zero? start-in) round-start-alert)
             (alert-lobby lobby "The round has begun!"))
           (schedule-lobby! lobby)))
-        ;; schedule
-      (view-tables {:uid uid}))))
+      nil)))
+
+(defn- declare-round
+  [{{:keys [tournament-settings]} :?data
+    uid :uid}]
+  (when-let [error (declare-round! uid tournament-settings)]
+    (ws/broadcast-to! [uid] :tournament/declare-round error))
+  (view-tables {:uid uid}))
 
 (defmethod ws/-msg-handler :tournament/conclude-round
   tournament--conclude-round
@@ -205,20 +217,30 @@
   [event]
   ((wrap-with-to-handler view-tables) event))
 
-(defn- update-tables
-  [{{:keys [competitive-lobbies]} :?data
-    uid :uid}]
+(defn update-tables!
+  "Sets the time extension and exclusion of competitive lobbies, and schedules them again."
+  [competitive-lobbies]
   (let [competitive-lobbies (mapv #(select-keys % [:gameid :excluded? :time-extension]) competitive-lobbies)
         to-update (into {} (map (juxt :gameid identity) competitive-lobbies))]
     (swap! app-state/app-state update :lobbies
            #(merge-with merge % (select-keys to-update (keys %))))
     (doseq [lobby (get-comp-lobbies)]
-      (schedule-lobby! lobby))
-    (view-tables {:uid uid})))
+      (schedule-lobby! lobby))))
+
+(defn- update-tables
+  [{{:keys [competitive-lobbies]} :?data
+    uid :uid}]
+  (update-tables! competitive-lobbies)
+  (view-tables {:uid uid}))
+
+(defn announce!
+  "Says msg in every competitive lobby that isn't excluded."
+  [msg]
+  (doseq [lobby (get-comp-lobbies)] (alert-lobby lobby msg)))
 
 (defn- to-announce!
   [{{:keys [msg]} :?data uid :uid}]
-  (doseq [lobby (get-comp-lobbies)] (alert-lobby lobby msg))
+  (announce! msg)
   (ws/broadcast-to! [uid] :tournament/announce {:success true}))
 
 (defmethod ws/-msg-handler :tournament/announce
