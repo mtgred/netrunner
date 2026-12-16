@@ -10,6 +10,7 @@
    [starfederation.datastar.clojure.api :as d*]
    [taoensso.timbre :as timbre]
    [views.lobby :refer [button-bar game-list password-prompt]]
+   [views.new-game :refer [form-error new-game-defaults new-game-form new-game-keys]]
    [web.app-state :as app-state]
    [web.lobby :as lobby]
    [web.pages.next.ds :as ds]
@@ -39,6 +40,16 @@
     (post-page {:password-game {:gameid gameid :action action :request-side request-side}})
     (join game action request-side false)))
 
+(defn- on-field
+  "Handlers of the new game form's field k, which send its value as the browser has it."
+  [k kind]
+  (let [send #(post-page {:field [k (%1 %2)]})]
+    (case kind
+      :text {:data-on:input__debounce.300ms (send ds/js "el.value")}
+      :number {:data-on:change (send ds/js "el.value")}
+      :checkbox {:data-on:change (send ds/js-edn "el.checked")}
+      (:select :radio) {:data-on:change (send ds/js "el.value")})))
+
 (def ^:private ^:dynamic *missing*
   "Called with a view element that has no handler here, and so renders without one. Logs it, once.
   Tests bind it to throw."
@@ -57,8 +68,13 @@
       :format-label {:data-on:click "evt.stopPropagation()"}
       :room {:data-on:click (post-page {:room game})}
       :reload {:data-on:click (post-page {})}
-      :new-game nil
+      :new-game {:data-on:click (post-page {:editing true})}
       :load-replay nil
+      :create {:data-on:click (ds/post "/next/lobby/create")}
+      :cancel {:data-on:click (post-page {:editing false})}
+      :field (let [[kind] args]
+               (cond-> (on-field game kind)
+                 (= :password game) (assoc :data-init "el.focus()")))
       :watch {:data-on:click (join-or-ask-password game "watch" (first args))}
       :join {:data-on:click (join-or-ask-password game "join" (first args))}
       :rejoin {:data-on:click (join-or-ask-password game "rejoin" nil)}
@@ -78,13 +94,14 @@
 (defn- lobby-view
   "The lobby as viewer sees it, with their page state."
   [{:keys [username] :as viewer}]
-  (let [{:keys [room mod-menus password-game password-error]} (get @pages username)
+  (let [{:keys [room mod-menus password-game password-error editing form]} (get @pages username)
         ctx {:on (on-fn viewer)}
         lobby {:user viewer
                :games (vec (lobby/filter-lobby-list (lobby/sorted-lobbies (app-state/get-lobbies)) viewer))
                :room (or room "casual")
                :visible-formats (visible-formats viewer)
                :current-game (some-> (app-state/uid->lobby username) (lobby/lobby-summary true))
+               :editing editing
                :mod-menus (set mod-menus)}]
     [:div#lobby-view {:style {:display "contents"}}
      [:div.lobby.panel.blue-shade
@@ -93,7 +110,10 @@
       [game-list ctx lobby]]
      [:div.game-panel
       (let [prompt-game (some #(when (= (:gameid password-game) (:gameid %)) %) (:games lobby))]
-        (when prompt-game
+        (cond
+          editing
+          (new-game-form ctx form (:block-game-creation @app-state/app-state) (:has-api-keys viewer))
+          prompt-game
           (let [{:keys [action request-side]} password-game
                 on (:on ctx)]
             (password-prompt (assoc ctx :on #(apply on %1 prompt-game action request-side %&))
@@ -159,13 +179,32 @@
                                           (let [s (update s username dissoc sse)]
                                             (cond-> s (empty? (get s username)) (dissoc username)))))))}))
 
+(def ^:private form-fields
+  #{:title :side :format :singleton :gateway-type :precon :description :allow-spectator :spectatorhands
+    :open-decklists :protected :password :timed :timer :save-replay :api-access})
+
+(defn- set-field
+  "The form with field k set to v, as the SPA's form sets it."
+  [form k v options]
+  (case k
+    :protected (assoc form :protected v :password (if v (:default-password options "") ""))
+    :timed (assoc form :timed v :timer (when v 35))
+    :timer (if-let [n (parse-long (str v))] (assoc form :timer n) form)
+    (assoc form k v)))
+
 (defn page-handler
-  "A change to the user's page state: :room, :toggle-mod-menu and :password-game."
-  [{{:keys [username]} :user :as request}]
-  (let [{:keys [room toggle-mod-menu] :as change} (ds/data request)]
+  "A change to the user's page state: :room, :toggle-mod-menu, :password-game, :editing, and a new
+  game form's :field, as [k v]."
+  [{{:keys [username options] :as user} :user :as request}]
+  (let [{:keys [room toggle-mod-menu editing field] :as change} (ds/data request)
+        [k v] field]
     (swap! pages update username
            (fn [page]
              (cond-> (or page {})
+               room (dissoc :editing :form)
+               (true? editing) (assoc :editing true :form (new-game-defaults user (or room (:room page) "casual")))
+               (false? editing) (dissoc :editing :form)
+               (and (:form page) (contains? form-fields k)) (update :form set-field k v options)
                (contains? change :password-game) (-> (assoc :password-game (:password-game change))
                                                      (dissoc :password-error))
                (#{"casual" "competitive"} room) (assoc :room room)
@@ -218,6 +257,17 @@
               404 (assoc % :password-error [:lobby_not-allowed "Not allowed"])
               (dissoc % :password-game :password-error)))
     (push-to! [username]))
+  {:status 204})
+
+(defn create-handler
+  "Creates the game in the user's new game form, through the websocket's handler, or says why not."
+  [{{:keys [username]} :user :as request}]
+  (when-let [form (get-in @pages [username :form])]
+    (if-let [message (form-error form)]
+      (swap! pages assoc-in [username :form :flash-message] message)
+      (do (swap! pages update username dissoc :editing :form)
+          (send! request :lobby/create (select-keys form new-game-keys)))))
+  (push-to! [username])
   {:status 204})
 
 (def ^:private mod-events

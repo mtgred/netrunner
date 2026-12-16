@@ -5,6 +5,7 @@
    [hiccup2.core :as h]
    [web.app-state :as app-state]
    [web.pages.next.layout :as layout]
+   [views.new-game]
    [web.pages.next.lobby :as lobby]))
 
 (defn- user [username & {:as more}]
@@ -43,6 +44,10 @@
    :tournament-room [(user "first-t") {:room "competitive"}]
    :password [(user "outsider") {:password-game {:gameid "locked" :action "join"}
                                  :password-error [:lobby_invalid-password "Invalid password"]}]
+   :new-game [(user "outsider") {:editing true
+                                 :form (assoc (views.new-game/new-game-defaults (user "outsider") "competitive")
+                                              :protected true :timed true :timer 35 :format "preconstructed"
+                                              :flash-message "Please fill a game title.")}]
    :mod [(user "mod" :isadmin true) {:mod-menus #{"pending" "started"}}]
    :to [(user "to" :tournament-organizer true) {:mod-menus #{"tournament"} :room "competitive"}]})
 
@@ -65,6 +70,9 @@
     (is (re-find #"lobby/join" (:outsider html)) "an outsider can join")
     (is (re-find #"Password for locked title" (:password html)))
     (is (re-find #"Invalid password" (:password html)))
+    (is (re-find #"lobby/create" (:new-game html)))
+    (is (re-find #"Please fill a game title" (:new-game html)))
+    (is (re-find #"Timer length" (:new-game html)) "the timer shows outside the casual room")
     (is (re-find #"Reset Game Name" (:mod html)))
     (is (not (re-find #"Reset Game Name" (:to html))) "only a superuser resets names")
     (is (re-find #"(?i)shift game to" (:to html)))
