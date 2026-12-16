@@ -4,7 +4,8 @@
    [nr.appstate :refer [app-state]]
    [nr.utils :refer [non-game-toast]]
    [nr.ws :as ws]
-   [reagent.core :as r]))
+   [reagent.core :as r]
+   [views.users :as view]))
 
 (def users-state (r/atom {}))
 
@@ -68,153 +69,34 @@
         ; else
         (non-game-toast "Wrong action type" "error" nil)))))
 
-(defn- remove-user
-  "Creates a handler which will remove the `user-type` from the user"
-  [user-type]
-  (fn [username]
-    (ws/ws-send! [:admin/edit-user {:action :admin/remove-user
-                                    :user-type user-type
-                                    :username username}])))
-
-(defn- add-user
-  "Creates a handler which will add the `user-type` to the user"
-  [user-type]
-  (fn [username]
-    (ws/ws-send! [:admin/edit-user {:action :admin/add-user
-                                    :user-type user-type
-                                    :username username}])))
-
-(defn- users-list [users remove-fn]
-  [:div.users-box.panel.blue-shade
-   [:ul.list
-    (doall
-      (for [d (sort-by #(str/lower-case (:username %)) @users)]
-        [:li.users-item
-         {:key (:_id d)}
-         [:span
-          [:button.delete
-           {:on-click #(remove-fn (:username d))}
-           "Remove"]]
-         [:span.title (:username d "")]]))]])
-
-(defn- ip-bans-list [users]
-  ;; here it's a list of {:username ... :address ...}
-  [:div.users-box.panel.blue-shade
-   [:ul.list
-    (doall
-      (for [d (sort-by #(str/lower-case (:username %)) @users)]
-        [:li.users-item
-         {:key (:username d)}
-         [:span
-          [:button.delete
-           {:on-click #(ws/ws-send! [:admin/ip-unban-user {:username (:username d)}])}
-           "Remove"]]
-         [:span.title (:username d "") " - " (:ip-address d)]]))]])
-
-(defn- ip-ban-user-add [state state-key]
-  [:form.msg-box {:on-submit #(let [username (state-key @state "")]
-                                (.preventDefault %)
-                                (when-not (str/blank? username)
-                                  (ws/ws-send! [:admin/ip-ban-user {:username username}])
-                                  (swap! state assoc state-key "")))}
-   [:input {:type "text"
-            :placeholder "Type username"
-            :value (state-key @state "")
-            :on-change #(swap! state assoc state-key (-> % .-target .-value))}]
-   (let [username (state-key @state "")
-         disabled (str/blank? username)]
-     [:button {:disabled disabled
-               :class (if disabled "disabled" "")}
-      "IP Ban User"])])
-
-(defn- user-add [state state-key add-fn]
-  [:form.msg-box {:on-submit #(let [username (state-key @state "")]
-                                (.preventDefault %)
-                                (when-not (str/blank? username)
-                                  (add-fn username)
-                                  (swap! state assoc state-key "")))}
-   [:input {:type "text"
-            :placeholder "Type username"
-            :value (state-key @state "")
-            :on-change #(swap! state assoc state-key (-> % .-target .-value))}]
-   (let [username (state-key @state "")
-         disabled (str/blank? username)]
-     [:button {:disabled disabled
-               :class (if disabled "disabled" "")}
-      "Add"])])
-
-(defn- ip-lookup-box [state state-key]
-  (fn []
-    [:form.msg-box {:on-submit #(let [username (state-key @state "")]
-                                  (.preventDefault %)
-                                  (when-not (str/blank? username)
-                                    (ws/ws-send! [:admin/look-up-ip {:username username}])))}
-     [:input {:type "text"
-              :placeholder "Type username"
-              :value (state-key @state "")
-              :on-change #(swap! state assoc state-key (-> % .-target .-value))}]
-     [:input {:type "text"
-              :read-only true
-              :value (:ip-lookup-result @state "")
-              :placeholder "Look up an IP"}]
-    (let [username (state-key @state "")
-          disabled (str/blank? username)]
-      [:button {:disabled disabled
-                :class (if disabled "disabled" "")}
-       "Search"])]))
-
-
-
-
-(defn users-container []
-  (r/with-let [mods (r/cursor users-state [:mods])
-               specials (r/cursor users-state [:specials])
-               tos (r/cursor users-state [:tos])
-               banned (r/cursor users-state [:banned])
-               ip-bans (r/cursor users-state [:ip-banned])]
-    (let [s (r/atom {})
-          rows [{:h3 "Moderators"
-                 :cursor mods
-                 :key :mods
-                 :h4 "Add moderator"}
-                {:h3 "Alt Art Access"
-                 :cursor specials
-                 :key :specials
-                 :h4 "Give user alt art access"}
-                {:h3 "Tournament Organizers"
-                 :cursor tos
-                 :key :tos
-                 :h4 "Add Tournament Organizer"}
-                {:h3 "Banned Users"
-                 :cursor banned
-                 :key :banned
-                 :h4 "Ban user"}]]
-      (fn []
-        [:div.container.panel.blue-shade.content-page
-         (into [:div]
-               (->> (for [{:keys [h3 cursor key h4] :as row} rows]
-                      ;; (if (= key :ip-bans)
-                      ;;   [[:h3 (:h3 row)]
-                      [[:h3 h3]
-                       (users-list cursor (remove-user key))
-                       [:h4 h4]
-                       (user-add s key (add-user key))])
-                    (interpose [[:br]])
-                    (mapcat identity)
-                    (map-indexed (fn [idx itm] ^{:key idx} itm))))
-         [:br]
-         [:h3 "IP Lookup"]
-         [ip-lookup-box users-state :ip-lookup-name]
-         [:br]
-         [:h3 "Ip Bans"]
-         [ip-bans-list ip-bans]
-         [ip-ban-user-add users-state :ip-ban-name]]))))
+(defn- submit
+  "On-submit for the form of input k: runs send with the typed username, unless blank."
+  [inputs k send]
+  {:on-submit #(let [username (get @inputs k "")]
+                 (.preventDefault %)
+                 (when-not (str/blank? username)
+                   (send username)))})
 
 (defn users []
-  (r/with-let [user (r/cursor app-state [:user])]
-    (ws/ws-send! [:admin/fetch-users])
-    (ws/ws-send! [:admin/fetch-ip-bans])
-    [:div.page-container
-     [:div.account-bg]
-     (when (or (:isadmin @user) (:ismoderator @user))
-       [users-container])]))
+  (r/with-let [user (r/cursor app-state [:user])
+               inputs (r/atom {})
+               _ (ws/ws-send! [:admin/fetch-users])
+               _ (ws/ws-send! [:admin/fetch-ip-bans])
+               ctx {:on (fn [element & [k username]]
+                          (case element
+                            :remove-user {:on-click #(ws/ws-send! [:admin/edit-user {:action :admin/remove-user
+                                                                                     :user-type k
+                                                                                     :username username}])}
+                            :add-form (submit inputs k (fn [username]
+                                                         (ws/ws-send! [:admin/edit-user {:action :admin/add-user
+                                                                                         :user-type k
+                                                                                         :username username}])
+                                                         (swap! inputs assoc k "")))
+                            :input {:on-change #(swap! inputs assoc k (-> % .-target .-value))}
+                            :submit nil
+                            :ip-lookup-form (submit inputs :ip-lookup #(ws/ws-send! [:admin/look-up-ip {:username %}]))
+                            :ip-unban {:on-click #(ws/ws-send! [:admin/ip-unban-user {:username k}])}
+                            :ip-ban-form (submit inputs :ip-ban (fn [username]
+                                                                 (ws/ws-send! [:admin/ip-ban-user {:username username}])
+                                                                 (swap! inputs assoc :ip-ban "")))))}]
+    [view/users-page ctx (assoc @users-state :user @user :inputs @inputs)]))

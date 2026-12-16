@@ -5,11 +5,11 @@
    [clojure.string :as s]
    [nr.ajax :refer [DELETE GET POST PUT]]
    [nr.appstate :refer [app-state]]
-   [nr.utils :refer [format-date-time ISO-ish-formatter non-game-toast]]
-   [views.utils :refer [render-icons]]
+   [nr.utils :refer [non-game-toast]]
    [nr.ws :as ws]
    [reagent.core :as r]
-   [taoensso.sente :as sente]))
+   [taoensso.sente :as sente]
+   [views.admin :as view]))
 
 (def admin-state
   (r/atom {:pause-game-creation (:block-game-creation @app-state)}))
@@ -79,108 +79,24 @@
                (fn [response]
                  (swap! admin-state assoc :pause-game-creation response))))
 
-(defn admin-container []
-  (r/with-let [news (r/cursor admin-state [:news])
-               version (r/cursor admin-state [:version])
-               pause-game-creation (r/cursor admin-state [:pause-game-creation])
-               s (r/atom {})]
-    [:div.container.panel.blue-shade.content-page
-     [:h3 "Site News"]
-     [:div.news-box.panel.blue-shade
-      [:ul.list
-       (doall
-         (for [d @news]
-           [:li.news-item
-            {:key (:date d)}
-            [:span
-             [:button.delete
-              {:on-click #(delete-news-item (:_id d))}
-              "Delete"]]
-            [:span.date
-             (format-date-time ISO-ish-formatter (:date d))]
-            [:span.title (render-icons (:item d ""))]]))]]
-     [:h4 "Add news item"]
-     [:form.msg-box {:on-submit #(let [msg (:news-msg @s "")]
-                                   (.preventDefault %)
-                                   (when-not (s/blank? msg)
-                                     (post-news-item msg)
-                                     (swap! s assoc :news-msg "")))}
-      [:input {:type "text"
-               :placeholder "Post something...."
-               :value (:news-msg @s "")
-               :on-change #(swap! s assoc :news-msg (-> % .-target .-value))}]
-      (let [msg (:news-msg @s "")
-            disabled (s/blank? msg)]
-        [:button {:disabled disabled
-                  :class (if disabled "disabled" "")}
-         "Post"])]
-
-     [:br]
-     [:h3 "App Version"]
-     [:div.panel
-      [:input {:type "text" :name "version" :value (:version @version "") :read-only true}]]
-     [:h4 "Update app version string"]
-     [:form.msg-box {:on-submit #(let [msg (:version-msg @s)]
-                                   (.preventDefault %)
-                                   (when-not (s/blank? msg)
-                                     (update-version-item msg)
-                                     (swap! s assoc :version-msg "")))}
-      [:input {:type "text"
-               :placeholder "Type something...."
-               :value (:version-msg @s "")
-               :on-change #(swap! s assoc :version-msg (-> % .-target .-value))}]
-      (let [msg (:version-msg @s "")
-            disabled (s/blank? msg)]
-        [:button {:disabled disabled
-                  :class (if disabled "disabled" "")}
-         "Update"])]
-
-     [:br]
-     [:h3 "Update banned user login failure message"]
-     [:form.msg-box {:on-submit #(let [msg (:banned @s)]
-                                   (.preventDefault %)
-                                   (when-not (s/blank? msg)
-                                     (update-banned-item msg)
-                                     (swap! s assoc :banned "")))}
-      [:input {:type "text"
-               :placeholder "Type something...."
-               :value (:banned @s "")
-               :on-change #(swap! s assoc :banned (-> % .-target .-value))}]
-      (let [msg (:banned @s "")
-            disabled (s/blank? msg)]
-        [:button {:disabled disabled
-                  :class (if disabled "disabled" "")}
-         "Update"])]
-
-     [:br]
-     [:h3 "Site Announcement"]
-     [:form.msg-box {:on-submit #(let [msg (:announce-msg @s)]
-                                   (.preventDefault %)
-                                   (when-not (s/blank? msg)
-                                     (post-announce-item msg)
-                                     (swap! s assoc :announce-msg "")))}
-      [:input {:type "text"
-               :placeholder "Type something...."
-               :value (:announce-msg @s "")
-               :on-change #(swap! s assoc :announce-msg (-> % .-target .-value))}]
-      (let [msg (:announce-msg @s "")
-            disabled (s/blank? msg)]
-        [:button {:disabled disabled
-                  :class (if disabled "disabled" "")}
-         "Send"])]
-
-     [:br]
-     [:h3 "Game Creation Control"]
-     [:div.panel.blue-shade
-      [:label
-       [:input {:type "checkbox"
-                :checked @pause-game-creation
-                :on-change #(update-pause-game-creation (.. % -target -checked))}]
-       " Pause new game creation (allows draining games before maintenance)"]]]))
+(def ^:private send!
+  {:news-msg post-news-item
+   :version-msg update-version-item
+   :banned update-banned-item
+   :announce-msg post-announce-item})
 
 (defn admin []
-  (r/with-let [user (r/cursor app-state [:user])]
-    [:div.page-container
-     [:div.help-bg]
-     (when (:isadmin @user)
-       [admin-container])]))
+  (r/with-let [user (r/cursor app-state [:user])
+               inputs (r/atom {})
+               ctx {:on (fn [element & [k]]
+                          (case element
+                            :delete-news {:on-click #(delete-news-item k)}
+                            :form {:on-submit #(let [msg (get @inputs k "")]
+                                                 (.preventDefault %)
+                                                 (when-not (s/blank? msg)
+                                                   ((send! k) msg)
+                                                   (swap! inputs assoc k "")))}
+                            :input {:on-change #(swap! inputs assoc k (-> % .-target .-value))}
+                            :submit nil
+                            :pause {:on-change #(update-pause-game-creation (.. % -target -checked))}))}]
+    [view/admin-page ctx (assoc @admin-state :user @user :inputs @inputs)]))

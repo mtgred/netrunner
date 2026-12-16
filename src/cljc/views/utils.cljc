@@ -56,6 +56,13 @@
   [date]
   (local-date mdy-formatter date))
 
+(def ^:private iso-ish-formatter (us-formatter "YYYY-MM-dd, HH:mm"))
+
+(defn iso-ish-date
+  "date as YYYY-MM-dd, HH:mm, see local-date."
+  [date]
+  (local-date iso-ish-formatter date))
+
 (defn day-word-date
   "date as EEEE, MMM d, YYYY - HH:mm, see local-date."
   [date]
