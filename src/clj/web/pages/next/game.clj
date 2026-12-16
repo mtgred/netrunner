@@ -551,11 +551,13 @@
                 " : null)")}]))
 
 (defn- replay-on
-  "Handler attrs for the replay's elements, else the board's on."
-  [on {:keys [notes-at]}]
+  "Handler attrs for the replay's elements, else the board's on. A signed-out viewer is asked to
+  log in to start a game, as the SPA's authenticated does."
+  [on {:keys [notes-at]} viewer]
   (fn [element & args]
     (let [[arg] args]
-      (case element
+      (case (if (and (:anonymous viewer) (= :start-new-game element)) :login element)
+        :login {:data-on:click "@login()"}
         :timeline {:data-init "@timeline()"}
         :jump {:data-on:click (post-replay {:action :jump :n arg})}
         :speed {:data-on:click (post-replay {:action :speed :delta arg})}
@@ -639,7 +641,7 @@
         page (assoc (page-state @page-states username gameid) :start-shown true)
         ctx (board-ctx viewer gs page #(set-menu! username gameid (card-menus/close-menu (menu-of username gameid))))]
     {:ctx (assoc ctx
-                 :on (replay-on (:on ctx) replay)
+                 :on (replay-on (:on ctx) replay viewer)
                  :local-date (fn [ms] [:span {:data-text (str "new Date(" ms ").toLocaleDateString()")}])
                  :replay? true
                  :replay-side side
@@ -1083,8 +1085,8 @@
 
 (defn replay-new-game-handler
   "Leaves the replay for a new game that starts where it is, as the SPA's start-replay-game does."
-  [{{:keys [username]} :user :as request}]
-  (when-let [session (replay/session username)]
+  [{{:keys [username anonymous]} :user :as request}]
+  (when-let [session (and (not anonymous) (replay/session username))]
     (replay/end! username session)
     (let [ret (ws/event-msg-handler {:id :lobby/create :uid username :ring-req (select-keys request [:user :system/db])
                                      :?data {:allow-spectator true
@@ -1115,4 +1117,4 @@
            view (game-view viewer game states)]
        (render view (get-in view [:gs :log])))
      [:div {:data-init "@get('/next/game/stream', {retry: 'always', retryMaxCount: Infinity, openWhenHidden: true})"}]]
-    (next-lobby/content request)))
+    (next-lobby/content (cond-> request (:anonymous viewer) (dissoc :user)))))
