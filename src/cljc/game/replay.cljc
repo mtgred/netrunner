@@ -1,6 +1,6 @@
 (ns game.replay
   (:require
-    [clojure.string :refer [ends-with? join]]
+    [clojure.string :refer [ends-with? includes? join]]
     [clojure.walk :as walk]
     [differ.core :as differ]))
 
@@ -18,6 +18,19 @@
       (string? text) text
       (and (map? text) (:raw-text text)) (:raw-text text)
       :else "")))
+
+(defn ignore-diff?
+  "Whether autoplay skips the step to the state gs, as it shows nothing."
+  [gs]
+  (let [log (-> gs :log last)]
+    (or (typing-log? log)
+        (includes? (msg-text log) "joined the game"))))
+
+(defn step-diffs
+  "How many diffs of the current step were applied."
+  [replay-status replay-timeline]
+  (- (count (get-in replay-timeline [(:n replay-status) :diffs]))
+     (count (:diffs replay-status))))
 
 (defn replay-prepare-state
   [state replay-side]
@@ -154,10 +167,7 @@
 
 (defn replay-reached-start?
   [replay-status replay-timeline]
-  (let [n (:n replay-status)
-        d (- (count (get-in replay-timeline [n :diffs]))
-             (count (:diffs replay-status)))]
-    (and (zero? n) (zero? d))))
+  (and (zero? (:n replay-status)) (zero? (step-diffs replay-status replay-timeline))))
 
 (defn replay-apply-patch!
   [{:keys [game-state last-state replay-side]} diff]
@@ -232,8 +242,7 @@
 (defn replay-backward!
   [replay-deps]
   (let [n (:n @(:replay-status replay-deps))
-        d (- (count (get-in @(:replay-timeline replay-deps) [n :diffs]))
-             (count (:diffs @(:replay-status replay-deps))))]
+        d (step-diffs @(:replay-status replay-deps) @(:replay-timeline replay-deps))]
     (if (zero? d)
       (when (pos? n)
         (replay-jump-to! replay-deps {:n (dec n) :d 0}))

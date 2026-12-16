@@ -315,18 +315,23 @@
         (response 401 {:message "Unauthorized"})))
     (response 401 {:message "Unauthorized"})))
 
-(defn fetch-annotations
-  [{db :system/db
-    {username :username :as user} :user
-    {:keys [gameid]} :path-params}]
-  (if (active-user? user)
+(defn annotations-for
+  "The annotations published for gameid, if user may see them, else nil."
+  [db {username :username :as user} gameid]
+  (when (active-user? user)
     (let [{:keys [corp runner replay-shared annotations]}
           (mc/find-one-as-map db game-log-coll {:gameid gameid} ["corp" "runner" "replay-shared" "annotations"])]
-      (if (or replay-shared
-              (= username (get-in corp [:player :username]))
-              (= username (get-in runner [:player :username])))
-        (json-response 200 (or annotations []))
-        (response 401 {:message "Unauthorized"})))
+      (when (or replay-shared
+                (= username (get-in corp [:player :username]))
+                (= username (get-in runner [:player :username])))
+        (or annotations [])))))
+
+(defn fetch-annotations
+  [{db :system/db
+    user :user
+    {:keys [gameid]} :path-params}]
+  (if-let [annotations (annotations-for db user gameid)]
+    (json-response 200 annotations)
     (response 401 {:message "Unauthorized"})))
 
 (defn fetch-elapsed [db gameid]
@@ -400,23 +405,35 @@
                       {:gameid gameid}
                       ["corp" "runner" "replay" "replay-shared" "bug-reported"]))
 
+(defn replay-for
+  "The replay of gameid, with :replay-shared, if username may watch it. Else {:error 401}, or
+  {:error 404} when there's none."
+  [db username gameid]
+  (let [{:keys [corp runner replay replay-shared bug-reported]}
+        (fetch-replay-record db gameid)
+        replay (or replay {})]
+    (cond
+      (not (or bug-reported
+               replay-shared
+               (= username (get-in corp [:player :username]))
+               (= username (get-in runner [:player :username]))))
+      {:error 401}
+
+      (empty? replay)
+      {:error 404}
+
+      :else
+      (assoc (json/parse-string replay true) :replay-shared replay-shared))))
+
 (defn fetch-replay
   [{db :system/db
     {username :username} :user
     {:keys [gameid]} :path-params}]
-  (let [{:keys [corp runner replay replay-shared bug-reported]}
-        (fetch-replay-record db gameid)
-        replay (or replay {})]
-    (if (or bug-reported
-            replay-shared
-            (or (= username (get-in corp [:player :username]))
-                (= username (get-in runner [:player :username]))))
-      (if (empty? replay)
-        (response 404 {:message "Replay not found"})
-        (json-response 200 (json/generate-string
-                             (assoc (json/parse-string replay true)
-                                    :replay-shared replay-shared))))
-      (response 401 {:message "Unauthorized"}))))
+  (let [{:keys [error] :as replay} (replay-for db username gameid)]
+    (case error
+      401 (response 401 {:message "Unauthorized"})
+      404 (response 404 {:message "Replay not found"})
+      (json-response 200 (json/generate-string replay)))))
 
 (defn share-replay
   [{db :system/db
