@@ -91,4 +91,5 @@
     (is (re-find #"(?i)shift game to" (:to html)))
     (is (re-find #"filtered" (:filtered html)))
     (is (re-find #"first-t" (:tournament-room html)))
-    (is (not (re-find #"lobby/stream" (:logged-out html))) "no stream without a user")))
+    (is (not (re-find #"lobby/stream" (:logged-out html))) "no stream without a user")
+    (is (re-find #"@login\(\)" (:logged-out html)) "asks to log in, as the SPA does")))

@@ -10,6 +10,7 @@
    [web.pages.next.about :as about]
    [web.pages.next.account :as account]
    [web.pages.next.admin :as admin]
+   [web.pages.next.auth :as next-auth]
    [web.pages.next.cards :as cards]
    [web.pages.next.chat :as chat]
    [web.pages.next.deckbuilder :as deckbuilder]
@@ -69,6 +70,12 @@
                                       :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
             ["/next/prizes/act" {:post #'prizes/act-handler
                                  :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
+            ["/next/auth" {:middleware [wrap-anti-forgery]}
+             ["/login" {:post #'next-auth/login-handler}]
+             ["/register" {:post #'next-auth/register-handler}]
+             ["/forgot" {:post #'next-auth/forgot-handler}]
+             ["/check" {:post #'next-auth/check-handler}]
+             ["/logout" {:post #'next-auth/logout-handler :middleware [auth/wrap-authentication-required]}]]
             ["/next/chat/stream" {:get #'chat/stream-handler :middleware [auth/wrap-authentication-required]}]
             ["/next/chat" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
              ["/say" {:post #'chat/say-handler}]

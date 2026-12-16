@@ -302,6 +302,8 @@ window.nr = (() => {
     timerTick: ({ el }, opts) => timer.tick(el, opts),
     timerToggle: ({ el }) => timer.toggle(el),
     localTime: ({ el }) => localTime(el),
+    // Asks a signed-out user to log in, as the SPA's authenticated does.
+    login: () => jQuery('#login-form').modal('show'),
     logTime: (ctx, ms) => logTime(ms),
     timeline: ({ el }) => timeline(el),
 

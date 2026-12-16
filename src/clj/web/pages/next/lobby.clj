@@ -75,11 +75,16 @@
   Tests bind it to throw."
   (memoize (fn [element] (timbre/warn "No MPA handler for lobby element" element))))
 
+(def ^:private signed-in-elements
+  "Elements that ask a signed-out user to log in, as the lobby keeps its state by username."
+  #{:format-toggle :room :reload :new-game :load-replay :watch :join :rejoin})
+
 (defn- on-fn
   "Handlers for views.lobby's elements. nil for the ones not done yet, which show disabled."
   [user]
   (fn [element & [game & args]]
-    (case element
+    (case (if (or user (not (signed-in-elements element))) element :login)
+      :login {:data-on:click "@login()"}
       ;; Morphs would close the open dropdown. The browser already shows the toggles it sent.
       :filter {:data-ignore-morph ""}
       ;; Clicks in the dropdown stop at it, or Bootstrap closes it, as the SPA's handlers do.
@@ -178,8 +183,9 @@
   [:div.container
    [:div.lobby-bg]
    (lobby-view viewer)
-   (when viewer
-     [:div {:data-init "@get('/next/lobby/stream', {retry: 'always', retryMaxCount: Infinity, openWhenHidden: true})"}])])
+   (if viewer
+     [:div {:data-init "@get('/next/lobby/stream', {retry: 'always', retryMaxCount: Infinity, openWhenHidden: true})"}]
+     [:div {:data-init "@login()"}])])
 
 (defn content
   "The /play page when the user has no started game."

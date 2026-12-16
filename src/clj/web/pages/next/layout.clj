@@ -15,8 +15,9 @@
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [starfederation.datastar.clojure.api :as d*]
    [starfederation.datastar.clojure.brotli :as brotli]
-   [views.auth-menu :refer [auth-menu]]
+   [views.auth-menu :refer [auth-menu forgot-form login-form register-form]]
    [views.navbar :refer [navbar]]
+   [web.pages.next.ds :as ds]
    [web.utils :refer [html-response]]
    [web.versions :refer [frontend-version]]))
 
@@ -168,6 +169,15 @@
 (def ^:private init-js
   (str "nr.init(" (json/generate-string {:zoomMin zoom-min :zoomMax zoom-max :zoomDefault zoom-default :zoomStep zoom-step}) ")"))
 
+(defn- auth-on [element & [form field]]
+  (case element
+    :logout {:data-on:click (ds/post "/next/auth/logout")}
+    :signup {:data-on:click "document.querySelector(\"input[name='email']\").focus()"}
+    :submit {:data-on:submit__prevent (ds/post (str "/next/auth/" (name form)) nil {:contentType "'form'"})}
+    :input (when (contains? #{[:register :email] [:register :username] [:forgot :email]} [form field])
+             {:data-on:blur (ds/post "/next/auth/check" {:form form :field field :value (ds/js "el.value")})})
+    :show {:data-toggle "modal" :data-target (str "#" (name form) "-form")}))
+
 (defn page
   "The page of route with content, and the toast, if any."
   ([request route href content] (page request route href content nil))
@@ -197,9 +207,12 @@
               [:<>
                [:nav.topnav.blue-shade
                 [:div#left-menu [navbar {:user user} route href]]
-                [:div#right-menu [auth-menu user {}]]
+                [:div#right-menu [auth-menu user {:href href :on auth-on}]]
                 [:div#status]]
-               [:div#auth-forms]
+               [:div#auth-forms
+                (when-not user
+                  (let [ctx {:on auth-on}]
+                    [:div (register-form ctx "") (login-form ctx "") (forgot-form ctx "")]))]
                [:div#main
                 [:div.item content]]])]
            [:div#toast-container.toast-card {:data-ignore-morph ""} (some-> toast expand)]

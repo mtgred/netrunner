@@ -2,12 +2,12 @@
   (:require-macros [cljs.core.async.macros :refer [go]])
   (:require
    [cljs.core.async :refer [<!]]
-   [clojure.string :refer [lower-case]]
    [nr.ajax :refer [GET POST]]
    [nr.appstate :refer [app-state]]
    [nr.local-storage :as ls]
    [reagent.core :as r]
-   [views.auth-menu :as view]))
+   [views.auth-menu :as view]
+   [views.utils :refer [valid-email?]]))
 
 (defn authenticated [f]
   (if-let [user (:user @app-state)]
@@ -15,23 +15,15 @@
     (do (.modal (js/$ "#login-form") "show")
         nil)))
 
-(defn handle-post [event url s]
+(defn handle-post [event form s]
   (.preventDefault event)
   (swap! s dissoc :flash-message)
   (let [params (-> event .-target js/$ .serialize)
         _ (.-serialize (js/$ (.-target event)))] ;; params is nil when built in :advanced mode. This fixes the issue.
-    (go (let [response (<! (POST url params))]
-          (if (and (= (:status response) 200)
-                   (= url "/forgot"))
-            (swap! s assoc :flash-message "Reset password sent")
-            (case (:status response)
-              401 (swap! s assoc :flash-message "Invalid login or password")
-              403 (swap! s assoc :flash-message (or (:error (:json response)) "Account banned"))
-              421 (swap! s assoc :flash-message "No account with that email address exists")
-              422 (swap! s assoc :flash-message "Username taken")
-              423 (swap! s assoc :flash-message "Username too long")
-              424 (swap! s assoc :flash-message "Email already used")
-              (-> js/document .-location (.reload true))))))))
+    (go (let [response (<! (POST (str "/" (name form)) params))]
+          (if-let [message (view/post-message form (:status response) (:json response))]
+            (swap! s assoc :flash-message message)
+            (-> js/document .-location (.reload true)))))))
 
 (defn handle-logout [event]
   (.preventDefault event)
@@ -41,138 +33,65 @@
 
 (defn check-username [value s]
   (go (let [response (<! (GET (str "/check-username/" value)))]
-        (case (:status response)
-          422 (swap! s assoc :flash-message "Username taken")
-          423 (swap! s assoc :flash-message "Username too short/too long")
-          (swap! s assoc :flash-message "")))))
+        (swap! s assoc :flash-message (view/check-message :username (:status response))))))
 
 (defn check-email [value s]
   (go (let [response (<! (GET (str "/check-email/" value)))]
-        (case (:status response)
-          422 (swap! s assoc :flash-message "Email taken")
-          (swap! s assoc :flash-message "")))))
-
-(defn valid-email? [email]
-  (let [pattern #"[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"]
-    (and (string? email)
-         (re-matches pattern (lower-case email)))))
+        (swap! s assoc :flash-message (view/check-message :email (:status response))))))
 
 (defn register [event s]
   (.preventDefault event)
-   (cond
-     (empty? (:email @s))
-     (swap! s assoc :flash-message "Email can't be empty")
+  (if-let [message (view/register-error @s)]
+    (swap! s assoc :flash-message message)
+    (handle-post event :register s)))
 
-     (empty? (:username @s))
-     (swap! s assoc :flash-message "Username can't be empty")
+(defn- show [form] #(.modal (js/$ (str "#" (name form) "-form")) "show"))
 
-     (not (-> @s :email valid-email?))
-     (swap! s assoc :flash-message "Please enter a valid email address")
+(defn- field-attrs
+  "The attributes of the input for field of the sign up form, as s keeps their values."
+  [s field]
+  (let [on-change #(swap! s assoc field (-> % .-target .-value))
+        invalid-email #(when-not (valid-email? (.. % -target -value))
+                         (swap! s assoc :flash-message "Please enter a valid email address"))]
+    (merge {:ref (name field) :value (field @s) :on-change on-change}
+           (case field
+             :email {:on-blur #(do (check-email (-> % .-target .-value) s) (invalid-email %))}
+             :username {:on-blur #(check-username (-> % .-target .-value) s)}
+             :password nil
+             :confirm-password {:on-blur #(let [value (-> % .-target .-value)]
+                                            (when-not (subs value 0 (count (:password @s)))
+                                              (swap! s assoc :flash-message "Please enter matching passwords")))}))))
 
-     (< 20 (-> @s :username count))
-     (swap! s assoc :flash-message "Username must be 20 characters or shorter")
+(defn- form-ctx
+  "The ctx of a form that keeps its state in s."
+  [s]
+  {:on (fn [element & [form field]]
+         (case element
+           :submit {:on-submit (if (= :register form) #(register % s) #(handle-post % form s))}
+           :input (case form
+                    :register (field-attrs s field)
+                    :forgot {:on-blur #(when-not (valid-email? (.. % -target -value))
+                                         (swap! s assoc :flash-message "Please enter a valid email address"))}
+                    :login nil)
+           :show {:on-click (show form)}))})
 
-     (or (empty? (:password @s))
-         (empty? (:confirm-password @s)))
-     (swap! s assoc :flash-message "Password can't be empty")
-
-     (not= (:password @s) (:confirm-password  @s))
-     (swap! s assoc :flash-message "Passwords must match")
-
-     :else
-     (handle-post event "/register" s)))
-
-(defn register-form []
+(defn- form [view]
   (r/with-let [s (r/atom {:flash-message ""})]
-    [:div#register-form.modal.fade {:ref "register-form"}
-     [:div.modal-dialog
-      [:h3 "Create an account"]
-      [:p.flash-message (:flash-message @s)]
-      [:form {:on-submit #(register % s)}
-       [:p [:input {:type "text"
-                    :placeholder "Email"
-                    :name "email"
-                    :ref "email"
-                    :value (:email @s)
-                    :on-change #(swap! s assoc :email (-> % .-target .-value))
-                    :on-blur #(do (check-email (-> % .-target .-value) s)
-                                  (when-not (valid-email? (.. % -target -value))
-                                    (swap! s assoc :flash-message "Please enter a valid email address")))}]]
-       [:p [:input {:type "text"
-                    :placeholder "Username"
-                    :name "username"
-                    :ref "username"
-                    :value (:username @s)
-                    :on-change #(swap! s assoc :username (-> % .-target .-value))
-                    :on-blur #(check-username (-> % .-target .-value) s)
-                    :maxLength "16"}]]
-       [:p [:input {:type "password"
-                    :placeholder "Password"
-                    :name "password"
-                    :ref "password"
-                    :value (:password @s)
-                    :on-change #(swap! s assoc :password (-> % .-target .-value))}]]
-       [:p [:input {:type "password"
-                    :placeholder "Confirm password"
-                    :name "confirm-password"
-                    :ref "confirm-password"
-                    :value (:confirm-password @s)
-                    :on-change #(swap! s assoc :confirm-password (-> % .-target .-value))
-                    :on-blur #(let [value (-> % .-target .-value)]
-                                (when-not (subs value 0 (count (:password @s)))
-                                  (swap! s assoc :flash-message "Please enter matching passwords")))}]]
-       [:p [:button "Sign up"]
-        [:button {:data-dismiss "modal"} "Cancel"]]]
-      [:p "Already have an account? " \
-       [:span.fake-link {:on-click #(.modal (js/$ "#login-form") "show")
-                         :data-dismiss "modal"} "Log in"]]
-      [:p "Need to reset your password? "
-       [:span.fake-link {:on-click #(.modal (js/$ "#forgot-form") "show")
-                         :data-dismiss "modal"} "Reset"]]]]))
+    [view (form-ctx s) (:flash-message @s)]))
 
-(defn forgot-form []
-  (r/with-let [s (r/atom {:flash-message ""})]
-    [:div#forgot-form.modal.fade {:ref "forgot-form"}
-     [:div.modal-dialog
-      [:h3 "Reset your Password"]
-      [:p.flash-message (:flash-message @s)]
-      [:form {:on-submit #(handle-post % "/forgot" s)}
-       [:p [:input {:type "text"
-                    :placeholder "Email"
-                    :name "email"
-                    :on-blur #(when-not (valid-email? (.. % -target -value))
-                                (swap! s assoc :flash-message "Please enter a valid email address"))}]]
-       [:p [:button "Submit"]
-        [:button {:data-dismiss "modal"} "Cancel"]]
-       [:p "No account? "
-        [:span.fake-link {:on-click #(.modal (js/$ "#register-form") "show")
-                          :data-dismiss "modal"} "Sign up!"]]]]]))
-
-(defn login-form []
-  (r/with-let [s (r/atom {:flash-message ""})]
-    [:div#login-form.modal.fade
-     [:div.modal-dialog
-      [:h3 "Log in"]
-      [:p.flash-message (:flash-message @s)]
-      [:form {:on-submit #(handle-post % "/login" s)}
-       [:p [:input {:type "text" :placeholder "Username" :name "username"}]]
-       [:p [:input {:type "password" :placeholder "Password" :name "password"}]]
-       [:p [:button "Log in"]
-        [:button {:data-dismiss "modal"} "Cancel"]]
-       [:p "No account? "
-        [:span.fake-link {:on-click #(.modal (js/$ "#register-form") "show")
-                          :data-dismiss "modal"} "Sign up!"]]
-       [:p "Forgot your password? "
-        [:span.fake-link {:on-click #(.modal (js/$ "#forgot-form") "show")
-                          :data-dismiss "modal"} "Reset"]]]]]))
+(def ^:private menu-ctx
+  {:href identity
+   :on (fn [element]
+         (case element
+           :logout {:on-click handle-logout}
+           :signup {:on-click (fn [] (.focus (js/$ "input[name='email']")))}))})
 
 (defn auth-menu []
-  [view/auth-menu (:user @app-state) {:on-logout handle-logout
-                                      :on-signup (fn [] (.focus (js/$ "input[name='email']")))}])
+  [view/auth-menu (:user @app-state) menu-ctx])
 
 (defn auth-forms []
   (when-not (:user @app-state)
     [:div
-     [register-form]
-     [login-form]
-     [forgot-form]]))
+     [form view/register-form]
+     [form view/login-form]
+     [form view/forgot-form]]))
