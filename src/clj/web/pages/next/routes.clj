@@ -7,6 +7,7 @@
    [views.landing :refer [landing]]
    [web.auth :as auth]
    [web.pages.next.about :as about]
+   [web.pages.next.account :as account]
    [web.pages.next.admin :as admin]
    [web.pages.next.cards :as cards]
    [web.pages.next.chat :as chat]
@@ -32,7 +33,7 @@
    "/deckbuilder" #'deckbuilder/content
    "/play" #'game/content
    "/help" (fn [_] (help-page))
-   "/account" nyi
+   "/account" #'account/content
    "/stats" #'stats/content
    "/about" #'about/content
    "/tournament" #'tournament/content
@@ -63,6 +64,8 @@
            ["/say" {:post #'chat/say-handler}]
            ["/act" {:post #'chat/act-handler}]
            ["/zoom" {:post #'chat/zoom-handler}]]
+          ["/next/account/act" {:post #'account/act-handler
+                                :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/admin/act" {:post #'admin/act-handler
                               :middleware [wrap-anti-forgery auth/wrap-authorization-required]}]
           ["/next/tournament/act" {:post #'tournament/act-handler
