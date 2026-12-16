@@ -5,6 +5,7 @@
   state, like their room tab, is kept here, with their decks."
   (:require
    [cheshire.core :as json]
+   [jinteki.i18n :refer [in-language]]
    [jinteki.settings :as settings]
    [jinteki.utils :refer [slug->format superuser? to?]]
    [monger.collection :as mc]
@@ -195,10 +196,11 @@
   "Sends the stream its lobby, or moves it to the board once the viewer's game has started."
   [sse {:keys [viewer]}]
   (locking sse
-    (if (started? (:username viewer))
-      (d*/redirect! sse "/next/play")
-      (do (d*/patch-elements! sse (layout/html (lobby-view viewer)))
-          (d*/patch-elements! sse (layout/html (status-bar viewer (app-state/uid->lobby (:username viewer)))))))))
+    (in-language viewer
+      (if (started? (:username viewer))
+        (d*/redirect! sse "/next/play")
+        (do (d*/patch-elements! sse (layout/html (lobby-view viewer)))
+            (d*/patch-elements! sse (layout/html (status-bar viewer (app-state/uid->lobby (:username viewer))))))))))
 
 (defn- push-to!
   "Sends the lobby to the streams of usernames."

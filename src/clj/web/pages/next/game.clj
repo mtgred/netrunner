@@ -13,7 +13,7 @@
    [game.core.diffs :as diffs]
    [game.core.initializing :refer [card-implemented]]
    [jinteki.cards :as cards]
-   [jinteki.i18n :refer [tr tr-element tr-span]]
+   [jinteki.i18n :as i18n :refer [in-language tr tr-element tr-span]]
    [jinteki.settings :as settings]
    [jinteki.sounds :refer [new-sounds pick-sound]]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
@@ -60,8 +60,8 @@
                         :else :spect-state))}))))
 
 (def ^:private card-patterns
-  "One instance per card set, since render-fragment's cache compares patterns."
-  (memoize (fn [all-cards] (utils/card-patterns (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
+  "One instance per card set and card language, since render-fragment's cache compares patterns."
+  (memoize (fn [all-cards _card-language] (utils/card-patterns (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
 
 (defn- log-time
   "The browser formats the time, in its time zone, as the SPA does. A replay has it as text."
@@ -379,7 +379,7 @@
                        [card-menus/card-menu ctx gs menu card])))
      :menu-source (:source menu)
      :card-title-prompt (card-title-prompt gs page)
-     :card-patterns (card-patterns @cards/all-cards)
+     :card-patterns (card-patterns @cards/all-cards i18n/*card-language*)
      :log-time log-time
      :replay? false
      :replay-side :spectator
@@ -737,7 +737,7 @@
   [username sse game states]
   (locking sse
     (when-let [{:keys [viewer] :as stream} (get-in @streams [username sse])]
-      (let [sent (send-board! sse viewer game states stream)]
+      (let [sent (in-language viewer (send-board! sse viewer game states stream))]
         (swap! streams #(cond-> % (get-in % [username sse]) (update-in [username sse] merge sent)))))))
 
 (defn- push-user!

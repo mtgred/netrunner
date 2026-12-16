@@ -46,3 +46,16 @@
 (deftest i18n-keys-test
   (is (= {:data-i18n-param-side "corp" :data-i18n-param-turn "3"}
          (#'sut/i18n-keys {:side :corp :turn 3}))))
+
+#?(:clj
+   (deftest in-language-test
+     (with-redefs [sut/localized-cards (atom {"fr" {:cards {"Hedge Fund" {:title "Fonds d'Investissement"}}}})]
+       (let [user {:options {:language "pt" :card-language "fr"}}]
+         (is (= ["Nova partida" "Fonds d'Investissement" "Ice Wall"]
+                (sut/in-language user
+                  [(sut/tr [:lobby_new-game "New game"])
+                   (sut/tr-data :title {:title "Hedge Fund"})
+                   (sut/tr-data :title {:title "Ice Wall"})])))
+         (is (= ["New game" "Hedge Fund"]
+                [(sut/tr [:lobby_new-game "New game"]) (sut/tr-data :title {:title "Hedge Fund"})])
+             "English outside in-language")))))

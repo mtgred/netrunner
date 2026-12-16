@@ -5,7 +5,7 @@
   (:require
    [cheshire.core :as json]
    [jinteki.cards :as cards]
-   [jinteki.i18n :refer [tr]]
+   [jinteki.i18n :as i18n :refer [in-language tr]]
    [monger.collection :as mc]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [starfederation.datastar.clojure.api :as d*]
@@ -26,7 +26,7 @@
 (defonce ^:private streams (atom {}))
 
 (def ^:private card-patterns
-  (memoize (fn [all-cards] (utils/card-patterns (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
+  (memoize (fn [all-cards _card-language] (utils/card-patterns (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
 
 (defn- channel-of [username]
   (get-in @pages [username :channel] :general))
@@ -83,7 +83,7 @@
   {:user user
    :channel (channel-of username)
    :messages (when user (map #(update % :_id str) (chat/messages db user (name (channel-of username)))))
-   :card-patterns (card-patterns @cards/all-cards)
+   :card-patterns (card-patterns @cards/all-cards i18n/*card-language*)
    :new-msg-count 0
    :news (data/news db)
    :app-version @frontend-version
@@ -105,7 +105,8 @@
 
 (defn- send-page! [sse request]
   (locking sse
-    (d*/patch-elements! sse (layout/html (page request)))))
+    (in-language (:user request)
+      (d*/patch-elements! sse (layout/html (page request))))))
 
 (defn- on-event!
   "Sends a chat event to the streams it concerns."
@@ -114,18 +115,19 @@
     (doseq [[username sses] @streams
             [sse {:keys [request]}] sses
             :let [viewer (:user request)]]
-      (case id
+      (in-language viewer
+       (case id
         :chat/message (when (and (= (keyword (:channel data)) (channel-of username))
                                  (or (= username (:username sender))
                                      (visible-to-user sender viewer {username viewer})))
                         (locking sse
                           (d*/patch-elements! sse (layout/html [:div (view/message-view (ctx (max-length request))
-                                                                                         {:user viewer :card-patterns (card-patterns @cards/all-cards)}
+                                                                                         {:user viewer :card-patterns (card-patterns @cards/all-cards i18n/*card-language*)}
                                                                                          data)])
                                               {d*/selector ".message-list" d*/patch-mode d*/pm-append})))
         :chat/delete-msg (locking sse (d*/remove-element! sse (str "#msg-" (:_id data))))
         :chat/delete-all (send-page! sse request)
-        nil))
+        nil)))
     (catch Exception e
       (timbre/error e "next chat event failed"))))
 

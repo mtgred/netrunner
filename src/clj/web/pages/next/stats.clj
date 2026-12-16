@@ -3,6 +3,7 @@
   and the log keep their scroll in the browser."
   (:require
    [jinteki.cards :as cards]
+   [jinteki.i18n :as i18n]
    [jinteki.settings :as settings]
    [monger.collection :as mc]
    [starfederation.datastar.clojure.api :as d*]
@@ -16,7 +17,7 @@
 (defonce ^:private pages (atom {}))
 
 (def ^:private card-patterns
-  (memoize (fn [all-cards] (utils/card-patterns (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
+  (memoize (fn [all-cards _card-language] (utils/card-patterns (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
 
 (defn- act [data] (ds/post "/next/stats/act" data))
 
@@ -56,7 +57,7 @@
                            :filter-replays filter-replays
                            :view-game (when view-game
                                         (merge (some #(when (= (:gameid view-game) (:gameid %)) %) games) view-game))
-                           :card-patterns (card-patterns @cards/all-cards)
+                           :card-patterns (card-patterns @cards/all-cards i18n/*card-language*)
                            :all-cards @cards/all-cards
                            :origin (origin request)})]))
 

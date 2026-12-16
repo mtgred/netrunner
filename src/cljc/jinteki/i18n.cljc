@@ -16,9 +16,34 @@
 
 #?(:clj (set! *warn-on-reflection* true))
 
+#?(:clj
+   (def ^:dynamic *language*
+     "The language tr uses on the JVM. Bind it with in-language."
+     "en"))
+
+#?(:clj
+   (def ^:dynamic *card-language*
+     "The card language tr-data uses on the JVM. Bind it with in-language."
+     "en"))
+
+#?(:clj
+   (defonce localized-cards
+     ;; {lang {:version cards-version :cards {title localized-fields}}}, what the SPA merges into
+     ;; each card's :localized
+     (atom {})))
+
 (def language-cursor
-  #?(:clj (delay "en")
+  #?(:clj (reify clojure.lang.IDeref (deref [_] *language*))
      :cljs (r/cursor app-state [:options :language])))
+
+#?(:clj
+   (defmacro in-language
+     "Runs body with tr and tr-data in user's language and card language, from their account options."
+     [user & body]
+     `(let [options# (:options ~user)]
+        (binding [*language* (get options# :language "en")
+                  *card-language* (get options# :card-language "en")]
+          ~@body))))
 
 (defonce fluent-dictionary
   #?(:clj (atom nil)
@@ -193,7 +218,9 @@
 (defn tr-game-prompt [s] (tr [:game_prompt s] (tr-fix-server-name s)))
 
 (defn tr-data [k data]
-  (or (get-in data [:localized k]) (k data)))
+  (or (get-in data [:localized k])
+      #?(:clj (get-in @localized-cards [*card-language* :cards (:title data) k]))
+      (k data)))
 
 ;; game log messages
 

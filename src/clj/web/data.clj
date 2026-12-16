@@ -2,6 +2,7 @@
   (:require
    [clojure.edn :as edn]
    [game.core.initializing :refer [card-implemented]]
+   [jinteki.cards :as cards]
    [jinteki.i18n :as i18n]
    [monger.collection :as mc]
    [monger.query :as mq]
@@ -31,17 +32,34 @@
   [lang]
   (contains? #{"de" "es" "fr" "it" "ja" "ko" "pl" "zh-simp" "zh-trad"} lang))
 
+(defn- localized-cards
+  "The card translations to lang, a valid one."
+  [db lang]
+  (let [coll (case lang
+               "zh-simp" "cards-zh-hans"
+               "zh-trad" "cards-zh-hant"
+               ; else
+               (str "cards-" lang))]
+    (mapv (fn [card] (dissoc card :_id)) (mc/find-maps db coll))))
+
 (defn card-lang-handler [{db :system/db {lang :lang} :path-params :as request}]
   (if (validate-lang lang)
-    (let [coll (case lang
-                 "zh-simp" "cards-zh-hans"
-                 "zh-trad" "cards-zh-hant"
-                 ; else
-                 (str "cards-" lang))]
-      (cached-response request
-                       (str @frontend-version "-" @cards-version "-" lang)
-                       #(mapv (fn [card] (dissoc card :_id)) (mc/find-maps db coll))))
+    (cached-response request
+                     (str @frontend-version "-" @cards-version "-" lang)
+                     #(localized-cards db lang))
     (response 200 {})))
+
+(defn load-localized-cards!
+  "Keeps the card translations to lang for tr-data on the JVM, once per cards version. By title,
+  from the code of the title's latest printing, as the SPA merges them."
+  [db lang]
+  (when (and (validate-lang lang)
+             (not= @cards-version (get-in @i18n/localized-cards [lang :version])))
+    (let [by-code (into {} (map (juxt :code #(dissoc % :code))) (localized-cards db lang))]
+      (swap! i18n/localized-cards assoc lang {:version @cards-version
+                                              :cards (into {} (keep (fn [{:keys [title code]}]
+                                                                      (when-let [l (by-code code)] [title l])))
+                                                           (vals @cards/all-cards))}))))
 
 (defn lang-handler [{{lang :lang} :path-params}]
   (if-let [content (i18n/get-content lang)]
