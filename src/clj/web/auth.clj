@@ -186,9 +186,12 @@
                     settings/filter-valid-settings)
         lang (:lang body)]
     (if (active-user? user)
+      ;; By key, to keep the options the /next pages save on their own, like :visible-formats.
       (if (acknowledged? (mc/update db "users"
                                     {:username username}
-                                    {"$set" {:options options}}))
+                                    (let [unset (remove #(contains? options %) (settings/sync-keys))]
+                                      (cond-> {"$set" (update-keys options #(str "options." (name %)))}
+                                        (seq unset) (assoc "$unset" (zipmap (map #(str "options." (name %)) unset) (repeat "")))))))
         (do (when (get-in @app-state/app-state [:users username])
               (swap! app-state/app-state assoc-in [:users username :options] options))
             (let [resp {:message "Refresh your browser"}
