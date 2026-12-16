@@ -1,7 +1,7 @@
 (ns views.lobby
   "The lobby's game list. ctx's :on handles :filter, :format-toggle, :format-label, :room, :new-game, :reload,
-  :load-replay, :watch, :join, :rejoin, :game-title and :mod-action. A button whose handler is nil shows
-  disabled.
+  :load-replay, :watch, :join, :rejoin, :game-title, :mod-action, :password-input, :password-submit,
+  :password-cancel. A button whose handler is nil shows disabled.
   lobby is the viewer's lobby: :user, :games, :room, :visible-formats, :current-game, :editing and
   :mod-menus, the gameids whose mod menu is open."
   (:require
@@ -9,7 +9,7 @@
    [cljc.java-time.instant :as inst]
    [cljc.java-time.temporal.chrono-unit :as chrono]
    [clojure.string :as str]
-   [jinteki.i18n :refer [tr tr-element tr-format tr-span]]
+   [jinteki.i18n :refer [tr tr-element tr-format tr-room-type tr-span]]
    [jinteki.preconstructed :refer [matchup-by-key]]
    [jinteki.utils :refer [slug->format superuser? to?]]
    [views.player-view :refer [player-view]]))
@@ -258,3 +258,23 @@
       [:button.reload-button (merge {:type "button"} (on ctx :reload))
        [tr-span [:lobby_reload "Reload list"]]]
       [cond-button [tr-span [:lobby_load-replay "Load replay"]] (when start? (on ctx :load-replay))]]]))
+
+(defn password-prompt
+  "Asks for the password of game before action, \"join\", \"watch\" or \"rejoin\". error-msg is
+  an i18n key and its fallback."
+  [ctx game action error-msg]
+  [:div.password-prompt
+   [:h3 (str (tr [:lobby_password-for "Password for"])
+             " " (:title game))]
+   [:p
+    [:input.game-title (merge {:placeholder (tr [:lobby_password "Password"])
+                               :data-i18n-key :lobby_password
+                               :maxLength "30"}
+                              (on ctx :password-input))]]
+   [:p
+    [:button (merge {:type "button"} (on ctx :password-submit))
+     (tr-room-type action)]
+    [:span.fake-link (on ctx :password-cancel)
+     [tr-span [:lobby_cancel "Cancel"]]]]
+   (when error-msg
+     [tr-element :p.flash-message error-msg])])

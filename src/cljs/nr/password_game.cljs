@@ -1,11 +1,11 @@
 (ns nr.password-game
   (:require
    [nr.auth :refer [authenticated]]
-   [jinteki.i18n :refer [tr tr-span tr-element tr-room-type]]
    [nr.utils :refer [focus-on-mount]]
    [nr.ws :as ws]
    [reagent.core :as r]
-   [taoensso.sente :as sente]))
+   [taoensso.sente :as sente]
+   [views.lobby :refer [password-prompt]]))
 
 (defn join-game
   [lobby-state state game action request-side]
@@ -33,26 +33,18 @@
                state (r/atom {:password nil
                               :error-msg nil})]
     (fn [lobby-state]
-      [:div.password-prompt
-       [:h3 (str (tr [:lobby_password-for "Password for"])
-                 " " (:title @game))]
-       [:p
-        [:input.game-title {:on-change #(swap! state assoc :password (.. % -target -value))
-                            :ref focus-on-mount
-                            :value (:password @state)
-                            :placeholder (tr [:lobby_password "Password"])
-                            :data-i18n-key :lobby_password
-                            :maxLength "30"
-                            :on-key-press (fn [e]
-                                            (when (= 13 (.. e -charCode))
-                                              (join-game lobby-state state @game @action @request-side)))}]]
-       [:p
-        [:button {:type "button"
-                  :on-click #(join-game lobby-state state @game @action @request-side)}
-         (tr-room-type @action)]
-        [:span.fake-link {:on-click #(do
-                                       (swap! lobby-state dissoc :password-game)
-                                       (reset! state {:error-msg nil :password nil}))}
-         [tr-span [:lobby_cancel "Cancel"]]]]
-       (when-let [error-msg (:error-msg @state)]
-         [tr-element :p.flash-message error-msg])])))
+      (let [submit #(join-game lobby-state state @game @action @request-side)]
+        [password-prompt
+         {:on (fn [element]
+                (case element
+                  :password-input {:on-change #(swap! state assoc :password (.. % -target -value))
+                                   :ref focus-on-mount
+                                   :value (:password @state)
+                                   :on-key-press (fn [e]
+                                                   (when (= 13 (.. e -charCode))
+                                                     (submit)))}
+                  :password-submit {:on-click submit}
+                  :password-cancel {:on-click #(do
+                                                 (swap! lobby-state dissoc :password-game)
+                                                 (reset! state {:error-msg nil :password nil}))}))}
+         @game @action (:error-msg @state)]))))
