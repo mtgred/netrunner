@@ -183,16 +183,17 @@
 ;;; What a handler reads
 
 (defn data
-  "The data a request sent, see template."
-  [request]
-  (some-> request :params :a double-quoted edn/read-string))
+  "The data a request sent, see template. mpa.js sends it as a: in the JSON body of a POST, next to
+  the signals, and in the URL of a GET."
+  [{:keys [body params]}]
+  (some-> (or (when (map? body) (:a body)) (:a params)) double-quoted edn/read-string))
 
 (defn signals
   "The signals a request came with, by keyword."
   [{{:keys [datastar]} :params body :body}]
   (cond
     datastar (json/parse-string datastar true)
-    (map? body) body))
+    (map? body) (dissoc body :a)))
 
 ;;; What a handler answers
 

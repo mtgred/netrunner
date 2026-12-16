@@ -3,31 +3,27 @@
    [cheshire.core :as json]
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing]]
-   [ring.util.codec :refer [form-decode-str]]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [web.pages.next.ds :as ds]
    [web.pages.next.test-helpers :refer [recording-sse]]))
 
-(defn- encode-uri-component [s]
-  (str/replace (java.net.URLEncoder/encode ^String s "UTF-8") "+" "%20"))
-
 (defn- sent
   "The data a handler reads from the post JS, once the browser filled the template's ${} from
-  values, a map of JS expression to value, and @send encoded it."
+  values, a map of JS expression to value, and @send put it in the request's body."
   [post-js values]
   (let [[_ template] (re-find #"(?s)^@send\('/next/x', `(.*)`\)$" post-js)
         text (str/replace template #"(?s)\\(.)|\$\{([^{}]*)\}"
                           (fn [[_ escaped code]]
                             (or escaped
-                                (if-let [[_ expr] (re-matches #"JSON\.stringify\((.*)\)" code)]
-                                  (json/generate-string (get values expr))
-                                  (get values code)))))]
-    (ds/data {:params {:a (form-decode-str (encode-uri-component text))}})))
+                                (let [[_ expr] (re-matches #"JSON\.stringify\((.*)\)" code)]
+                                  (json/generate-string (get values expr))))))]
+    (ds/data {:body (json/parse-string (json/generate-string {:a text}) true)})))
 
 (deftest post-test
   (testing "no data"
     (is (= "@send('/next/x')" (ds/post "/next/x")))
-    (is (nil? (ds/data {:params {}}))))
+    (is (nil? (ds/data {:params {} :body {}})))
+    (is (nil? (ds/data {:params {} :body (java.io.ByteArrayInputStream. (byte-array 0))}))))
   (testing "the data shows as it is"
     (is (= "@send('/next/x', `{:command 'run', :args {:server 'HQ'}}`)"
            (ds/post "/next/x" {:command "run" :args {:server "HQ"}}))))
@@ -47,10 +43,12 @@
            (sent (ds/post "/next/x" {:a (ds/js "x") :b (ds/js "y")}) {"x" 1 "y" "two"}))))
   (testing "strings are in single quotes in the page, and in either quotes in a request"
     (is (= "{:title 'Aesop\\'s \"Pawnshop\"'}" (ds/edn {:title "Aesop's \"Pawnshop\""})))
-    (is (= {:a "it's" :b "say \"hi\""} (ds/data {:params {:a "{:a \"it's\" :b 'say \"hi\"'}"}})))
+    (is (= {:a "it's" :b "say \"hi\""} (ds/data {:body {:a "{:a \"it's\" :b 'say \"hi\"'}"}})))
     (is (thrown? clojure.lang.ExceptionInfo (ds/edn [(symbol "it's") (symbol "it's")])))
     (let [long-text (apply str (repeat 20000 "a'b\"c\\ "))]
-      (is (= {:m long-text} (ds/data {:params {:a (ds/edn {:m long-text})}})))))
+      (is (= {:m long-text} (ds/data {:body {:a (ds/edn {:m long-text})}})))))
+  (testing "a GET has its data in the URL"
+    (is (= {:title "Hedge Fund"} (ds/data {:params {:a "{:title 'Hedge Fund'}"}}))))
   (testing "more options"
     (is (= "@send('/next/x', null, {payload: {chat: $_chat}})"
            (ds/post "/next/x" nil {:payload "{chat: $_chat}"}))))
@@ -62,7 +60,7 @@
 
 (deftest signals-test
   (is (= {:page 2 :searchQuery "a"} (ds/signals {:params {:datastar "{\"page\":2,\"searchQuery\":\"a\"}"}})))
-  (is (= {:page 2} (ds/signals {:params {} :body {:page 2}})))
+  (is (= {:page 2} (ds/signals {:params {} :body {:page 2 :a "{:action :save}"}})) "without the request's data")
   (is (nil? (ds/signals {:params {}}))))
 
 (deftest attrs-test

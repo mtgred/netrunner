@@ -243,17 +243,26 @@ window.nr = (() => {
     },
   };
 
-  // Datastar's actions, set by register: get and post send requests.
+  // Datastar's module, set by register.
   let datastar;
-
-  // The URL that sends edn, as text, to path: the handler reads it with ds/data.
-  const url = (path, edn) => (edn == null ? path : path + '?a=' + encodeURIComponent(edn));
 
   // The options of a request that changes something.
   const csrf = () => ({ headers: { 'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken } });
 
-  const send = (ctx, path, edn, opts) => datastar.post(ctx, url(path, edn), { ...csrf(), ...opts });
-  const getZoom = (ctx, edn) => datastar.get(ctx, url('/next/game/zoom', edn), cardZoom.start());
+  // The body Datastar sends by itself, the signals whose names don't start with _, and edn if any.
+  const body = (edn) => {
+    datastar.startPeeking();
+    const signals = datastar.filtered({ exclude: /(^|\.)_/ });
+    datastar.stopPeeking();
+    return { ...signals, a: edn };
+  };
+
+  // Requests. edn is EDN text, which the handler reads with ds/data: a POST has it in its body, so
+  // that it can be long, and a GET in its URL.
+  const send = (ctx, path, edn, opts) =>
+    datastar.actions.post(ctx, path, { ...csrf(), payload: body(edn), ...opts });
+  const getZoom = (ctx, edn) =>
+    datastar.actions.get(ctx, '/next/game/zoom?a=' + encodeURIComponent(edn), cardZoom.start());
   const saveSize = (ctx, width, top) =>
     send(ctx, '/next/game/page', `{:options {:log-width ${width}, :log-top ${top}}}`);
 
@@ -357,7 +366,7 @@ window.nr = (() => {
     },
     // Adds the actions to Datastar, its module. It runs before Datastar reads the page.
     register(module) {
-      datastar = module.actions;
+      datastar = module;
       for (const [name, apply] of Object.entries(actions)) module.action({ name, apply });
     },
     sounds,
