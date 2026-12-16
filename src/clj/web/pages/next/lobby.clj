@@ -235,13 +235,13 @@
   (when-let [[[_ {:keys [viewer]}]] (seq sses)]
     (in-language viewer
       (let [toast (some-> (layout/event-toast event) layout/html)
-            sound (when (and (= :lobby/notification id) (get-in viewer [:options :lobby-sounds] true))
-                    (str "nr.sounds.play(['" data "'], 1)"))]
-        (doseq [[sse _] sses]
+            sound (when (= :lobby/notification id) (str "nr.sounds.play(['" data "'], 1)"))]
+        (doseq [[sse {:keys [viewer]}] sses]
           (locking sse
             (when toast
               (d*/patch-elements! sse toast {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))
-            (when sound
+            ;; Each stream has the settings of its device.
+            (when (and sound (get-in viewer [:options :lobby-sounds] true))
               (d*/execute-script! sse sound))))))))
 
 (swap! ws/stream-uids assoc ::streams #(keys @streams))

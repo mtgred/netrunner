@@ -9,6 +9,7 @@
    [jinteki.settings :as settings]
    [jinteki.sounds :refer [bespoke-sounds]]
    [monger.collection :as mc]
+   [ring.middleware.cookies :as cookies]
    [starfederation.datastar.clojure.api :as d*]
    [views.account :as view]
    [views.utils :as utils]
@@ -35,6 +36,26 @@
    :archives-sorted :heap-sorted :card-back-display
    :card-colors :card-custom-colors :labeled-cards :labeled-unrezzed-cards
    :chat-messages :zoom-last-played-or-rezzed])
+
+(def ^:private device-keys
+  "The settings the SPA keeps on the device, which the /next pages keep in a cookie. Not :zoom,
+  which mpa.js keeps on the device, or :visible-formats, which the lobby saves."
+  (remove #{:zoom :visible-formats} (settings/local-only-keys)))
+
+(defn- valid-device-options [options]
+  (settings/filter-valid-settings (select-keys options device-keys)))
+
+(defn device-options
+  "The device settings kept in request's cookie, if any. The SPA keeps its own in localStorage."
+  [request]
+  (try (some-> (get-in request [:cookies "device-options" :value]) (json/parse-string true) valid-device-options not-empty)
+       (catch Exception _ nil)))
+
+(defn device-cookie
+  "The cookies that keep the device settings in options on this device, over request's."
+  [request options]
+  {"device-options" {:value (json/generate-string (merge (device-options request) (valid-device-options options)))
+                     :path "/" :max-age (* 400 24 60 60) :same-site :lax :http-only true}})
 
 (defn- initial-page [user]
   {:s (-> (merge (settings/defaults) (:options user))
@@ -115,7 +136,7 @@
     (assoc options :lang (:language s))))
 
 (defn- run-action
-  "The page after action, and what to send the browser: [page {:toast :script :signals}]."
+  "The page after action, and what to send the browser: [page {:toast :script :signals :cookies}]."
   [{user :user :as request} page {:keys [action k value grouping id] blocked-name :username}]
   (let [username (:username user)
         s (:s page)]
@@ -130,12 +151,13 @@
       :preview-volume [page {:script (str "nr.sounds.play(['" (rand-nth ["click-card" "click-credit" "install-runner" "rez-ice" "agenda-score" "play-instant"])
                                           "'], " (/ (double (or (parse-long (str value)) 50)) 100) ")")}]
       :update-profile (let [{:keys [status]} (auth/update-profile-handler (assoc request :body (options-to-save s)))]
-                        [page (case status
-                                401 {:toast ["error" (tr [:settings_invalid-password "Invalid login or password"])]}
-                                404 {:toast ["error" (tr [:settings_invalid-email "No account with that email address exists"])]}
-                                (if (not= (:language s) (get-in user [:options :language] "en"))
-                                  {:script "location.reload()"}
-                                  {:toast ["success" (tr [:settings_updated "Profile updated - Please refresh your browser"])]}))])
+                        [page (assoc (case status
+                                       401 {:toast ["error" (tr [:settings_invalid-password "Invalid login or password"])]}
+                                       404 {:toast ["error" (tr [:settings_invalid-email "No account with that email address exists"])]}
+                                       (if (not= (:language s) (get-in user [:options :language] "en"))
+                                         {:script "location.reload()"}
+                                         {:toast ["success" (tr [:settings_updated "Profile updated - Please refresh your browser"])]}))
+                                     :cookies (device-cookie request s))])
       :change-email [(assoc page :email-modal {:flash-message ""}) {:signals {:_acctEmailInput ""}}]
       :email-cancel [(dissoc page :email-modal) nil]
       :email-blur [(assoc-in page [:email-modal :flash-message]
@@ -173,10 +195,11 @@
   [{{:keys [username] :as user} :user :as request}]
   (let [data (ds/data request)
         page (or (get @pages username) (initial-page user))
-        [page {:keys [toast script signals]}] (run-action request page data)]
+        [page {:keys [toast script signals cookies]}] (run-action request page data)]
     (swap! pages assoc username page)
     (layout/sse-once
       request
+      (some->> cookies (hash-map :cookies) cookies/cookies-response)
       (fn [sse]
         (d*/patch-elements! sse (layout/html (render request)))
         (when signals

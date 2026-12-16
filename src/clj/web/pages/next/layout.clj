@@ -171,9 +171,10 @@
                                        hk-gen/basic-profile))))
 
 (defn sse-once
-  "An SSE response that runs (f sse), then closes."
-  [request f]
-  (sse-response request {hk-gen/on-open (fn [sse] (d*/with-open-sse sse (f sse)))}))
+  "An SSE response that runs (f sse), then closes. response has more :headers, such as cookies'."
+  ([request f] (sse-once request nil f))
+  ([request response f]
+   (sse-response request (assoc (select-keys response [:headers]) hk-gen/on-open (fn [sse] (d*/with-open-sse sse (f sse)))))))
 
 (defn- script
   "The URL of mpa.js, with a version so that the browser fetches a changed one: the release's, or

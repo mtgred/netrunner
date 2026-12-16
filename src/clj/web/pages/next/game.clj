@@ -35,6 +35,7 @@
    [web.auth :as auth]
    [web.ws :as ws]
    [web.lobby :as lobby]
+   [web.pages.next.account :as account]
    [web.pages.next.ds :as ds]
    [web.pages.next.layout :as layout]
    [web.pages.next.lobby :as next-lobby]
@@ -956,7 +957,7 @@
   "A change to the user's page state, and a command to send, see post-page. :save-options saves the
   options the viewer sees as theirs, as the SPA's settings tab does."
   [{{:keys [username] :as user} :user :as request}]
-  (when-let [{:keys [lobby state-key replay]} (user-game user)]
+  (if-let [{:keys [lobby state-key replay]} (user-game user)]
     (let [{:keys [open close toggle command args] :as change} (ds/data request)
           toggle-in (fn [ids id] (if (contains? ids id) (disj ids id) (conj ids id)))
           side (case state-key :corp-state :corp :runner-state :runner :spectator)
@@ -982,14 +983,16 @@
                                                             toggle (toggle-in toggle))))))]
       (when (seq (dissoc (:options change) :log-width :log-top))
         (resend-log! username))
-      (when (:save-options change)
-        (auth/update-profile-handler (assoc (select-keys request [:user :system/db])
-                                            :body (viewer-options user (page-state states username gameid)))))
       (cond
         replay (push-user! username)
         (string? command) (action! user command args)
-        :else (push-later! lobby username))))
-  {:status 204})
+        :else (push-later! lobby username))
+      (cond-> {:status 204}
+        (:save-options change)
+        (assoc :cookies (let [options (viewer-options user (page-state states username gameid))]
+                          (auth/update-profile-handler (assoc (select-keys request [:user :system/db]) :body options))
+                          (account/device-cookie request options)))))
+    {:status 204}))
 
 (def ^:private cards-and-flips
   "The SPA's :all-cards-and-flips: the cards as /data/cards sends them, and their flip sides."

@@ -49,6 +49,14 @@
     (layout/page request "/play" next-path (game/content request) toast)
     {:status 302 :headers {"Location" "/next/play"}}))
 
+(defn- wrap-device-options
+  "Adds to the user's options the settings the SPA keeps on the device, which /next keeps in a
+  cookie."
+  [handler]
+  (fn [{:keys [user] :as request}]
+    (let [device (when user (account/device-options request))]
+      (handler (cond-> request device (update-in [:user :options] merge device))))))
+
 (defn- wrap-language
   "Renders in the user's language and card language."
   [handler]
@@ -58,7 +66,7 @@
 
 (defn mpa-routes []
   (ring/router
-    (into ["" {:middleware [wrap-language]}]
+    (into ["" {:middleware [wrap-device-options wrap-language]}]
       (conj (vec (for [[route content] pages]
                    [(next-path route) {:get #(layout/page % route next-path (content %))
                                        :middleware [wrap-anti-forgery]}]))
