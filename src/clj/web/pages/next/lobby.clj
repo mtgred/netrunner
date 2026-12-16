@@ -4,17 +4,18 @@
   when their game starts. Commands go to the websocket's handlers through POSTs. Each viewer's page
   state, like their room tab, is kept here."
   (:require
-   [jinteki.utils :refer [slug->format]]
+   [jinteki.utils :refer [slug->format superuser? to?]]
    [monger.collection :as mc]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [starfederation.datastar.clojure.api :as d*]
    [taoensso.timbre :as timbre]
-   [views.lobby :refer [button-bar game-list]]
+   [views.lobby :refer [button-bar game-list password-prompt]]
    [web.app-state :as app-state]
    [web.lobby :as lobby]
    [web.pages.next.ds :as ds]
    [web.pages.next.layout :as layout]
-   [web.pages.next.status :refer [status-bar visible-formats]]))
+   [web.pages.next.status :refer [status-bar visible-formats]]
+   [web.ws :as ws]))
 
 (defonce ^:private pages (atom {}))
 
@@ -24,6 +25,19 @@
   "JS that changes the viewer's page state, see page-handler."
   [change]
   (ds/post "/next/lobby/page" change))
+
+(defn- join
+  "JS that joins game as action, with the password typed in the prompt when password? is true."
+  [{:keys [gameid]} action request-side password?]
+  (ds/post "/next/lobby/join" (cond-> {:gameid gameid :action action :request-side request-side}
+                                password? (assoc :password (ds/js "$_password")))))
+
+(defn- join-or-ask-password
+  "JS that joins game as action, or asks for the password first."
+  [{:keys [gameid password] :as game} action request-side]
+  (if password
+    (post-page {:password-game {:gameid gameid :action action :request-side request-side}})
+    (join game action request-side false)))
 
 (def ^:private ^:dynamic *missing*
   "Called with a view element that has no handler here, and so renders without one. Logs it, once.
@@ -45,29 +59,45 @@
       :reload {:data-on:click (post-page {})}
       :new-game nil
       :load-replay nil
-      :watch nil
-      :join nil
-      :rejoin nil
-      :game-title nil
-      :mod-action nil
+      :watch {:data-on:click (join-or-ask-password game "watch" (first args))}
+      :join {:data-on:click (join-or-ask-password game "join" (first args))}
+      :rejoin {:data-on:click (join-or-ask-password game "rejoin" nil)}
+      :password-input (let [[action request-side] args
+                            submit (join game action request-side true)]
+                        {:data-bind:_password ""
+                         :data-init "el.focus()"
+                         :data-on:keydown (str "evt.key === 'Enter' && " submit)})
+      :password-submit (let [[action request-side] args]
+                         {:data-on:click (join game action request-side true)})
+      :password-cancel {:data-on:click (post-page {:password-game nil})}
+      :game-title (when (or (superuser? user) (to? user))
+                    {:data-on:click (post-page {:toggle-mod-menu (:gameid game)})})
+      :mod-action {:data-on:click (ds/post "/next/lobby/mod" {:gameid (:gameid game) :action (first args)})}
       (*missing* element))))
 
 (defn- lobby-view
   "The lobby as viewer sees it, with their page state."
   [{:keys [username] :as viewer}]
-  (let [{:keys [room]} (get @pages username)
+  (let [{:keys [room mod-menus password-game password-error]} (get @pages username)
         ctx {:on (on-fn viewer)}
         lobby {:user viewer
                :games (vec (lobby/filter-lobby-list (lobby/sorted-lobbies (app-state/get-lobbies)) viewer))
                :room (or room "casual")
                :visible-formats (visible-formats viewer)
-               :current-game (some-> (app-state/uid->lobby username) (lobby/lobby-summary true))}]
+               :current-game (some-> (app-state/uid->lobby username) (lobby/lobby-summary true))
+               :mod-menus (set mod-menus)}]
     [:div#lobby-view {:style {:display "contents"}}
      [:div.lobby.panel.blue-shade
      [:div.games
       [button-bar ctx lobby]
       [game-list ctx lobby]]
-     [:div.game-panel]]]))
+     [:div.game-panel
+      (let [prompt-game (some #(when (= (:gameid password-game) (:gameid %)) %) (:games lobby))]
+        (when prompt-game
+          (let [{:keys [action request-side]} password-game
+                on (:on ctx)]
+            (password-prompt (assoc ctx :on #(apply on %1 prompt-game action request-side %&))
+                             prompt-game action password-error))))]]]))
 
 (defn- page
   "The lobby page. The stream stays open in a hidden tab, so the user hears who joins and moves to
@@ -130,13 +160,19 @@
                                             (cond-> s (empty? (get s username)) (dissoc username)))))))}))
 
 (defn page-handler
-  "A change to the user's page state: the :room tab."
+  "A change to the user's page state: :room, :toggle-mod-menu and :password-game."
   [{{:keys [username]} :user :as request}]
-  (let [{:keys [room]} (ds/data request)]
+  (let [{:keys [room toggle-mod-menu] :as change} (ds/data request)]
     (swap! pages update username
            (fn [page]
              (cond-> (or page {})
-               (#{"casual" "competitive"} room) (assoc :room room))))
+               (contains? change :password-game) (-> (assoc :password-game (:password-game change))
+                                                     (dissoc :password-error))
+               (#{"casual" "competitive"} room) (assoc :room room)
+               toggle-mod-menu (update :mod-menus #(let [ids (set %)]
+                                                     (if (contains? ids toggle-mod-menu)
+                                                       (disj ids toggle-mod-menu)
+                                                       (conj ids toggle-mod-menu)))))))
     (push-to! [username]))
   {:status 204})
 
@@ -150,4 +186,53 @@
         (mc/update db "users" {:username username} {"$set" {"options.visible-formats" shown}})
         (swap! streams update username update-vals #(assoc-in % [:viewer :options :visible-formats] shown))
         (push-to! [username]))))
+  {:status 204})
+
+(defn- send!
+  "Runs the websocket's handler of event id as the user, and returns its reply, if any."
+  [{{:keys [username]} :user :as request} id data]
+  (let [reply (promise)
+        ret (ws/event-msg-handler {:id id :uid username :ring-req (select-keys request [:user :system/db])
+                                   :?data data :?reply-fn #(deliver reply %)})]
+    (when (future? ret) @ret)
+    (deref reply 0 nil)))
+
+(defn join-handler
+  "Joins :gameid as :action, \"join\", \"watch\" or \"rejoin\", with :request-side and :password,
+  through the websocket's handler. A wrong password shows in the prompt."
+  [{{:keys [username]} :user :as request}]
+  (let [{:keys [gameid action request-side password]} (ds/data request)
+        game (app-state/get-lobby gameid)
+        id (case action
+             "join" :lobby/join
+             "watch" (if (:started game) :game/watch :lobby/watch)
+             "rejoin" :game/rejoin
+             nil)
+        reply (when (and game id)
+                (send! request id (cond-> {:gameid gameid}
+                                    request-side (assoc :request-side request-side)
+                                    password (assoc :password password))))]
+    (swap! pages update username
+           #(case reply
+              403 (assoc % :password-error [:lobby_invalid-password "Invalid password"])
+              404 (assoc % :password-error [:lobby_not-allowed "Not allowed"])
+              (dissoc % :password-game :password-error)))
+    (push-to! [username]))
+  {:status 204})
+
+(def ^:private mod-events
+  {:reset :lobby/rename-game
+   :delete :lobby/delete-game
+   :shift :lobby/shift-game})
+
+(defn mod-handler
+  "A mod menu :action on :gameid, through the websocket's handler, which checks the user's rights."
+  [{{:keys [username]} :user :as request}]
+  (let [{:keys [gameid action]} (ds/data request)
+        game (app-state/get-lobby gameid)]
+    (when-let [id (and game (mod-events action))]
+      (send! request id {:gameid gameid
+                         :room (if (= "competitive" (:room game)) "casual" "competitive")}))
+    (swap! pages update-in [username :mod-menus] #(disj (set %) gameid))
+    (push-to! [username]))
   {:status 204})

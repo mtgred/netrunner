@@ -40,7 +40,11 @@
    :second [(user "second") nil]
    :spectator [(user "spectator") nil]
    :filtered [(user "filtered" :options {:visible-formats ["casual"]}) nil]
-   :tournament-room [(user "first-t") {:room "competitive"}]})
+   :tournament-room [(user "first-t") {:room "competitive"}]
+   :password [(user "outsider") {:password-game {:gameid "locked" :action "join"}
+                                 :password-error [:lobby_invalid-password "Invalid password"]}]
+   :mod [(user "mod" :isadmin true) {:mod-menus #{"pending" "started"}}]
+   :to [(user "to" :tournament-organizer true) {:mod-menus #{"tournament"} :room "competitive"}]})
 
 (defn- render [viewer page]
   (with-redefs [app-state/app-state (atom {:lobbies lobbies})]
@@ -58,6 +62,12 @@
 (deftest what-viewers-see
   (let [html (into {} (for [[k [viewer page]] viewers] [k (render viewer page)]))]
     (is (re-find #"gameline active" (:creator html)) "the viewer's game is marked")
+    (is (re-find #"lobby/join" (:outsider html)) "an outsider can join")
+    (is (re-find #"Password for locked title" (:password html)))
+    (is (re-find #"Invalid password" (:password html)))
+    (is (re-find #"Reset Game Name" (:mod html)))
+    (is (not (re-find #"Reset Game Name" (:to html))) "only a superuser resets names")
+    (is (re-find #"(?i)shift game to" (:to html)))
     (is (re-find #"filtered" (:filtered html)))
     (is (re-find #"first-t" (:tournament-room html)))
     (is (not (re-find #"lobby/stream" (:logged-out html))) "no stream without a user")))
