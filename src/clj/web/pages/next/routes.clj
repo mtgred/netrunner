@@ -91,6 +91,7 @@
                                 :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
             ["/next/stats/act" {:post #'stats/act-handler
                                 :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
+            ["/next/status/stream" {:get #'lobby/status-stream-handler :middleware [auth/wrap-authentication-required]}]
             ["/next/lobby/stream" {:get #'lobby/stream-handler :middleware [auth/wrap-authentication-required]}]
             ["/next/lobby" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
              ["/page" {:post #'lobby/page-handler}]

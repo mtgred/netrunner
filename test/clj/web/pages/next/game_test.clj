@@ -5,13 +5,16 @@
    [game.core :as core]
    [game.core.diffs :as diffs]
    [game.core.prompts :as prompts]
+   [game.core.toasts :refer [toast]]
    [game.test-framework :as tf]
    [hiccup2.core :as h]
+   [starfederation.datastar.clojure.protocols :as d*p]
    [views.gameboard.card-menus :as card-menus]
    [web.pages.next.game :as game]
    [web.pages.next.layout :as layout]
    [web.pages.next.replay :as replay]
-   [web.stats :as stats]))
+   [web.stats :as stats]
+   [web.ws :as ws]))
 
 (def ^:private players
   {:corp {:hand ["Ice Wall" "Enigma" "PAD Campaign" "Hostile Takeover"] :deck [(tf/qty "Hedge Fund" 5)] :credits 20}
@@ -122,3 +125,48 @@
           (act! {:action :jump :n 1})
           (is (= "a click" (get-in (replay/view session) [:notes :click])))))
       (finally (replay/end! (:username viewer))))))
+
+(defn- recording-sse
+  "An SSE generator that keeps the data lines of the events sent to it in sent."
+  [sent]
+  (reify d*p/SSEGenerator
+    (send-event! [_ _ data-lines _] (swap! sent conj (apply str data-lines)) true)
+    (get-lock [_] (Object.))
+    (close-sse! [_] true)
+    (sse-gen? [_] true)))
+
+(deftest game-toasts-show-once
+  (let [state (doto (new-game nil) (toast :corp "Pause please" "info" {:time-out 5000 :close-button true}))
+        sent (atom [])
+        send! #(#'game/send-board! (recording-sse sent) {:_id "corp" :username "Test Corp"}
+                                   {:lobby {:gameid :toasts} :state-key :corp-state} (diffs/public-states state) %)
+        toasts #(filter (fn [line] (re-find #"toast-container" line)) @sent)
+        first-send (send! {})]
+    (is (= 1 (count (toasts))))
+    (is (re-find #"data-time-out=\"5000\".*toast-close-button.*Pause please" (first (toasts))))
+    (send! first-send)
+    (is (= 1 (count (toasts))) "a toast the stream sent doesn't show again")))
+
+(deftest game-toasts-are-acknowledged-once
+  (let [state (doto (new-game nil) (toast :corp "Pause please" "info"))
+        sse (recording-sse (atom []))
+        viewer {:_id "corp" :username "toast-ack"}
+        game {:lobby {:gameid :toast-ack} :state-key :corp-state}
+        acks (atom [])]
+    (swap! @#'game/streams assoc-in ["toast-ack" sse] {:viewer viewer})
+    (try
+      (with-redefs [game/action! (fn [_ command args] (swap! acks conj [command args]))]
+        (#'game/send-stream! "toast-ack" sse game (diffs/public-states state))
+        (#'game/send-stream! "toast-ack" sse game (diffs/public-states state)))
+      (is (= [["toast" {:id (get-in @state [:corp :toast 0 :id])}]] @acks))
+      (finally (swap! @#'game/streams dissoc "toast-ack")))))
+
+(deftest board-streams-get-announcements
+  (let [sent (atom [])
+        sse (recording-sse sent)]
+    (swap! @#'game/streams assoc-in ["announce-test" sse] {:viewer {:username "announce-test"}})
+    (try
+      (is (contains? (ws/all-uids) "announce-test"))
+      (ws/chsk-send! "announce-test" [:lobby/toast {:message "Restart soon" :type "warning"}])
+      (is (some #(re-find #"Restart soon" %) @sent))
+      (finally (swap! @#'game/streams dissoc "announce-test")))))

@@ -27,7 +27,7 @@
     (empty? message) (reply-fn 400)
     :else
     (do
-      (doseq [uid (ws/connected-uids)]
+      (doseq [uid (ws/all-uids)]
         (ws/chsk-send! uid [:lobby/toast {:message message
                                           :type "warning"}]))
       (reply-fn 200))))

@@ -67,6 +67,9 @@
   the users they stream to."}
   on-send (atom {}))
 
+(defonce ^{:doc "Fns that return the uids of users on /next pages, which have no websocket, by name."}
+  stream-uids (atom {}))
+
 (defn chsk-send! [uid ev]
   (doseq [f (vals @on-send)] (f uid ev))
   (when-let [{:keys [send-fn]} @server_]
@@ -81,6 +84,11 @@
   (some-> @server_ :private :conns_ deref))
 
 (defn connected-uids [] (seq (:any (connected-sockets))))
+
+(defn all-uids
+  "The uids of users with a websocket or a /next page open."
+  []
+  (into (set (connected-uids)) (mapcat #(%) (vals @stream-uids))))
 
 (defn buffer-stats []
   (when-let [{:keys [buffer buffer-size]} @server_]

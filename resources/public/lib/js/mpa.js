@@ -206,15 +206,40 @@ window.nr = (() => {
     },
   };
 
-  // Toasts, like the SPA's toastr ones.
+  // Toasts, like the SPA's toastr ones. A toast that says the same as the last one shown doesn't
+  // show, until none is left.
+  let lastToast;
   const toast = {
-    // Fades the toast el in, and out after 3 seconds.
+    // Fades the toast el in, and out after its data-time-out, 3000 ms by default and 0 to stay.
+    // Hovering it keeps it, and it goes 1 second after, or its time out when it has one.
     show(el) {
-      el.animate({ opacity: [0, getComputedStyle(el).opacity] }, 300);
-      setTimeout(() => toast.hide(el), 3000);
+      const message = el.querySelector('.toast-message')?.innerHTML;
+      if (message === lastToast) return el.remove();
+      lastToast = message;
+      const timeOut = el.dataset.timeOut == null ? 3000 : +el.dataset.timeOut;
+      const extendedTimeOut = el.dataset.timeOut == null ? 1000 : timeOut;
+      const fadeIn = () => el.animate({ opacity: [0, getComputedStyle(el).opacity] }, 300);
+      let timer = timeOut > 0 && setTimeout(() => toast.hide(el), timeOut);
+      fadeIn();
+      el.addEventListener('mouseenter', () => {
+        clearTimeout(timer);
+        if (el.hiding) {
+          el.hiding.cancel();
+          el.hiding = null;
+          fadeIn();
+        }
+      });
+      el.addEventListener('mouseleave', () => {
+        if (timeOut > 0 || extendedTimeOut > 0) timer = setTimeout(() => toast.hide(el), extendedTimeOut);
+      });
     },
     hide(el) {
-      el.animate({ opacity: [getComputedStyle(el).opacity, 0] }, 1000).finished.then(() => el.remove());
+      if (el.hiding) return;
+      el.hiding = el.animate({ opacity: [getComputedStyle(el).opacity, 0] }, 1000);
+      el.hiding.finished.then(() => {
+        el.remove();
+        if (!document.querySelector('#toast-container .toast')) lastToast = undefined;
+      }, () => {});
     },
   };
 

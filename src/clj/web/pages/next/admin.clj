@@ -60,7 +60,7 @@
                           ["error" "Failed to update banned message"])
                 :announce-msg (if (str/blank? text)
                                 ["error" "Failed to send announcement"]
-                                (do (doseq [uid (ws/connected-uids)]
+                                (do (doseq [uid (ws/all-uids)]
                                       (ws/chsk-send! uid [:lobby/toast {:message text :type "warning"}]))
                                     ["success" "Sent announcement"]))
                 :pause (do (swap! app-state/app-state assoc :block-game-creation (boolean paused))

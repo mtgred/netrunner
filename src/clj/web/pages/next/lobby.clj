@@ -199,14 +199,17 @@
   (:started (app-state/uid->lobby username)))
 
 (defn- send-lobby!
-  "Sends the stream its lobby, or moves it to the board once the viewer's game has started."
-  [sse {:keys [viewer]}]
+  "Sends the stream its lobby, or moves it to the board once the viewer's game has started. A stream
+  of another page gets the top bar only."
+  [sse {:keys [viewer status-only]}]
   (locking sse
     (in-language viewer
-      (if (started? (:username viewer))
-        (d*/redirect! sse "/next/play")
-        (do (d*/patch-elements! sse (layout/html (lobby-view viewer)))
-            (d*/patch-elements! sse (layout/html (status-bar viewer (app-state/uid->lobby (:username viewer))))))))))
+      (let [status #(d*/patch-elements! sse (layout/html (status-bar viewer (app-state/uid->lobby (:username viewer)))))]
+        (cond
+          status-only (status)
+          (started? (:username viewer)) (d*/redirect! sse "/next/play")
+          :else (do (d*/patch-elements! sse (layout/html (lobby-view viewer)))
+                    (status)))))))
 
 (defn- push-to!
   "Sends the lobby to the streams of usernames."
@@ -225,19 +228,42 @@
 
 (reset! lobby/on-broadcast push!)
 
-(swap! ws/on-send assoc ::streams
-       (fn [uid [id]]
-         (when (= :lobby/state id)
-           (push-to! [uid]))))
+(defn on-send!
+  "What the streams in sses, by sse, of a user do with an event the websocket sends them: show its
+  toast, or play its lobby sound."
+  [sses [id data :as event]]
+  (when-let [[[_ {:keys [viewer]}]] (seq sses)]
+    (in-language viewer
+      (let [toast (some-> (layout/event-toast event) layout/html)
+            sound (when (and (= :lobby/notification id) (get-in viewer [:options :lobby-sounds] true))
+                    (str "nr.sounds.play(['" data "'], 1)"))]
+        (doseq [[sse _] sses]
+          (locking sse
+            (when toast
+              (d*/patch-elements! sse toast {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))
+            (when sound
+              (d*/execute-script! sse sound))))))))
 
-(defn stream-handler
-  "A long-lived SSE stream of the user's lobby."
-  [{viewer :user :as request}]
+(swap! ws/stream-uids assoc ::streams #(keys @streams))
+
+(swap! ws/on-send assoc ::streams
+       (fn [uid [id :as event]]
+         (try
+           (if (= :lobby/state id)
+             (push-to! [uid])
+             (on-send! (get @streams uid) event))
+           (catch Exception e
+             (timbre/error e "next lobby send failed")))))
+
+(defn- stream
+  "A long-lived SSE stream of the user's lobby, or with status-only of the top bar, toasts and
+  sounds of another page."
+  [{viewer :user :as request} status-only]
   (layout/sse-response
     request
     {hk-gen/on-open (fn [sse]
-                      (let [stream {:viewer viewer}]
-                        (load-decks! request)
+                      (let [stream {:viewer viewer :status-only status-only}]
+                        (when-not status-only (load-decks! request))
                         (swap! streams assoc-in [(:username viewer) sse] stream)
                         (send-lobby! sse stream)))
      hk-gen/on-close (fn [sse _]
@@ -247,6 +273,16 @@
                                                   (cond-> s (empty? (get s username)) (dissoc username)))))]
                          (when-not (contains? s username)
                            (swap! pages update username dissoc :decks))))}))
+
+(defn stream-handler
+  "The lobby's stream."
+  [request]
+  (stream request false))
+
+(defn status-stream-handler
+  "The stream of the top bar, toasts and lobby sounds of a page other than /play."
+  [request]
+  (stream request true))
 
 (def ^:private form-fields
   #{:title :side :format :singleton :gateway-type :precon :description :allow-spectator :spectatorhands

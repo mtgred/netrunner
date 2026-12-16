@@ -10,6 +10,7 @@
    [clojure.java.io :as io]
    [clojure.string :as str]
    [hiccup2.core :as h]
+   [jinteki.i18n :refer [tr]]
    [jinteki.settings :refer [zoom-default zoom-max zoom-min zoom-step]]
    [ring.middleware.anti-forgery :as anti-forgery]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
@@ -17,7 +18,9 @@
    [starfederation.datastar.clojure.brotli :as brotli]
    [views.auth-menu :refer [auth-menu forgot-form login-form register-form]]
    [views.navbar :refer [navbar]]
+   [web.app-state :as app-state]
    [web.pages.next.ds :as ds]
+   [web.pages.next.status :refer [status-bar]]
    [web.utils :refer [html-response]]
    [web.versions :refer [frontend-version]]))
 
@@ -120,13 +123,29 @@
      mode (assoc-in [:headers "datastar-mode"] mode))))
 
 (defn toast
-  "A toast like the SPA's toastr ones. type is success, info, warning or error."
-  [type content]
-  [:div {:class (str "toast toast-" type)
-         :aria-live "polite"
-         :data-init "@toastShow()"
-         :data-on:click "@toastHide()"}
-   [:div.toast-message content]])
+  "A toast like the SPA's toastr ones. type is success, info, warning or error. It goes after
+  :time-out ms, 3000 by default, 0 to stay, and with :close-button has a close button."
+  ([type content] (toast type content nil))
+  ([type content {:keys [time-out close-button]}]
+   [:div {:class (str "toast toast-" type)
+          :aria-live (if (#{"success" "info"} type) "polite" "assertive")
+          :data-time-out time-out
+          :data-init "@toastShow()"
+          :data-on:click "@toastHide()"}
+    (when close-button
+      [:button.toast-close-button {:type "button" :role "button"} "×"])
+    [:div.toast-message content]]))
+
+(defn event-toast
+  "The toast of an event the websocket sends a user, as the SPA shows it, if it has one."
+  [[id data]]
+  (case id
+    :lobby/toast (toast (:type data)
+                        (let [{:keys [message]} data] (if (keyword? message) (tr [message]) message))
+                        {:time-out 30000 :close-button true})
+    :lobby/timeout (toast "error" (tr [:lobby_closed-msg "Game lobby closed due to inactivity"])
+                          {:time-out 0 :close-button true})
+    nil))
 
 (defn modal
   "A Bootstrap modal with content, as reagent-modals shows it. A click outside it or Escape runs
@@ -208,7 +227,7 @@
                [:nav.topnav.blue-shade
                 [:div#left-menu [navbar {:user user} route href]]
                 [:div#right-menu [auth-menu user {:href href :on auth-on}]]
-                [:div#status]]
+                (status-bar user (some-> (:username user) app-state/uid->lobby))]
                [:div#auth-forms
                 (when-not user
                   (let [ctx {:on auth-on}]
@@ -216,6 +235,10 @@
                [:div#main
                 [:div.item content]]])]
            [:div#toast-container.toast-card {:data-ignore-morph ""} (some-> toast expand)]
+           ;; /play has the lobby's or the game's stream. This one closes in a hidden tab, to keep
+           ;; within the browser's 6 connections to a site over HTTP/1.1.
+           (when (and user (not= "/play" route))
+             [:div {:data-init "@get('/next/status/stream', {retry: 'always', retryMaxCount: Infinity})"}])
            [:script {:src "https://code.jquery.com/jquery-2.1.1.min.js"}]
            [:script {:src "https://maxcdn.bootstrapcdn.com/bootstrap/3.2.0/js/bootstrap.min.js"}]]])))))
 

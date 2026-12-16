@@ -12,6 +12,7 @@
    [game.core.card :refer [get-card identity?]]
    [game.core.diffs :as diffs]
    [game.core.initializing :refer [card-implemented]]
+   [hiccup2.core :as h]
    [jinteki.cards :as cards]
    [jinteki.i18n :as i18n :refer [in-language tr tr-element tr-span]]
    [jinteki.settings :as settings]
@@ -694,11 +695,30 @@
 
 (defonce ^:private streams (atom {}))
 
+(def ^:private report-url
+  "The SPA's link to report a game error. The stack trace it holds is always empty there."
+  (str "https://github.com/mtgred/netrunner/issues/new?body="
+       (str/replace (java.net.URLEncoder/encode "Please describe the circumstances of your error here.\n\n\nStack Trace:\n```clojure\n\n```" "UTF-8")
+                    "+" "%20")))
+
+(defn- game-toast
+  "A toast of the game state, as the SPA's toast shows it."
+  [{:keys [msg type options]}]
+  (let [msg (if (vector? msg) [tr-span msg] (h/raw msg))]
+    (if (= "exception" type)
+      (layout/toast "error" [:div msg [:br]
+                             [:a.button {:type "button" :href report-url :target "_blank" :class "reportbtn"
+                                         :style {:margin-top "5px"}}
+                              [tr-span [:game_report-on-github "Report on Github"]]]]
+                    options)
+      (layout/toast type msg options))))
+
 (defn- send-board!
   "Morphs the board, plays the sounds queued after sfx-id, then sends the log lines this stream
   hasn't seen: all of them when log-count is nil. In a replay, it sets the notes typed when they
-  are of another step than notes-at. Returns the log size, last sfx id and notes-at sent."
-  [sse viewer {:keys [lobby] :as game} states {:keys [log-count sfx-id notes-at]}]
+  are of another step than notes-at. It shows the viewer's toasts not in toast-ids. Returns the log
+  size, last sfx id, notes-at and toast ids sent."
+  [sse viewer {:keys [lobby] :as game} states {:keys [log-count sfx-id notes-at toast-ids]}]
   (let [{:keys [ctx gs replay] :as view} (game-view viewer game states)
         {:keys [sounds sounds-volume] :as options} (:options ctx)
         log (vec (:log gs))]
@@ -714,9 +734,13 @@
     (when (and replay (not= notes-at (:notes-at replay)))
       (d*/patch-signals! sse (json/generate-string {:_notesTurn (get-in replay [:notes :turn])
                                                     :_notesClick (get-in replay [:notes :click])})))
-    {:log-count (count log)
-     :sfx-id (or (:sfx-current-id gs) sfx-id)
-     :notes-at (:notes-at replay)}))
+    (let [toasts (get-in gs [(:side gs) :toast])]
+      (doseq [t toasts :when (not (contains? toast-ids (:id t)))]
+        (d*/patch-elements! sse (layout/html (game-toast t)) {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))
+      {:log-count (count log)
+       :sfx-id (or (:sfx-current-id gs) sfx-id)
+       :notes-at (:notes-at replay)
+       :toast-ids (set (map :id toasts))})))
 
 (defn- live-game
   "The user's game, not a replay."
@@ -738,7 +762,10 @@
   (locking sse
     (when-let [{:keys [viewer] :as stream} (get-in @streams [username sse])]
       (let [sent (in-language viewer (send-board! sse viewer game states stream))]
-        (swap! streams #(cond-> % (get-in % [username sse]) (update-in [username sse] merge sent)))))))
+        (swap! streams #(cond-> % (get-in % [username sse]) (update-in [username sse] merge sent)))
+        ;; The game drops a toast the player saw, as the SPA's ack-toast does.
+        (doseq [id (remove (set (:toast-ids stream)) (:toast-ids sent))]
+          (action! viewer "toast" {:id id}))))))
 
 (defn- push-user!
   "Sends the user's streams their replay's board."
@@ -799,6 +826,15 @@
         (when-not (contains? (set (ws/connected-uids)) username)
           (swap! gone dissoc username)
           (ws/event-msg-handler {:id :chsk/uidport-close :uid username :ring-req request}))))))
+
+(swap! ws/stream-uids assoc ::streams #(keys @streams))
+
+(swap! ws/on-send assoc ::streams
+       (fn [uid event]
+         (try
+           (next-lobby/on-send! (get @streams uid) event)
+           (catch Exception e
+             (timbre/error e "next game send failed")))))
 
 (defn stream-handler
   "A long-lived SSE stream of the user's board."
