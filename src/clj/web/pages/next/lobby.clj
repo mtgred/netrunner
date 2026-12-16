@@ -95,10 +95,9 @@
       :reload {:data-on:click (post-page {})}
       :new-game {:data-on:click (post-page {:editing true})}
       :load-replay {:data-on:click (post-page {:replay true})}
-      :start-replay {:data-on:click (ds/post "/next/lobby/replay" nil {:payload "{json: $_replayFile}"})}
+      :start-replay {:data-on:click "@startReplay()"}
       :cancel-replay {:data-on:click (post-page {:replay false})}
-      :replay-file {:data-signals:_replay-file__ifmissing "''"
-                    :data-on:change "el.files[0] ? el.files[0].text().then(text => $_replayFile = text) : $_replayFile = ''"}
+      :replay-file nil
       :create {:data-on:click (ds/post "/next/lobby/create")}
       :cancel {:data-on:click (post-page {:editing false})}
       :field (let [[kind] args]
@@ -323,16 +322,28 @@
     (push-to! [username]))
   {:status 204})
 
+(def ^:private max-replay-size
+  "The most bytes of replay a file may unzip to."
+  (* 64 1024 1024))
+
+(defn- read-replay
+  "The replay record in body, a gzipped replay file, if it holds one with a history."
+  [body]
+  (try (let [bytes (with-open [in (java.util.zip.GZIPInputStream. body)] (.readNBytes in (inc max-replay-size)))
+             record (when (<= (count bytes) max-replay-size)
+                      (json/parse-string (String. ^bytes bytes "UTF-8") true))]
+         (when (seq (:history record)) record))
+       (catch Exception _ nil)))
+
 (defn replay-handler
-  "Starts the replay in the :json of a replay file, in the body, as the SPA's start-replay-div does,
-  then goes to the board that shows it."
-  [{{:keys [username] :as user} :user db :system/db {file :json} :body :as request}]
-  (if-let [record (try (let [record (json/parse-string file true)]
-                         (when (seq (:history record)) record))
-                       (catch Exception _ nil))]
+  "Starts the replay in the body, a replay file gzipped by mpa.js's startReplay, as the SPA's
+  start-replay-div does. The page then goes to the board that shows it. Gzipped, a big file fits in
+  the server's limit for a request."
+  [{{:keys [username] :as user} :user db :system/db body :body}]
+  (if-let [record (some-> body read-replay)]
     (do (replay/start! db user record "local-replay" nil)
         (swap! pages update username dissoc :replay :replay-flash)
-        (layout/sse-once request #(d*/redirect! % "/next/play")))
+        {:status 200})
     (do (swap! pages assoc-in [username :replay-flash] true)
         (push-to! [username])
         {:status 204})))

@@ -84,7 +84,7 @@
     (is (re-find #"lobby/create" (:new-game html)))
     (is (re-find #"Please fill a game title" (:new-game html)))
     (is (re-find #"Timer length" (:new-game html)) "the timer shows outside the casual room")
-    (is (re-find #"lobby/replay" (:replay html)) "a replay file starts a replay")
+    (is (re-find #"startReplay" (:replay html)) "a replay file starts a replay")
     (is (re-find #"Select a valid replay file" (:replay html)))
     (is (re-find #"Reset Game Name" (:mod html)))
     (is (not (re-find #"Reset Game Name" (:to html))) "only a superuser resets names")
@@ -93,3 +93,17 @@
     (is (re-find #"first-t" (:tournament-room html)))
     (is (not (re-find #"lobby/stream" (:logged-out html))) "no stream without a user")
     (is (re-find #"@login\(\)" (:logged-out html)) "asks to log in, as the SPA does")))
+
+(defn- gzipped [^String text]
+  (let [out (java.io.ByteArrayOutputStream.)]
+    (with-open [gz (java.util.zip.GZIPOutputStream. out)] (.write gz (.getBytes text "UTF-8")))
+    (java.io.ByteArrayInputStream. (.toByteArray out))))
+
+(deftest replay-files-come-gzipped
+  (let [read-replay #'lobby/read-replay]
+    (is (= [{:n 1}] (:history (read-replay (gzipped "{\"history\": [{\"n\": 1}]}")))))
+    (is (nil? (read-replay (gzipped "{\"history\": []}"))) "a replay needs a history")
+    (is (nil? (read-replay (gzipped "not json"))))
+    (is (nil? (read-replay (java.io.ByteArrayInputStream. (byte-array 0)))) "no file")
+    (is (nil? (read-replay (gzipped (str "{\"history\": [1], \"pad\": \"" (apply str (repeat (* 65 1024 1024) \x)) "\"}"))))
+        "too big once unzipped")))

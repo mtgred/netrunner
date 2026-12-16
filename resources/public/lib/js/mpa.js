@@ -327,6 +327,19 @@ window.nr = (() => {
     timerTick: ({ el }, opts) => timer.tick(el, opts),
     timerToggle: ({ el }) => timer.toggle(el),
     localTime: ({ el }) => localTime(el),
+    // Sends the replay file chosen next to the button el gzipped, so that a big one fits in a
+    // request. The lobby's replay-handler starts it, and the page goes to the board, or it asks for
+    // a valid file.
+    async startReplay({ el }) {
+      const file = el.closest('.button-bar').parentElement.querySelector('input[type=file]').files[0];
+      const body = file ? await new Response(file.stream().pipeThrough(new CompressionStream('gzip'))).blob() : '';
+      const res = await fetch('/next/lobby/replay', {
+        method: 'POST',
+        body,
+        headers: { ...csrf().headers, 'Content-Type': 'application/gzip' },
+      });
+      if (res.status === 200) location.assign('/next/play');
+    },
     // Asks a signed-out user to log in, as the SPA's authenticated does.
     login: () => jQuery('#login-form').modal('show'),
     logTime: (ctx, ms) => logTime(ms),
