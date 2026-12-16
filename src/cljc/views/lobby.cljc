@@ -1,7 +1,8 @@
 (ns views.lobby
   "The lobby's game list. ctx's :on handles :filter, :format-toggle, :format-label, :room, :new-game, :reload,
   :load-replay, :watch, :join, :rejoin, :game-title, :mod-action, :password-input, :password-submit,
-  :password-cancel. A button whose handler is nil shows disabled.
+  :password-cancel, and in the replay form :start-replay, :cancel-replay and :replay-file. A button whose handler is nil
+  shows disabled.
   lobby is the viewer's lobby: :user, :games, :room, :visible-formats, :current-game, :editing and
   :mod-menus, the gameids whose mod menu is open."
   (:require
@@ -278,3 +279,17 @@
      [tr-span [:lobby_cancel "Cancel"]]]]
    (when error-msg
      [tr-element :p.flash-message error-msg])])
+
+(defn start-replay
+  "The form that starts a replay from a file. flash? is whether to ask for a valid one."
+  [ctx flash?]
+  [:div
+   [:div.button-bar
+    [:button (merge {:type "button"} (on ctx :start-replay))
+     [tr-span [:lobby_start-replay "Start replay"]]]
+    [:button (merge {:type "button"} (on ctx :cancel-replay))
+     [tr-span [:lobby_cancel "Cancel"]]]]
+   (when flash?
+     [:p.flash-message
+      [tr-span [:lobby_replay-invalid-file "Select a valid replay file."]]])
+   [:div [:input (merge {:field :file :type :file} (on ctx :replay-file))]]])

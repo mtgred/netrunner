@@ -2,17 +2,17 @@
   (:require-macros [cljs.core.async.macros :refer [go]])
   (:require
     [cljs.core.async :refer [<! timeout] :as async]
-    [clojure.string :as s :refer [blank? capitalize]]
+    [clojure.string :refer [blank?]]
     [game.replay :as replay]
     [nr.ajax :refer [DELETE GET PUT]]
     [nr.appstate :refer [app-state]]
     [nr.gameboard.state :refer [game-state last-state replay-side]]
     [nr.local-storage :as ls]
     [nr.new-game :refer [create-game]]
-    [jinteki.i18n :refer [tr tr-span tr-element]]
-    [nr.utils :refer [tr-non-game-toast render-message]]
+    [nr.utils :refer [tr-non-game-toast]]
     [nr.ws :as ws]
-    [reagent.core :as r]))
+    [reagent.core :as r]
+    [views.gameboard.replay :as replay-view]))
 
 (defonce replay-timeline (atom []))
 (defonce replay-status (r/atom {:autoplay false :speed 1600}))
@@ -52,10 +52,8 @@
     (run-replay-step! replay/replay-jump! 0)))
 
 (defn generate-replay-link [origin]
-  (let [n (:n @replay-status)
-        d (- (count (get-in @replay-timeline [n :diffs]))
-             (count (:diffs @replay-status)))]
-    (str origin "/replay/" (:gameid @game-state) "?n=" n "&d=" d)))
+  (str origin "/replay/" (:gameid @game-state)
+       "?n=" (:n @replay-status) "&d=" (replay/step-diffs @replay-status @replay-timeline)))
 
 (defn set-replay-side [side]
   (reset! replay-side side)
@@ -95,11 +93,6 @@
                          :else (run-replay-step! replay/replay-log-forward!))
       nil)))
 
-(defn ignore-diff? []
-  (let [log (-> @game-state :log last)]
-    (or (replay/typing-log? log)
-        (s/includes? (replay/msg-text log) "joined the game"))))
-
 (defn start-replay-game []
   (let [lobby-state (atom {:room "casual"})
         state (atom {:flash-message ""
@@ -122,14 +115,28 @@
                        :timed false
                        :timer nil})]
     (leave-game!)
-    (create-game state lobby-state options)))
+    (create-game (atom (merge @state @options)) lobby-state)))
+
+(def ^:private panel-ctx
+  {:on (fn [element & [arg]]
+         (case element
+           :timeline nil
+           :jump {:on-click #(run-replay-step! replay/replay-jump! arg)}
+           :speed {:on-click #(change-replay-speed arg)}
+           :step-backward {:on-click #(run-replay-step! replay/replay-step-backward!)}
+           :log-backward {:on-click #(run-replay-step! replay/replay-log-backward!)}
+           :play-pause {:on-click #(toggle-play-pause)}
+           :log-forward {:on-click #(run-replay-step! replay/replay-log-forward!)}
+           :step-forward {:on-click #(run-replay-step! replay/replay-step-forward!)}
+           :start-new-game {:on-click #(start-replay-game)}
+           :share-timestamp {:on-click #(swap! show-replay-link not)}))})
 
 (defn replay-panel []
   (go (while true
         (while (not (:autoplay @replay-status))
           (<! (timeout 100)))
         (let [turn-ended? (:end-turn @game-state)]
-          (while (and (ignore-diff?) (not (replay/replay-reached-end? @replay-status @replay-timeline)))
+          (while (and (replay/ignore-diff? @game-state) (not (replay/replay-reached-end? @replay-status @replay-timeline)))
             (run-replay-step! replay/replay-forward!))
           (run-replay-step! replay/replay-forward!)
           (if (and (not turn-ended?) (:end-turn @game-state))
@@ -153,59 +160,11 @@
 
      :reagent-render
      (fn []
-       [:div.replay.panel.blue-shade
-        [:div#timeline
-         (doall (for [[n {step-type :type turn :turn state :state :as step}] (map-indexed #(vector %1 %2) @replay-timeline)]
-                  ^{:key (str "step-" n)}
-                  [:div.step {:class [(:active-player state) (when (= n (:n @replay-status)) "active-step") (name step-type)]}
-                   [:div.step-label {:on-click #(run-replay-step! replay/replay-jump! n)
-                                     :data-turn turn
-                                     :title (s/replace (capitalize (subs (str step-type) 1)) #"-" " ")
-                                     :class (let [annotation (get-in @replay-status [:annotations :clicks (keyword (str n))] nil)]
-                                              [(when (= n (:n @replay-status)) "active-step-label")
-                                               (when (= :start-of-turn-corp step-type) :annotated-before)
-                                               step-type
-                                               (when annotation :annotated-after)
-                                               (when annotation :notes-icon)
-                                               (when annotation (:type annotation))])}
-                    (case step-type
-                      :start-of-game "↠"
-                      :start-of-turn-corp "C"
-                      :start-of-turn-runner "R"
-                      :end-of-game "🎉"
-                      :undo-click "⮌"
-                      :undo-turn "⮰"
-                      :run "🏃"
-                      :install "▼"
-                      :draw [:div.symbol]
-                      :credit (render-message "[credit]")
-                      :advance "A"
-                      :purge "🚨"
-                      :click (render-message "[click]")
-                      "?")]]))]
-        [:div.controls
-         [:button.small {:on-click #(change-replay-speed -200) :type "button"
-                         :title "Decrease Playback speed (-)"} "-"]
-         [:button.small {:on-click #(change-replay-speed 200) :type "button"
-                         :title "Increase Playback speed (+)"} "+"]
-         [:button.small {:on-click #(run-replay-step! replay/replay-step-backward!) :type "button"
-                         :title "Rewind one click (Ctrl + ← )"} "⏮︎"]
-         [:button.small {:on-click #(run-replay-step! replay/replay-log-backward!) :type "button"
-                         :title "Rewind one log entry (←)"} "⏪︎"]
-         [:button.small {:on-click #(toggle-play-pause) :type "button"
-                         :title (if (:autoplay @replay-status) "Pause (Space)" "Play (Space)")} (if (:autoplay @replay-status) "⏸ " "▶ ")]
-         [:button.small {:on-click #(run-replay-step! replay/replay-log-forward!) :type "button"
-                         :title "Forward to next log entry (→)"} "⏩︎"]
-         [:button.small {:on-click #(run-replay-step! replay/replay-step-forward!) :type "button"
-                         :title "Forward one click (Ctrl + → )"} "⏭︎"]]
-        (when (and (not= "local-replay" (:gameid @game-state))
-                   (:replay-shared @game-state))
-          [:div.sharing
-           [:input {:style (if @show-replay-link {:display "inline"} {:display "none"})
-                    :type "text" :read-only true
-                    :value (generate-replay-link (.-origin (.-location js/window)))}]
-           [:button {:on-click #(start-replay-game)} [tr-span [:replay_start-new-game "Start new game at this point"]]]
-           [:button {:on-click #(swap! show-replay-link not)} [tr-span [:replay_share-timestamp "Share timestamp"]]]])])}))
+       [replay-view/replay-panel panel-ctx @replay-timeline @replay-status
+        {:link (when (and (not= "local-replay" (:gameid @game-state))
+                          (:replay-shared @game-state))
+                 (generate-replay-link (.-origin (.-location js/window))))
+         :show-link? @show-replay-link}])}))
 
 (defn get-remote-annotations [gameid]
   (go (let [{:keys [status json]} (<! (GET (str "/profile/history/annotations/" gameid)))]
@@ -307,63 +266,26 @@
       (swap! replay-status assoc-in [:annotations :clicks click] {:notes click-notes :type (:selected-note-type @replay-status)}))))
 
 
-(defn notes-pane []
-  [:div.notes
-   [:div.turn [:textarea#notes-turn {:placeholder (tr [:annotations_turn-placeholder "Notes for this turn"])
-                                     :data-i18n-key :annotations_turn-placeholder
-                                     :on-change #(update-notes)}]]
-   (letfn
-     [(create-buttons [types]
-        (doall (for [icon types]
-                 ^{:key (str "notes-icon-" icon)}
-                 [:div {:class ["notes-icon" icon (when (= icon (:selected-note-type @replay-status)) "selected")]
-                        :title (capitalize (subs (str icon) 1))
-                        :on-click #(do (swap! replay-status assoc :selected-note-type icon)
-                                       (update-notes))}])))]
-     [:div.notes-icons
-      (create-buttons [:none])
-      [:div.notes-separator]
-      (create-buttons [:blunder :mistake :inaccuracy :good :brilliant])
-      [:div.notes-separator]
-      (create-buttons [:a :b :c :d])])
-   [:div.click [:textarea#notes-click {:placeholder (tr [:annotations_click-placeholder "Notes for this click"])
-                                       :data-i18n-key :annotations_click-placeholder
-                                       :on-change #(update-notes)}]]])
-(defn notes-shared-pane []
-  (let [annotation-options (r/atom {:file ""})]
-    [:div.notes-shared
-     (when (not= "local-replay" (:gameid @game-state))
-       [:div.remote-annotations
-        [:h4 [tr-span [:annotations_available-annotations "Available annotations"]] " "
-         [:button.small {:type "button"
-                         :on-click #(get-remote-annotations (:gameid @game-state))} "⟳"]]
-        (if (empty? (:remote-annotations @replay-status))
-          [tr-span [:annotations_no-published-annotations "No published annotations."]]
-          [:ul
-           (doall
-             (for [[n anno] (map-indexed vector (:remote-annotations @replay-status))]
-               ^{:key (str "annotation-" n)}
-               [:li
-                [:a {:on-click #(load-remote-annotations n)} (:username anno)]
-                " - " (.toLocaleDateString (js/Date. (:date anno))) " "
-                (when (:deletable anno)
-                  [:button.small {:type "button"
-                                  :on-click #(delete-remote-annotations n)} "X"])]))])
-        [:div.button-row
-         [:button {:type "button"
-                   :on-click #(publish-annotations)}
-          [tr-span [:annotations_publish "Publish"]]]]
-        [:hr]])
-     [tr-element :h4 [:annotations_import-local "Import local annotation file"]]
-     [:input {:field :file
-              :type :file
-              :on-change #(swap! replay-status assoc :annotations-file (aget (.. % -target -files) 0))}]
-     [:div.button-row
-      [:button {:type "button" :on-click #(load-annotations-file)}
-       [tr-span [:annotations_load-local "Load"]]]
-      [:button {:type "button" :on-click #(save-annotations-file)}
-       [tr-span [:annotations_save-local "Save"]]]
-      [:button {:type "button" :on-click #(swap! replay-status assoc :annotations
+(def ^:private notes-ctx
+  {:on (fn [element & [arg]]
+         (case element
+           (:notes-turn :notes-click) {:on-change #(update-notes)}
+           :note-type {:on-click #(do (swap! replay-status assoc :selected-note-type arg)
+                                      (update-notes))}
+           :refresh-annotations {:on-click #(get-remote-annotations (:gameid @game-state))}
+           :load-annotations {:on-click #(load-remote-annotations arg)}
+           :delete-annotations {:on-click #(delete-remote-annotations arg)}
+           :publish-annotations {:on-click #(publish-annotations)}
+           :annotations-file {:on-change #(swap! replay-status assoc :annotations-file (aget (.. % -target -files) 0))}
+           :load-annotations-file {:on-click #(load-annotations-file)}
+           :save-annotations-file {:on-click #(save-annotations-file)}
+           :clear-annotations {:on-click #(swap! replay-status assoc :annotations
                                                  {:turns {:corp {} :runner {}}
-                                                  :clicks {}})}
-       [tr-span [:annotations_clear "Clear"]]]]]))
+                                                  :clicks {}})}))
+   :local-date #(.toLocaleDateString (js/Date. %))})
+
+(defn notes-pane []
+  [replay-view/notes-pane notes-ctx (:selected-note-type @replay-status)])
+
+(defn notes-shared-pane []
+  [replay-view/notes-shared-pane notes-ctx (= "local-replay" (:gameid @game-state)) (:remote-annotations @replay-status)])

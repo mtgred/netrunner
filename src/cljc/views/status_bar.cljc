@@ -1,6 +1,6 @@
 (ns views.status-bar
   "The top bar. ctx's :on handles :zoom-out, :zoom-reset, :zoom-in, :reconnect, :concede,
-  :leave-game and :mute-spectators."
+  :leave-game, :mute-spectators and :replay-side side."
   (:require
    [jinteki.i18n :refer [tr tr-span]]
    [jinteki.settings :refer [zoom-max zoom-min]]
@@ -49,6 +49,27 @@
           (if (:mute-spectators game)
             [tr-span [:game_unmute "Unmute spectators"]]
             [tr-span [:game_mute "Mute spectators"]])])])))
+
+(defn replay-buttons
+  "The leave link of the game gameid, and in a replay, \"local-replay\", the buttons of the side
+  it's seen from."
+  [ctx gameid]
+  (when (some? gameid)
+    (let [replay? (= "local-replay" gameid)]
+      [:div.float-right
+       [:a (on ctx :leave-game)
+        (if replay?
+          [tr-span [:game_leave-replay "Leave replay"]]
+          [tr-span [:game_leave "Leave game"]])]
+       (when replay?
+         [:a.replay-button (on ctx :replay-side :corp)
+          [tr-span [:game_corp-view "Corp View"]]])
+       (when replay?
+         [:a.replay-button (on ctx :replay-side :runner)
+          [tr-span [:game_runner-view "Runner View"]]])
+       (when replay?
+         [:a.replay-button (on ctx :replay-side :spectator)
+          [tr-span [:game_spec-view "Spectator View"]]])])))
 
 (defn spectator-list [game]
   (when (:started game)

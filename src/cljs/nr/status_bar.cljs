@@ -4,7 +4,6 @@
    [nr.gameboard.actions :refer [concede mute-spectators]]
    [nr.gameboard.replay :refer [set-replay-side]]
    [nr.lobby :refer [leave-game]]
-   [jinteki.i18n :refer [tr tr-span]]
    [nr.ws :as ws]
    [nr.zoom :as zoom]
    [reagent.core :as r]
@@ -22,22 +21,14 @@
                       :leave-game #(leave-game)
                       :mute-spectators #(mute-spectators))})})
 
+(def ^:private replay-ctx
+  {:on (fn [element & [side]]
+         {:on-click (case element
+                      :leave-game #(leave-game)
+                      :replay-side #(set-replay-side side))})})
+
 (defn replay-and-spectator-buttons [gameid]
-  (when (not (nil? @gameid))
-    [:div.float-right
-     [:a {:on-click #(leave-game)}
-      (if (= "local-replay" @gameid)
-        [tr-span [:game_leave-replay "Leave replay"]]
-        [tr-span [:game_leave "Leave game"]])]
-     (when (= "local-replay" @gameid)
-       [:a.replay-button {:on-click #(set-replay-side :corp)}
-        [tr-span [:game_corp-view "Corp View"]]])
-     (when (= "local-replay" @gameid)
-       [:a.replay-button {:on-click #(set-replay-side :runner)}
-        [tr-span [:game_runner-view "Runner View"]]])
-     (when (= "local-replay" @gameid)
-       [:a.replay-button {:on-click #(set-replay-side :spectator)}
-        [tr-span [:game_spec-view "Spectator View"]]])]))
+  [status-bar/replay-buttons replay-ctx @gameid])
 
 (defn spectator-list [current-game]
   (when-let [game @current-game]

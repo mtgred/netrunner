@@ -3,8 +3,8 @@
     [game.replay :as game-replay]
     [nr.auth :refer [authenticated]]
     [nr.ws :as ws]
-    [jinteki.i18n :refer [tr-span]]
-    [reagent.core :as r]))
+    [reagent.core :as r]
+    [views.lobby :as lobby-view]))
 
 (defn on-load [onload-ev]
   (let [replay (-> onload-ev .-target .-result)
@@ -30,19 +30,12 @@
   (r/with-let [state (r/atom {:replay-file nil
                               :flash-message nil})]
     (fn [lobby-state]
-      [:div
-       [:div.button-bar
-        [:button {:type "button"
-                  :on-click #(do (.preventDefault %)
-                                 (create-game state))}
-         [tr-span [:lobby_start-replay "Start replay"]]]
-        [:button {:type "button"
-                  :on-click #(do (.preventDefault %)
-                                 (swap! lobby-state dissoc :replay))}
-         [tr-span [:lobby_cancel "Cancel"]]]]
-       (when (:flash-message @state)
-         [:p.flash-message
-          [tr-span [:lobby_replay-invalid-file "Select a valid replay file."]]])
-       [:div [:input {:field :file
-                      :type :file
-                      :on-change #(swap! state assoc :replay-file (aget (.. % -target -files) 0))}]]])))
+      [lobby-view/start-replay
+       {:on (fn [element]
+              (case element
+                :start-replay {:on-click #(do (.preventDefault %)
+                                              (create-game state))}
+                :cancel-replay {:on-click #(do (.preventDefault %)
+                                               (swap! lobby-state dissoc :replay))}
+                :replay-file {:on-change #(swap! state assoc :replay-file (aget (.. % -target -files) 0))}))}
+       (:flash-message @state)])))
