@@ -7,7 +7,9 @@
    [web.data :as data]
    [web.pages.next.admin :as next-admin]
    [web.pages.next.layout :as layout]
-   [web.pages.next.users :as next-users]))
+   [web.pages.next.tournament]
+   [web.pages.next.users :as next-users]
+   [web.tournament]))
 
 (defn- html [x] (str (h/html (layout/expand x))))
 
@@ -33,3 +35,14 @@
     (is (re-find #"bad - 1.2.3.4" page))
     (is (re-find #"data-bind=\"_userIpLookup\"" page)))
   (is (not (re-find #"Moderators" (users-page {:username "u"})))))
+
+(deftest organizers-see-the-tournament-page
+  (with-redefs [web.tournament/tables (fn [] {:competitive-lobbies [{:gameid "g1" :title "Table 1" :time-extension 3
+                                                                    :players [{:uid "c" :side "Corp"} {:uid "r" :side "Runner"}]}]
+                                              :tournament-state {:source-uid "to" :round-end (cljc.java-time.instant/plus (cljc.java-time.instant/now) (cljc.java-time.duration/of-minutes 10))}})]
+    (let [page (html (#'web.pages.next.tournament/page {:username "to" :tournament-organizer true}))]
+      (is (re-find #"Table 1: 3" page) "the time extension")
+      (is (re-find #"_tExt0&quot;:3" page) "the table signals")
+      (is (re-find #"minutes and \d+ seconds remaining" page))
+      (is (re-find #"button class=\"disabled\">Declare Round" page) "a round is underway"))
+    (is (not (re-find #"Tournament Manager" (html (#'web.pages.next.tournament/page {:username "u"})))))))

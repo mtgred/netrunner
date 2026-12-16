@@ -16,6 +16,7 @@
    [web.pages.next.lobby :as lobby]
    [web.pages.next.prizes :as prizes]
    [web.pages.next.stats :as stats]
+   [web.pages.next.tournament :as tournament]
    [web.pages.next.users :as users]))
 
 (defn- nyi [{uri :uri}]
@@ -34,7 +35,7 @@
    "/account" nyi
    "/stats" #'stats/content
    "/about" #'about/content
-   "/tournament" nyi
+   "/tournament" #'tournament/content
    "/admin" #'admin/content
    "/users" #'users/content
    "/prizes" #'prizes/content})
@@ -64,6 +65,8 @@
            ["/zoom" {:post #'chat/zoom-handler}]]
           ["/next/admin/act" {:post #'admin/act-handler
                               :middleware [wrap-anti-forgery auth/wrap-authorization-required]}]
+          ["/next/tournament/act" {:post #'tournament/act-handler
+                                   :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/users/act" {:post #'users/act-handler
                               :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/stats/act" {:post #'stats/act-handler
