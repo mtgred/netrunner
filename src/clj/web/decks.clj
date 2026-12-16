@@ -4,6 +4,7 @@
    [clojure.string :as str]
    [crypto.password.pbkdf2 :as pbkdf2]
    [jinteki.cards :refer [all-cards]]
+   [jinteki.decklist :refer [parse-identity]]
    [jinteki.utils :refer [slugify]]
    [jinteki.validator :refer [calculate-deck-status]]
    [monger.collection :as mc]
@@ -23,6 +24,17 @@
         decks (mc/find-maps db "decks" {:username uname})
         decks (map #(update % :date (fn [x] (if (string? x) x (mongo-time-to-utc-string x)))) decks)]
     (response 200 decks)))
+
+(defn user-decks
+  "The user's decks as the deck builder has them: ids and dates as text, the identity's card, and
+  the cards still by title, see jinteki.decklist/process-cards-in-deck."
+  [db username]
+  (vec (for [deck (mc/find-maps db "decks" {:username username})]
+         (-> deck
+             (update :_id str)
+             (update :date #(if (string? %) % (mongo-time-to-utc-string %)))
+             (update :identity parse-identity)
+             (assoc :parsed? false)))))
 
 (defn update-card
   [card]
@@ -100,14 +112,10 @@
       (timbre/info e "failed to delete a decklist")
       (response 409 {:message "Unknown deck id"}))))
 
-(defmethod ws/-msg-handler :decks/import
-  decks--import
-  [{{db :system/db
-     {username :username} :user} :ring-req
-    uid :uid
-    {:keys [input]} :?data
-    id :id
-    timestamp :timestamp}]
+(defn import-deck!
+  "Imports the public NetrunnerDB decklist input names, an id or URL, for username. Returns
+  [:decks/import-success message] or [:decks/import-failure message]."
+  [db username input]
   (try
     (let [deck (nrdb/download-public-decklist db input)]
       (if (every? #(contains? deck %) [:name :identity :cards])
@@ -119,11 +127,22 @@
               status (calculate-deck-status updated-deck)
               deck (prepare-deck-for-db db-deck username status)]
           (mc/insert db "decks" deck)
-          (ws/broadcast-to! [uid] :decks/import-success "Imported"))
-        (ws/broadcast-to! [uid] :decks/import-failure "Failed to parse imported deck.")))
+          [:decks/import-success "Imported"])
+        [:decks/import-failure "Failed to parse imported deck."]))
     (catch Exception e
       (timbre/info e "failed to import decklist")
-      (ws/broadcast-to! [uid] :decks/import-failure "Failed to import deck.")))
+      [:decks/import-failure "Failed to import deck."])))
+
+(defmethod ws/-msg-handler :decks/import
+  decks--import
+  [{{db :system/db
+     {username :username} :user} :ring-req
+    uid :uid
+    {:keys [input]} :?data
+    id :id
+    timestamp :timestamp}]
+  (let [[event message] (import-deck! db username input)]
+    (ws/broadcast-to! [uid] event message))
   (lobby/log-delay! timestamp id))
 
 (defn decks-bulk-delete-handler
