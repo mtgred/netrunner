@@ -3,14 +3,11 @@
   morphs the page. The text the user types stays in the browser's signals: an action that
   changes that text itself sends the new text as signals."
   (:require
-   [cheshire.core :as json]
    [jinteki.cards :refer [all-cards]]
    [jinteki.decklist :as decklist]
    [jinteki.i18n :refer [tr]]
    [jinteki.settings :as settings]
    [monger.collection :as mc]
-   [starfederation.datastar.clojure.api :as d*]
-   [taoensso.timbre :as timbre]
    [views.cardbrowser :refer [image-url]]
    [views.deckbuilder :as view]
    [views.utils :refer [default-deck?]]
@@ -28,19 +25,9 @@
           :lookup {:query "" :quantity 3 :selected 0}}))
 
 (defn- act
-  "JS that runs action k with data, see actions."
+  "JS that POSTs action k, with data, to act-handler."
   ([k] (act k nil))
-  ([k data] (ds/post "/next/deckbuilder/act" (assoc data :action k))))
-
-(def ^:private ^:dynamic *missing*
-  "Called with a view element that has no handler here. Logs it, once. Tests bind it to throw."
-  (memoize (fn [element] (timbre/warn "No MPA handler for deck builder element" element))))
-
-(defn- typed
-  "Handlers of an input whose text is in signal, sent as :value of action k as the user types."
-  [signal k]
-  {:data-bind signal
-   :data-on:input__debounce.300ms (act k {:value (ds/js (str "$" signal))})})
+  ([k data] (ds/post "/next/deckbuilder/act" (merge {:action k} data))))
 
 (defn- on-fn [db]
   (fn [element & [arg arg2]]
@@ -71,15 +58,15 @@
       :cancel-delete {:data-on:click (act :cancel-delete)}
       (:show-mu-cost :show-credit-cost) {:data-on:change (act element {:value (ds/js-edn "el.checked")})}
       :line-qty {:data-on:click (act :line-qty {:title (:title arg) :delta arg2})}
-      :deck-name (typed "_deckName" :deck-name)
-      :notes (typed "_deckNotes" :notes)
-      :deck-edit (typed "_deckEdit" :deck-edit)
+      :deck-name (ds/typed "_deckName" (fn [text] (act :deck-name {:value text})))
+      :notes (ds/typed "_deckNotes" (fn [text] (act :notes {:value text})))
+      :deck-edit (ds/typed "_deckEdit" (fn [text] (act :deck-edit {:value text})))
       :format {:data-on:change (act :format {:value (ds/js "el.value")})}
       :identity {:data-on:change (act :identity {:value (ds/js "el.value")})}
       :lookup-form {:data-on:submit__prevent (act :lookup-add {:query (ds/js "$_lookupQuery") :qty (ds/js "$_lookupQty")})}
       ;; With matches shown, Enter and Tab take the highlighted one, as in the SPA.
       :lookup-query (let [complete (act :lookup-complete)]
-                      (assoc (typed "_lookupQuery" :lookup-query)
+                      (assoc (ds/typed "_lookupQuery" (fn [text] (act :lookup-query {:value text})))
                              :data-on:keydown
                              (str "evt.key === 'ArrowUp' ? " (act :lookup-move {:delta -1})
                                   " : evt.key === 'ArrowDown' ? " (act :lookup-move {:delta 1})
@@ -93,7 +80,7 @@
       :import-submit {:data-on:click (act :import-submit {:input (ds/js "$_importInput")})}
       :modal-cancel {:data-on:click (act :modal-cancel)}
       :viewport nil
-      (*missing* element))))
+      (ds/unhandled :deckbuilder element))))
 
 (defn- app-db
   "The view's db for the user: their page state, account and decks."
@@ -285,14 +272,7 @@
         user (if (= :toggle-default (:action data))
                (mc/find-one-as-map db "users" {:username username})
                (:user request))]
-    (layout/sse-once
-      request
-      (fn [sse]
-        (d*/patch-elements! sse (layout/html (deck-builder (app-db db user))))
-        (when signals
-          (d*/patch-signals! sse (json/generate-string signals)))
-        (when toast
-          (d*/patch-elements! sse (layout/html (apply layout/toast toast))
-                              {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))
-        (when script
-          (d*/execute-script! sse script))))))
+    (ds/respond request {:patch (deck-builder (app-db db user))
+                         :signals signals
+                         :toast toast
+                         :script script})))

@@ -1,20 +1,22 @@
 (ns web.pages.next.game-test
   (:require
    [cheshire.core :as json]
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
    [game.core :as core]
    [game.core.diffs :as diffs]
    [game.core.prompts :as prompts]
    [game.core.toasts :refer [toast]]
    [game.test-framework :as tf]
-   [hiccup2.core :as h]
    [starfederation.datastar.clojure.protocols :as d*p]
    [views.gameboard.card-menus :as card-menus]
    [web.pages.next.game :as game]
-   [web.pages.next.layout :as layout]
+   [web.pages.next.html :as html]
    [web.pages.next.replay :as replay]
+   [web.pages.next.test-helpers :refer [unhandled-throws]]
    [web.stats :as stats]
    [web.ws :as ws]))
+
+(use-fixtures :each unhandled-throws)
 
 (def ^:private players
   {:corp {:hand ["Ice Wall" "Enigma" "PAD Campaign" "Hostile Takeover"] :deck [(tf/qty "Hedge Fund" 5)] :credits 20}
@@ -81,14 +83,13 @@
     (#'game/update-page-state! username scene merge page))
   (let [view (#'game/game-view viewer {:lobby {:gameid scene} :state-key state-key} (diffs/public-states state))]
     {:side (get-in view [:gs :side])
-     :html (str (h/html (layout/expand (#'game/render view (get-in view [:gs :log])))))}))
+     :html (html/html (#'game/render view (get-in view [:gs :log])))}))
 
 (deftest every-seat-renders
   (doseq [[scene game] (scenes)
           [state-key viewer side] seats]
     (testing (str scene " " state-key)
-      (is (= side (with-bindings {#'game/*missing* #(throw (ex-info "No MPA handler for view element" {:element %}))}
-                    (:side (board scene game state-key viewer))))))))
+      (is (= side (:side (board scene game state-key viewer)))))))
 
 (defn- replay-record
   "A replay of a short game, as the database has it."
@@ -108,8 +109,7 @@
         (loop [n 0]
           (testing (str side " step " n)
             (let [view (#'game/game-view viewer {:replay session} nil)
-                  html (with-bindings {#'game/*missing* #(throw (ex-info "No MPA handler for view element" {:element %}))}
-                         (str (h/html (layout/expand (#'game/render view (get-in view [:gs :log]))))))]
+                  html (html/html (#'game/render view (get-in view [:gs :log])))]
               (is (= side (get-in view [:gs :side])))
               (is (re-find #"id=\"timeline\"" html))))
           (act! {:action :step-forward})

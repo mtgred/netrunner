@@ -1,28 +1,28 @@
 (ns ^:eftest/synchronized web.pages.next.admin-test
   (:require
-   [clojure.test :refer [deftest is]]
+   [clojure.test :refer [deftest is use-fixtures]]
    [game.test-framework]
-   [hiccup2.core :as h]
    [web.admin]
    [web.data :as data]
    [web.pages.next.admin :as next-admin]
-   [web.pages.next.layout :as layout]
+   [web.pages.next.html :as html]
+   [web.pages.next.test-helpers :refer [unhandled-throws]]
    [web.pages.next.tournament]
    [web.pages.next.users :as next-users]
    [web.tournament]))
 
-(defn- html [x] (str (h/html (layout/expand x))))
+(use-fixtures :each unhandled-throws)
 
 (defn- admin-page [user]
   (with-redefs [data/news (fn [_] [{:_id "n1" :date "2026-01-02T10:00:00Z" :item "News [credit]"}])
                 web.admin/version-handler (fn [_] {:status 200 :body {:version "1.2"}})]
-    (html (#'next-admin/page {:user user}))))
+    (html/html (#'next-admin/page {:user user}))))
 
 (defn- users-page [user]
   (with-redefs [web.admin/fetch-users (fn [_ _] {:success [{:_id "1" :username "amod" :ismoderator true}
                                                           {:_id "2" :username "anto" :tournament-organizer true}]})
                 web.admin/fetch-ip-bans (fn [_ _] {:success [{:username "bad" :ip-address "1.2.3.4"}]})]
-    (html (#'next-users/page nil user))))
+    (html/html (#'next-users/page nil user))))
 
 (deftest admins-see-the-admin-page
   (is (re-find #"Site News" (admin-page {:username "a" :isadmin true})))
@@ -40,9 +40,9 @@
   (with-redefs [web.tournament/tables (fn [] {:competitive-lobbies [{:gameid "g1" :title "Table 1" :time-extension 3
                                                                     :players [{:uid "c" :side "Corp"} {:uid "r" :side "Runner"}]}]
                                               :tournament-state {:source-uid "to" :round-end (cljc.java-time.instant/plus (cljc.java-time.instant/now) (cljc.java-time.duration/of-minutes 10))}})]
-    (let [page (html (#'web.pages.next.tournament/page {:username "to" :tournament-organizer true}))]
+    (let [page (html/html (#'web.pages.next.tournament/page {:username "to" :tournament-organizer true}))]
       (is (re-find #"Table 1: 3" page) "the time extension")
       (is (re-find #"_tExt0&quot;:3" page) "the table signals")
       (is (re-find #"minutes and \d+ seconds remaining" page))
       (is (re-find #"button class=\"disabled\">Declare Round" page) "a round is underway"))
-    (is (not (re-find #"Tournament Manager" (html (#'web.pages.next.tournament/page {:username "u"})))))))
+    (is (not (re-find #"Tournament Manager" (html/html (#'web.pages.next.tournament/page {:username "u"})))))))

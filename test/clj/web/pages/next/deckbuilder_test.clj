@@ -1,12 +1,14 @@
 (ns ^:eftest/synchronized web.pages.next.deckbuilder-test
   (:require
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
    [game.test-framework]
-   [hiccup2.core :as h]
    [jinteki.decklist :as decklist]
    [jinteki.settings :as settings]
    [web.pages.next.deckbuilder :as deckbuilder]
-   [web.pages.next.layout :as layout]))
+   [web.pages.next.html :as html]
+   [web.pages.next.test-helpers :refer [unhandled-throws]]))
+
+(use-fixtures :each unhandled-throws)
 
 (def ^:private corp-deck
   (decklist/process-cards-in-deck
@@ -44,8 +46,7 @@
    :import {:modal {:kind :import}}})
 
 (defn- render [page]
-  (with-bindings {#'deckbuilder/*missing* #(throw (ex-info "No MPA handler for deck builder element" {:element %}))}
-    (str (h/html (layout/expand (#'deckbuilder/deck-builder (app page)))))))
+  (html/html (#'deckbuilder/deck-builder (app page))))
 
 (deftest every-state-renders
   (doseq [[k page] states]

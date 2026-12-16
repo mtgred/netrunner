@@ -1,13 +1,15 @@
 (ns ^:eftest/synchronized web.pages.next.chat-test
   (:require
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
    [game.test-framework]
-   [hiccup2.core :as h]
    [web.chat :as chat]
    [web.data :as data]
    [web.pages.next.chat :as next-chat]
-   [web.pages.next.layout :as layout]
-   [web.pages.next.prizes :as prizes]))
+   [web.pages.next.html :as html]
+   [web.pages.next.prizes :as prizes]
+   [web.pages.next.test-helpers :refer [unhandled-throws]]))
+
+(use-fixtures :each unhandled-throws)
 
 (def ^:private messages
   [{:_id "m1" :username "other" :emailhash "x" :pronouns "they" :msg "playing Hedge Fund" :channel "general"
@@ -22,8 +24,7 @@
 (defn- render [viewer]
   (with-redefs [chat/messages (fn [_ _ _] messages)
                 data/news (fn [_] [{:date "2026-01-01T00:00:00Z" :item "News [credit]"}])]
-    (with-bindings {#'next-chat/*missing* #(throw (ex-info "No MPA handler for chat element" {:element %}))}
-      (str (h/html (layout/expand (#'next-chat/page {:user viewer :system/chat {}})))))))
+    (html/html (#'next-chat/page {:user viewer :system/chat {}}))))
 
 (deftest every-viewer-renders
   (doseq [[k viewer] viewers]
@@ -41,4 +42,4 @@
     (is (re-find #"Friday, Jan 2, 2026" (:user html)))))
 
 (deftest prizes-renders
-  (is (re-find #"Tournament Prizes" (str (h/html (layout/expand (#'prizes/page {:username "mod" :ismoderator true})))))))
+  (is (re-find #"Tournament Prizes" (html/html (#'prizes/page {:username "mod" :ismoderator true})))))

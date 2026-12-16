@@ -2,13 +2,15 @@
   (:require
    [cljc.java-time.instant :as inst]
    [game.utils :refer [server-card]]
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
    [game.test-framework]
-   [hiccup2.core :as h]
    [web.app-state :as app-state]
-   [web.pages.next.layout :as layout]
+   [web.pages.next.html :as html]
    [views.new-game]
-   [web.pages.next.lobby :as lobby]))
+   [web.pages.next.lobby :as lobby]
+   [web.pages.next.test-helpers :refer [unhandled-throws]]))
+
+(use-fixtures :each unhandled-throws)
 
 (defn- user [username & {:as more}]
   (merge {:_id username :username username :options {}} more))
@@ -62,8 +64,7 @@
   (with-redefs [app-state/app-state (atom {:lobbies lobbies})]
     (swap! @#'lobby/pages assoc (:username viewer) page)
     (try
-      (with-bindings {#'lobby/*missing* #(throw (ex-info "No MPA handler for lobby element" {:element %}))}
-        (str (h/html (layout/expand (#'lobby/page viewer)))))
+      (html/html (#'lobby/page viewer))
       (finally (swap! @#'lobby/pages dissoc (:username viewer))))))
 
 (deftest every-viewer-renders

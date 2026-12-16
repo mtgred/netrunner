@@ -17,8 +17,6 @@
    [jinteki.i18n :as i18n :refer [in-language tr tr-element tr-span]]
    [jinteki.settings :as settings]
    [jinteki.sounds :refer [new-sounds pick-sound]]
-   [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
-   [starfederation.datastar.clojure.api :as d*]
    [taoensso.timbre :as timbre]
    [views.gameboard.board :refer [board]]
    [views.gameboard.boxes :refer [decks-box start-box win-box]]
@@ -37,7 +35,7 @@
    [web.lobby :as lobby]
    [web.pages.next.account :as account]
    [web.pages.next.ds :as ds]
-   [web.pages.next.layout :as layout]
+   [web.pages.next.html :as html]
    [web.pages.next.lobby :as next-lobby]
    [web.pages.next.replay :as replay]
    [web.pages.next.status :as status]
@@ -189,11 +187,6 @@
    :data-on:keydown "@keyClick()"
    :data-on:keyup "@keyClick()"})
 
-(def ^:private ^:dynamic *missing*
-  "Called with a view element that has no handler here, and so renders without one. Logs it, once.
-  Tests bind it to throw."
-  (memoize (fn [element] (timbre/warn "No MPA handler for view element" element))))
-
 (defn- on-fn
   "Handler attrs for the elements of the shared views. Only players get commands. page is the
   viewer's page state, pin-zoom? their :pin-zoom option."
@@ -312,7 +305,7 @@
             :bad-pub {:data-on:click (post-action "bad-pub-choice" {:eid eid :shift-key-held shift-key})}
             :trace-beat (let [[n] args]
                           {:data-on:click (str "document.getElementById('credit').value = '" n "'")})
-            (*missing* element)))))))
+            (ds/unhandled :game element)))))))
 
 (defn- card-title-prompt
   "The SPA's card title prompt. The completions are page state, for the prompt's eid, and the
@@ -332,7 +325,8 @@
                      :completion-match {:data-class:highlight (str "$_titleHi === " i)
                                         :data-completion (:display-text (nth items i))}
                      :completion {:data-on:mouseover (str "$_titleHi = " i)
-                                  :data-on:click (fill "el.parentElement")}))}]
+                                  :data-on:click (fill "el.parentElement")}
+                     (ds/unhandled :game element)))}]
     (fn [_choices]
       [:div {:data-signals:_title-hi "-1"}
        [:div.card-title-select
@@ -593,11 +587,11 @@
                   (json/generate-string
                     (if minutes
                       {:end (+ start-ms (* minutes 60000))
-                       :minutes (layout/html [tr-span [:game_minutes "m:"]])
-                       :seconds (layout/html [tr-span [:game_seconds-remaining "s remaining"]])}
+                       :minutes (html/html [tr-span [:game_minutes "m:"]])
+                       :seconds (html/html [tr-span [:game_seconds-remaining "s remaining"]])}
                       {:start start-ms
-                       :minutes (layout/html [tr-span [:game_minutes "m:"]])
-                       :seconds (layout/html [tr-span [:game_seconds "s"]])}))
+                       :minutes (html/html [tr-span [:game_minutes "m:"]])
+                       :seconds (html/html [tr-span [:game_seconds "s"]])}))
                   ")")
         toggle "@timerToggle()"]
     [:<>
@@ -705,16 +699,16 @@
                     "+" "%20")))
 
 (defn- game-toast
-  "A toast of the game state, as the SPA's toast shows it."
+  "A toast of the game state, as the SPA's toast shows it: the args of ds/toast."
   [{:keys [msg type options]}]
   (let [msg (if (vector? msg) [tr-span msg] (h/raw msg))]
     (if (= "exception" type)
-      (layout/toast "error" [:div msg [:br]
-                             [:a.button {:type "button" :href report-url :target "_blank" :class "reportbtn"
-                                         :style {:margin-top "5px"}}
-                              [tr-span [:game_report-on-github "Report on Github"]]]]
-                    options)
-      (layout/toast type msg options))))
+      ["error" [:div msg [:br]
+                [:a.button {:type "button" :href report-url :target "_blank" :class "reportbtn"
+                            :style {:margin-top "5px"}}
+                 [tr-span [:game_report-on-github "Report on Github"]]]]
+       options]
+      [type msg options])))
 
 (defn- send-board!
   "Morphs the board, plays the sounds queued after sfx-id, then sends the log lines this stream
@@ -725,21 +719,21 @@
   (let [{:keys [ctx gs replay] :as view} (game-view viewer game states)
         {:keys [sounds sounds-volume] :as options} (:options ctx)
         log (vec (:log gs))]
-    (d*/patch-elements! sse (layout/html (render view nil)) {d*/selector "#main .gameview"})
-    (d*/patch-elements! sse (layout/html (status/status-bar viewer lobby (some? (:replay game)))))
+    (ds/send! sse {:patch (render view nil) :selector "#main .gameview"})
+    (ds/send! sse {:patch (status/status-bar viewer lobby (some? (:replay game)))})
     (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) (new-sounds sfx-id (:sfx gs))))))]
-      (d*/execute-script! sse (str "nr.sounds.play(" (json/generate-string picked) ", " (/ (double sounds-volume) 100) ")")))
+      (ds/send! sse {:script (ds/play-sounds picked (/ (double sounds-volume) 100))}))
     (cond
       (or (nil? log-count) (< (count log) log-count))
-      (d*/patch-elements! sse (layout/html (log-messages ctx log)) {d*/selector "#log-messages" d*/patch-mode d*/pm-replace})
+      (ds/send! sse {:patch (log-messages ctx log) :selector "#log-messages" :mode :replace})
       (< log-count (count log))
-      (d*/patch-elements! sse (layout/html [:<> (log-entries ctx (subvec log log-count))]) {d*/selector "#log-messages" d*/patch-mode d*/pm-append}))
+      (ds/send! sse {:patch [:<> (log-entries ctx (subvec log log-count))] :selector "#log-messages" :mode :append}))
     (when (and replay (not= notes-at (:notes-at replay)))
-      (d*/patch-signals! sse (json/generate-string {:_notesTurn (get-in replay [:notes :turn])
-                                                    :_notesClick (get-in replay [:notes :click])})))
+      (ds/send! sse {:signals {:_notesTurn (get-in replay [:notes :turn])
+                               :_notesClick (get-in replay [:notes :click])}}))
     (let [toasts (get-in gs [(:side gs) :toast])]
       (doseq [t toasts :when (not (contains? toast-ids (:id t)))]
-        (d*/patch-elements! sse (layout/html (game-toast t)) {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))
+        (ds/send! sse {:toast (game-toast t)}))
       {:log-count (count log)
        :sfx-id (or (:sfx-current-id gs) sfx-id)
        :notes-at (:notes-at replay)
@@ -842,25 +836,21 @@
 (defn stream-handler
   "A long-lived SSE stream of the user's board."
   [{viewer :user :as request}]
-  (layout/sse-response
-    request
-    {hk-gen/on-open (fn [sse]
-                      (swap! gone dissoc (:username viewer))
-                      (swap! streams assoc-in [(:username viewer) sse] {:viewer viewer})
-                      (when-let [{:keys [lobby] :as game} (user-game viewer)]
-                        (let [send #(try
-                                      (send-stream! (:username viewer) sse game (some-> (:state lobby) diffs/public-states))
-                                      (catch Exception e
-                                        (timbre/error e "next game stream open failed")))]
-                          (if lobby
-                            (lobby/game-thread lobby (send))
-                            (send)))))
-     hk-gen/on-close (fn [sse _]
-                       (swap! streams (fn [s]
-                                        (let [s (update s (:username viewer) dissoc sse)]
-                                          (cond-> s (empty? (get s (:username viewer))) (dissoc (:username viewer))))))
-                       (when-not (streaming? (:username viewer))
-                         (leave-later! request (:username viewer))))}))
+  (ds/stream
+    request streams {:viewer viewer}
+    {:on-open (fn [sse]
+                (swap! gone dissoc (:username viewer))
+                (when-let [{:keys [lobby] :as game} (user-game viewer)]
+                  (let [send #(try
+                                (send-stream! (:username viewer) sse game (some-> (:state lobby) diffs/public-states))
+                                (catch Exception e
+                                  (timbre/error e "next game stream open failed")))]
+                    (if lobby
+                      (lobby/game-thread lobby (send))
+                      (send)))))
+     :on-close (fn [_]
+                 (when-not (streaming? (:username viewer))
+                   (leave-later! request (:username viewer))))}))
 
 (defn action-handler
   "A game command, as EDN in a, see post-action."
@@ -937,7 +927,7 @@
                                        :?data {:gameid (:gameid lobby)}})]
         (when (future? ret) @ret)))
     (if (= :game/leave id)
-      (layout/sse-once request #(d*/redirect! % "/next/play"))
+      (ds/respond request {:redirect "/next/play"})
       {:status 204})))
 
 (defn- completions-after
@@ -1024,17 +1014,18 @@
                                   :zoom-flip {:data-on:click (str "@zoom(" (ds/template (assoc (select-keys data [:card :title]) :img-side (not img-side?))) ")")}
                                   :zoom-unpin {:data-on:click zoom-clear}
                                   :zoom-img nil
-                                  (*missing* element))))]
-      (layout/sse-once
+                                  (ds/unhandled :game element))))]
+      (ds/respond
         request
-        (fn [sse]
-          (when card
-            (d*/patch-elements! sse (layout/html [:<> (card-zoom-display zoom-ctx card {:img-side? img-side?
-                                                                                        :zoom-type (:card-zoom options)
-                                                                                        :pin? (:pin-zoom options)})])
-                                {d*/selector ".card-zoom" d*/patch-mode d*/pm-inner})
-            (when-let [implementation (card-implementation card (:log-width options))]
-              (d*/patch-elements! sse (layout/html implementation) {d*/selector ".card-zoom" d*/patch-mode d*/pm-after}))))))
+        {:patch (when card
+                  [:<> (card-zoom-display zoom-ctx card {:img-side? img-side?
+                                                         :zoom-type (:card-zoom options)
+                                                         :pin? (:pin-zoom options)})])
+         :selector ".card-zoom"
+         :mode :inner}
+        {:patch (when card (card-implementation card (:log-width options)))
+         :selector ".card-zoom"
+         :mode :after}))
     {:status 204}))
 
 (defn say-handler
@@ -1052,14 +1043,14 @@
 (defn open-replay!
   "Starts the user's replay of :gameid, at the shared position :n and :d, or of the bug report
   :bugid, at its bug :b, as the SPA's load-replay-from-params does. Returns the toast that says why
-  not, else nil."
+  not, as the args of ds/toast, else nil."
   [{db :system/db user :user {:keys [gameid bugid]} :path-params {:strs [n d b]} :query-params
     :keys [scheme headers]}]
   (let [id (or gameid bugid)
         record (stats/replay-for db (:username user) id)
         [n d b] (map #(some-> % parse-long) [n d b])]
     (if (:error record)
-      (layout/toast "error" [tr-span [:lobby_replay-link-error "Replay link invalid."]])
+      ["error" [tr-span [:lobby_replay-link-error "Replay link invalid."]]]
       (do (replay/start! db user record id {:jump-to (cond bugid {:bug (or b 0)}
                                                            (and n d) {:n n :d d})
                                             :origin (str (name scheme) "://" (get headers "host"))})
@@ -1106,7 +1097,7 @@
                                              :timer nil
                                              :title "Replay game"}})]
       (when (future? ret) @ret)))
-  (layout/sse-once request #(d*/redirect! % "/next/play")))
+  (ds/respond request {:redirect "/next/play"}))
 
 (defn content
   "The /play page: the user's game, which then follows the game over SSE, else the lobby."
@@ -1116,5 +1107,5 @@
      (let [states (some-> (get-in game [:lobby :state]) diffs/public-states)
            view (game-view viewer game states)]
        (render view (get-in view [:gs :log])))
-     [:div {:data-init "@get('/next/game/stream', {retry: 'always', retryMaxCount: Infinity, openWhenHidden: true})"}]]
+     (ds/connect "/next/game/stream" {:when-hidden true})]
     (next-lobby/content (cond-> request (:anonymous viewer) (dissoc :user)))))

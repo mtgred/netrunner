@@ -5,11 +5,10 @@
    [views.auth-menu :refer [check-message post-message register-error]]
    [views.utils :refer [valid-email?]]
    [web.auth :as auth]
-   [web.pages.next.ds :as ds]
-   [web.pages.next.layout :as layout]))
+   [web.pages.next.ds :as ds]))
 
 (defn- flash [form message]
-  (layout/fragment [:p.flash-message message] {:selector (str "#" (name form) "-form .flash-message")}))
+  (ds/fragment [:p.flash-message message] {:selector (str "#" (name form) "-form .flash-message")}))
 
 (defn- reload
   "response, with its cookies for the whole site, as a script that reloads the page. A cookie without

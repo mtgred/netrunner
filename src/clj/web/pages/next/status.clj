@@ -3,7 +3,6 @@
   the user's started game or replay."
   (:require
    [jinteki.settings :as settings]
-   [taoensso.timbre :as timbre]
    [views.lobby :refer [filter-games]]
    [views.status-bar :refer [game-count in-game-buttons replay-buttons spectator-list zoom-controls]]
    [web.app-state :as app-state]
@@ -16,10 +15,6 @@
   [user]
   (set (or (get-in user [:options :visible-formats]) settings/default-visible-formats)))
 
-(def ^:private ^:dynamic *missing*
-  "Called with a view element that has no handler here, and so renders without one. Logs it, once."
-  (memoize (fn [element] (timbre/warn "No MPA handler for status bar element" element))))
-
 (def ^:private ctx
   {:on (fn [element & [side]]
          (when-let [js (case element
@@ -28,7 +23,7 @@
                          :zoom-in "@pageZoomIn()"
                          (:concede :leave-game :mute-spectators) (ds/post "/next/game/status" {:event element})
                          :replay-side (ds/post "/next/game/replay/act" {:action :side :side side})
-                         (*missing* element))]
+                         (ds/unhandled :status element))]
            {:data-on:click js}))})
 
 (defn- game-count-of

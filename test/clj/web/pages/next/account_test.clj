@@ -1,22 +1,24 @@
 (ns ^:eftest/synchronized web.pages.next.account-test
   (:require
    [clojure.string :as str]
-   [clojure.test :refer [deftest is]]
+   [clojure.test :refer [deftest is use-fixtures]]
    [game.test-framework]
-   [hiccup2.core :as h]
    [ring.middleware.cookies]
    [views.account]
    [web.api-keys :as api-keys]
    [web.auth :as auth]
    [web.pages.next.account :as next-account]
-   [web.pages.next.layout :as layout]
-   [web.pages.next.routes :as routes]))
+   [web.pages.next.html :as html]
+   [web.pages.next.routes :as routes]
+   [web.pages.next.test-helpers :refer [unhandled-throws]]))
+
+(use-fixtures :each unhandled-throws)
 
 (defn- render [user]
   (with-redefs [auth/email-handler (fn [_] {:status 200 :body {:email "me@example.com"}})
                 api-keys/api-keys-handler (fn [_] {:status 200 :body [{:_id "k1" :api-key "key-1" :date "2026-01-02T10:00:00Z"}]})
                 next-account/alt-info (fn [_] [])]
-    (str (h/html (layout/expand (next-account/content {:user user}))))))
+    (html/html (next-account/content {:user user}))))
 
 (deftest the-user-sees-their-settings
   (let [page (render {:username "viewer" :options {:pronouns "they" :corp-card-sleeve "ffg-card-back"

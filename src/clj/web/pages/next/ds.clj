@@ -1,20 +1,34 @@
 (ns web.pages.next.ds
-  "What a page has the browser send, and how a handler reads it.
+  "Datastar for the /next pages: this is the only namespace that knows its attributes' JS, its SDK
+  and its wire. Browser behaviour is in resources/public/lib/js/mpa.js.
 
-  Data: (post path data) is the JS that sends Clojure data, for a Datastar expression, and
-  (data request) is that data in the handler. A value that only the browser has is
-  (js \"el.value\"), a JS expression. Data that an element's handlers share goes on the element
-  once, as (edn data) in a data-* attribute, for (js-edn \"el.dataset.x\") or an mpa.js action to
-  send.
+  A page is hiccup. An element's data-* attributes say what the browser does, as JS that Datastar
+  runs: (post path data) is the JS that sends Clojure data, and (data request) is that data in the
+  handler. The handler answers with (respond request effects): hiccup that Datastar morphs into
+  the page, signals, a toast. A page that changes by itself has a (connect path) element, which
+  opens a (stream ...) that the server keeps and calls send! on.
 
-  Signals: Datastar sends a page's signals with every request, and (signals request) reads them.
-  Name a signal that only the browser uses with _, which Datastar doesn't send:
-  :data-signals:_chat-hi is $_chatHi. In an expression write $x - 1 with the spaces: a - right
-  after a signal's name is read as part of the name."
+  Data: a value that only the browser has is (js \"el.value\"), a JS expression. Data that an
+  element's handlers share goes on the element once, as (edn data) in a data-* attribute, for an
+  mpa.js action to send.
+
+  Signals: state the browser keeps, as $name in an attribute's JS. Datastar sends a page's signals
+  with every request, and (signals request) reads them. A signal that only the browser uses has a
+  name that starts with _, which Datastar doesn't send: :data-signals:_chat-hi is $_chatHi. In JS
+  write $x - 1 with the spaces: a - right after a signal's name is read as part of the name."
   (:require
    [cheshire.core :as json]
    [clojure.edn :as edn]
-   [clojure.string :as str]))
+   [clojure.string :as str]
+   [ring.middleware.cookies :as cookies]
+   [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
+   [starfederation.datastar.clojure.api :as d*]
+   [starfederation.datastar.clojure.brotli :as brotli]
+   [taoensso.timbre :as timbre]
+   [web.pages.next.html :refer [html]]
+   [web.utils :refer [html-response]]))
+
+;;; What a page writes
 
 (defn- browser-value
   "Prints as code between NUL characters. It's a symbol with a :type and not a deftype, whose
@@ -118,6 +132,61 @@
         (when opts (str ", {" (str/join ", " (for [[k v] opts] (str (name k) ": " v))) "}"))
         ")")))
 
+(defn connect
+  "The element that opens the stream at path when the page shows, and again whenever it drops. A
+  stream closes while its tab is hidden, unless :when-hidden."
+  ([path] (connect path nil))
+  ([path {:keys [when-hidden]}]
+   [:div {:data-init (str "@get('" path "', {retry: 'always', retryMaxCount: Infinity"
+                          (when when-hidden ", openWhenHidden: true") "})")}]))
+
+(defn signal
+  "The name of a signal that only the browser uses, from keys: (signal :admin :news-msg) is
+  \"_adminNewsMsg\"."
+  [k & ks]
+  (str "_" (name k)
+       (str/join (for [k ks]
+                   (if (keyword? k)
+                     (str/join (map str/capitalize (str/split (name k) #"-")))
+                     (str k))))))
+
+(defn typed
+  "Attrs of an input whose text is in signal, sent after the user stops typing for 300 ms.
+  (request text) is the JS that sends it."
+  [signal request]
+  {:data-bind signal
+   :data-on:input__debounce.300ms (request (js (str "$" signal)))})
+
+(defn submit-text
+  "JS that sends the text in signal, unless it's blank, then clears it. (request text) is the JS
+  that sends it."
+  [signal request]
+  (str "$" signal ".trim() && (" (request (js (str "$" signal))) ", $" signal " = '')"))
+
+(defn disabled-while-blank
+  "Attrs of a button that is disabled while the text in signal is blank."
+  [signal]
+  (let [blank (str "!$" signal ".trim()")]
+    {:data-attr:disabled blank :data-class:disabled blank}))
+
+(defn play-sounds
+  "JS that plays the sounds named, at volume, 0 to 1, by mpa.js's nr.sounds.play."
+  [names volume]
+  (str "nr.sounds.play(" (json/generate-string names) ", " volume ")"))
+
+(def ^:dynamic *unhandled*
+  "Called with a page and the element of its views that it has no handlers for. Logs it, once. Tests
+  bind it to throw."
+  (memoize (fn [page element] (timbre/warn "No /next handlers for" page "element" element))))
+
+(defn unhandled
+  "The default of a page's on: the element has no handlers, and renders without any."
+  [page element]
+  (*unhandled* page element)
+  nil)
+
+;;; What a handler reads
+
 (defn data
   "The data a request sent, see template."
   [request]
@@ -129,3 +198,91 @@
   (cond
     datastar (json/parse-string datastar true)
     (map? body) body))
+
+;;; What a handler answers
+
+(defn toast
+  "The hiccup of a toast, like the SPA's toastr ones. type is success, info, warning or error. It
+  goes after :time-out ms, 3000 by default, 0 to stay, and with :close-button has a close button."
+  ([type content] (toast type content nil))
+  ([type content {:keys [time-out close-button]}]
+   [:div {:class (str "toast toast-" type)
+          :aria-live (if (#{"success" "info"} type) "polite" "assertive")
+          :data-time-out time-out
+          :data-init "@toastShow()"
+          :data-on:click "@toastHide()"}
+    (when close-button
+      [:button.toast-close-button {:type "button" :role "button"} "×"])
+    [:div.toast-message content]]))
+
+(defn send!
+  "Sends effects to the browser of sse, a stream. An effect is a map. What it has is done in this
+  order:
+
+  :patch     hiccup. Datastar morphs each of its top elements into the page's element of the same
+             id. With :selector, the hiccup goes to the element found by it instead, as :mode says:
+             :inner, :append, :replace, :after and so on.
+  :remove    a selector. Its elements leave the page.
+  :signals   a map of signals to set, by name.
+  :toast     a toast to show, as the args of toast: [type content].
+  :script    JS to run.
+  :redirect  a path for the browser to go to."
+  [sse & effects]
+  (doseq [{:keys [patch selector mode remove signals script redirect] toast-args :toast} effects]
+    (when patch
+      (d*/patch-elements! sse (html patch) (cond-> {}
+                                             selector (assoc d*/selector selector)
+                                             mode (assoc d*/patch-mode (name mode)))))
+    (when remove
+      (d*/remove-element! sse remove))
+    (when signals
+      (d*/patch-signals! sse (json/generate-string signals)))
+    (when toast-args
+      (d*/patch-elements! sse (html (apply toast toast-args))
+                          {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))
+    (when script
+      (d*/execute-script! sse script))
+    (when redirect
+      (d*/redirect! sse redirect))))
+
+(defn- sse-response
+  "hk-gen/->sse-response, brotli compressed when the browser accepts it."
+  [request opts]
+  (hk-gen/->sse-response
+    request
+    (assoc opts hk-gen/write-profile (if (re-find #"\bbr\b" (get-in request [:headers "accept-encoding"] ""))
+                                       (brotli/->brotli-profile)
+                                       hk-gen/basic-profile))))
+
+(defn respond
+  "The answer to a request: sends effects, see send!, and closes. The :cookies of an effect are set
+  too."
+  [request & effects]
+  (let [cookies (apply merge (keep :cookies effects))]
+    (sse-response request (cond-> {hk-gen/on-open (fn [sse] (d*/with-open-sse sse (apply send! sse effects)))}
+                            cookies (assoc :headers (:headers (cookies/cookies-response {:cookies cookies})))))))
+
+(defn stream
+  "A response that stays open, for the server to send! on, see connect. While it's open, streams,
+  an atom, has info at [username sse], so that a push finds the streams of a user. on-open and
+  on-close get the sse, after it's added and removed."
+  [{{:keys [username]} :user :as request} streams info {:keys [on-open on-close]}]
+  (sse-response
+    request
+    {hk-gen/on-open (fn [sse]
+                      (swap! streams assoc-in [username sse] info)
+                      (when on-open (on-open sse)))
+     hk-gen/on-close (fn [sse _]
+                       (swap! streams (fn [s]
+                                        (let [s (update s username dissoc sse)]
+                                          (cond-> s (empty? (get s username)) (dissoc username)))))
+                       (when on-close (on-close sse)))}))
+
+(defn fragment
+  "An HTML answer of content alone, for Datastar to patch into the page: at selector, with mode,
+  when given."
+  ([content] (fragment content nil))
+  ([content {:keys [selector mode]}]
+   (cond-> (html-response 200 (html content))
+     selector (assoc-in [:headers "datastar-selector"] selector)
+     mode (assoc-in [:headers "datastar-mode"] (name mode)))))

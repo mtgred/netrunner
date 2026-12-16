@@ -3,31 +3,28 @@
   The typed text stays in the browser."
   (:require
    [clojure.string :as str]
-   [starfederation.datastar.clojure.api :as d*]
    [views.admin :refer [admin-page]]
    [web.admin :as admin]
    [web.app-state :as app-state]
    [web.data :as data]
    [web.pages.next.ds :as ds]
-   [web.pages.next.layout :as layout]
    [web.ws :as ws]))
 
-(defn- signal [k]
-  (str "_admin" (str/join (map str/capitalize (str/split (name k) #"-")))))
-
-(defn- act [data] (ds/post "/next/admin/act" data))
+(defn- act
+  "JS that POSTs action k, with data, to act-handler."
+  ([k] (act k nil))
+  ([k data] (ds/post "/next/admin/act" (merge {:action k} data))))
 
 (def ^:private ctx
   {:on (fn [element & [k]]
          (case element
-           :delete-news {:data-on:click (act {:action :delete-news :id k})}
-           :form {:data-on:submit__prevent (str "$" (signal k) ".trim() && ("
-                                                (act {:action k :text (ds/js (str "$" (signal k)))})
-                                                ", $" (signal k) " = '')")}
-           :input {:data-bind (signal k)}
-           :submit (let [blank (str "!$" (signal k) ".trim()")]
-                     {:data-attr:disabled blank :data-class:disabled blank})
-           :pause {:data-on:change (act {:action :pause :paused (ds/js-edn "el.checked")})}))})
+           :delete-news {:data-on:click (act :delete-news {:id k})}
+           :form {:data-on:submit__prevent (ds/submit-text (ds/signal :admin k)
+                                                           (fn [text] (act k {:text text})))}
+           :input {:data-bind (ds/signal :admin k)}
+           :submit (ds/disabled-while-blank (ds/signal :admin k))
+           :pause {:data-on:change (act :pause {:paused (ds/js-edn "el.checked")})}
+           (ds/unhandled :admin element)))})
 
 (defn- page [{db :system/db user :user :as request}]
   [:div#admin-page {:style {:display "contents"}}
@@ -66,10 +63,4 @@
                 :pause (do (swap! app-state/app-state assoc :block-game-creation (boolean paused))
                            nil)
                 nil)]
-    (layout/sse-once
-      request
-      (fn [sse]
-        (d*/patch-elements! sse (layout/html (page (assoc request :user user))))
-        (when toast
-          (d*/patch-elements! sse (layout/html (apply layout/toast toast))
-                              {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))))))
+    (ds/respond request {:patch (page (assoc request :user user)) :toast toast})))

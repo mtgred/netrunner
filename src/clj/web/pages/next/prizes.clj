@@ -2,15 +2,16 @@
   "Assigning tournament prizes. The loaded user and their ticked prizes are page state, kept here
   until saved."
   (:require
-   [starfederation.datastar.clojure.api :as d*]
    [views.prizes :refer [prizes-page]]
    [web.pages.next.ds :as ds]
-   [web.pages.next.layout :as layout]
    [web.prizes :as prizes]))
 
 (defonce ^:private pages (atom {}))
 
-(defn- act [k data] (ds/post "/next/prizes/act" (assoc data :action k)))
+(defn- act
+  "JS that POSTs action k, with data, to act-handler."
+  ([k] (act k nil))
+  ([k data] (ds/post "/next/prizes/act" (merge {:action k} data))))
 
 (def ^:private ctx
   {:on (fn [element & [k]]
@@ -18,7 +19,8 @@
            :load-form {:data-on:submit__prevent (act :load {:username (ds/js "$_prizeUser")})}
            :load-input {:data-bind "_prizeUser"}
            :card-back {:data-on:change (act :card-back {:k k :value (ds/js-edn "el.checked")})}
-           :save {:data-on:click (act :save nil)}))})
+           :save {:data-on:click (act :save)}
+           (ds/unhandled :prizes element)))})
 
 (defn- page [{:keys [username] :as user}]
   [:div#prizes {:style {:display "contents"}}
@@ -42,11 +44,7 @@
       :card-back (swap! pages update username #(when % (assoc-in % [:prizes :card-backs k] (true? value))))
       :save (when success (swap! pages dissoc username))
       nil)
-    (layout/sse-once
-      request
-      (fn [sse]
-        (d*/patch-elements! sse (layout/html (page user)))
-        (when-let [toast (cond error (layout/toast "error" error)
-                               (= :load action) (layout/toast "info" (str "loaded user: " (:username success)))
-                               success (layout/toast "info" success))]
-          (d*/patch-elements! sse (layout/html toast) {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))))))
+    (ds/respond request {:patch (page user)
+                         :toast (cond error ["error" error]
+                                      (= :load action) ["info" (str "loaded user: " (:username success))]
+                                      success ["info" success])})))

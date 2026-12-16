@@ -9,8 +9,6 @@
    [jinteki.settings :as settings]
    [jinteki.sounds :refer [bespoke-sounds]]
    [monger.collection :as mc]
-   [ring.middleware.cookies :as cookies]
-   [starfederation.datastar.clojure.api :as d*]
    [views.account :as view]
    [views.utils :as utils]
    [web.api-keys :as api-keys]
@@ -62,47 +60,47 @@
           (select-keys option-keys)
           (assoc :flash-message "" :all-art-select "wc2015"))})
 
-(defn- act [data] (ds/post "/next/account/act" data))
-
-(defn- signal [keyseq]
-  (str "_acct" (str/join (map #(if (keyword? %) (str/join (map str/capitalize (str/split (name %) #"-"))) (str %)) keyseq))))
+(defn- act
+  "JS that POSTs action k, with data, to act-handler."
+  ([k] (act k nil))
+  ([k data] (ds/post "/next/account/act" (merge {:action k} data))))
 
 (defn- typed
   "Handlers of an input whose text is in a signal, sent as it's typed."
   [keyseq]
-  (let [signal (signal keyseq)]
-    {:data-bind signal
-     :data-on:input__debounce.300ms (act {:action :set :k keyseq :value (ds/js (str "$" signal))})}))
+  (ds/typed (apply ds/signal :acct keyseq)
+            (fn [text] (act :set {:k keyseq :value text}))))
 
 (def ^:private ctx
   {:on (fn [element & [arg from]]
          (case element
            :content nil
-           :set {:data-on:change (act {:action :set :k arg
-                                       :value (case from
-                                                :checked (ds/js-edn "el.checked")
-                                                :value (ds/js "el.value")
-                                                :high-res (ds/js "el.checked ? 'high' : 'default'"))})}
+           :set {:data-on:change (act :set {:k arg
+                                            :value (case from
+                                                     :checked (ds/js-edn "el.checked")
+                                                     :value (ds/js "el.value")
+                                                     :high-res (ds/js "el.checked ? 'high' : 'default'"))})}
            :type (typed arg)
-           :bespoke {:data-on:change (act {:action :bespoke :grouping arg :value (ds/js-edn "el.checked")})}
-           :volume {:data-on:change (act {:action :set :k [:sounds-volume] :value (ds/js-edn "el.value")})
-                    :data-on:mouseup (act {:action :preview-volume :value (ds/js "el.value")})}
-           :update-profile {:data-on:submit__prevent (act {:action :update-profile})}
-           :change-email {:data-on:click__prevent (act {:action :change-email})}
-           :email-form {:data-on:submit__prevent (act {:action :email-submit})}
+           :bespoke {:data-on:change (act :bespoke {:grouping arg :value (ds/js-edn "el.checked")})}
+           :volume {:data-on:change (act :set {:k [:sounds-volume] :value (ds/js-edn "el.value")})
+                    :data-on:mouseup (act :preview-volume {:value (ds/js "el.value")})}
+           :update-profile {:data-on:submit__prevent (act :update-profile)}
+           :change-email {:data-on:click__prevent (act :change-email)}
+           :email-form {:data-on:submit__prevent (act :email-submit)}
            :email-input (assoc (typed [:email-input])
-                               :data-on:blur (act {:action :email-blur}))
+                               :data-on:blur (act :email-blur))
            :email-update nil
-           :email-cancel {:data-on:click__prevent (act {:action :email-cancel})}
+           :email-cancel {:data-on:click__prevent (act :email-cancel)}
            :block-input (assoc (typed [:block-user-input])
                                :data-on:keydown (str "evt.key === 'Enter' && (evt.preventDefault(), "
-                                                     (act {:action :block :username (ds/js "$_acctBlockUserInput")}) ")"))
-           :block-add {:data-on:click (act {:action :block :username (ds/js "$_acctBlockUserInput")})}
-           :unblock {:data-on:click (act {:action :unblock :username arg})}
-           :set-all-art {:data-on:click (act {:action :set-all-art})}
-           :reset-art {:data-on:click (act {:action :reset-art})}
-           :delete-api-key {:data-on:click__prevent (act {:action :delete-api-key :id arg})}
-           :create-api-key {:data-on:click__prevent (act {:action :create-api-key})}))})
+                                                     (act :block {:username (ds/js "$_acctBlockUserInput")}) ")"))
+           :block-add {:data-on:click (act :block {:username (ds/js "$_acctBlockUserInput")})}
+           :unblock {:data-on:click (act :unblock {:username arg})}
+           :set-all-art {:data-on:click (act :set-all-art)}
+           :reset-art {:data-on:click (act :reset-art)}
+           :delete-api-key {:data-on:click__prevent (act :delete-api-key {:id arg})}
+           :create-api-key {:data-on:click__prevent (act :create-api-key)}
+           (ds/unhandled :account element)))})
 
 (defn- alt-info [db]
   (mc/find-maps db "altarts" {} {:_id 0}))
@@ -118,7 +116,7 @@
                              :alt-info (alt-info db)
                              :all-cards @cards/all-cards})
      (when email-modal
-       (layout/modal (act {:action :email-cancel})
+       (layout/modal (act :email-cancel)
                      (view/change-email ctx email (assoc email-modal :email (:email-input s)))))]))
 
 (defn content [{user :user :as request}]
@@ -144,12 +142,12 @@
       :set [(assoc-in page (into [:s] k) value) nil]
       :bespoke [(assoc-in page [:s :bespoke-sounds grouping] value)
                 (when value
-                  {:script (str "nr.sounds.play(" (json/generate-string [(rand-nth (vec (for [[sound {g :grouping}] bespoke-sounds
-                                                                                         :when (= (name g) (name grouping))]
-                                                                                     (name sound))))])
-                                ", " (/ (double (or (parse-long (str (:sounds-volume s))) 50)) 100) ")")})]
-      :preview-volume [page {:script (str "nr.sounds.play(['" (rand-nth ["click-card" "click-credit" "install-runner" "rez-ice" "agenda-score" "play-instant"])
-                                          "'], " (/ (double (or (parse-long (str value)) 50)) 100) ")")}]
+                  {:script (ds/play-sounds [(rand-nth (vec (for [[sound {g :grouping}] bespoke-sounds
+                                                               :when (= (name g) (name grouping))]
+                                                           (name sound))))]
+                                           (/ (double (or (parse-long (str (:sounds-volume s))) 50)) 100))})]
+      :preview-volume [page {:script (ds/play-sounds [(rand-nth ["click-card" "click-credit" "install-runner" "rez-ice" "agenda-score" "play-instant"])]
+                                                     (/ (double (or (parse-long (str value)) 50)) 100))}]
       :update-profile (let [{:keys [status]} (auth/update-profile-handler (assoc request :body (options-to-save s)))]
                         [page (assoc (case status
                                        401 {:toast ["error" (tr [:settings_invalid-password "Invalid login or password"])]}
@@ -195,17 +193,6 @@
   [{{:keys [username] :as user} :user :as request}]
   (let [data (ds/data request)
         page (or (get @pages username) (initial-page user))
-        [page {:keys [toast script signals cookies]}] (run-action request page data)]
+        [page effect] (run-action request page data)]
     (swap! pages assoc username page)
-    (layout/sse-once
-      request
-      (some->> cookies (hash-map :cookies) cookies/cookies-response)
-      (fn [sse]
-        (d*/patch-elements! sse (layout/html (render request)))
-        (when signals
-          (d*/patch-signals! sse (json/generate-string signals)))
-        (when toast
-          (d*/patch-elements! sse (layout/html (apply layout/toast toast))
-                              {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))
-        (when script
-          (d*/execute-script! sse script))))))
+    (ds/respond request (assoc effect :patch (render request)))))

@@ -6,12 +6,9 @@
    [jinteki.i18n :as i18n]
    [jinteki.settings :as settings]
    [monger.collection :as mc]
-   [starfederation.datastar.clojure.api :as d*]
-   [taoensso.timbre :as timbre]
    [views.stats :as view]
    [views.utils :as utils]
    [web.pages.next.ds :as ds]
-   [web.pages.next.layout :as layout]
    [web.stats :as stats]))
 
 (defonce ^:private pages (atom {}))
@@ -19,23 +16,23 @@
 (def ^:private card-patterns
   (memoize (fn [all-cards _card-language] (utils/card-patterns (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
 
-(defn- act [data] (ds/post "/next/stats/act" data))
-
-(def ^:private ^:dynamic *missing*
-  (memoize (fn [element] (timbre/warn "No MPA handler for stats element" element))))
+(defn- act
+  "JS that POSTs action k, with data, to act-handler."
+  ([k] (act k nil))
+  ([k data] (ds/post "/next/stats/act" (merge {:action k} data))))
 
 (def ^:private ctx
   {:on (fn [element & [arg]]
          (case element
-           :return {:data-on:click (act {:action :return})}
-           :share {:data-on:click (act {:action :share :gameid arg})}
-           :unshare {:data-on:click (act {:action :unshare :gameid arg})}
+           :return {:data-on:click (act :return)}
+           :share {:data-on:click (act :share {:gameid arg})}
+           :unshare {:data-on:click (act :unshare {:gameid arg})}
            :launch {:data-on:click (str "window.location = '/next/replay/" (:gameid arg) "'")}
-           :clear-stats {:data-on:click (act {:action :clear-stats})}
-           :view-log {:data-on:click (act {:action :view-log :gameid (:gameid arg)})}
-           :filter-replays {:data-on:click (act {:action :filter-replays})}
+           :clear-stats {:data-on:click (act :clear-stats)}
+           :view-log {:data-on:click (act :view-log {:gameid (:gameid arg)})}
+           :filter-replays {:data-on:click (act :filter-replays)}
            (:game-log :history) nil
-           (*missing* element)))})
+           (ds/unhandled :stats element)))})
 
 (defn- origin
   "Where replay links go: the /next pages of the site."
@@ -78,7 +75,4 @@
       :unshare (stats/unshare-replay with-id)
       :clear-stats (stats/clear-userstats-handler request)
       nil)
-    (layout/sse-once
-      request
-      (fn [sse]
-        (d*/patch-elements! sse (layout/html (page (assoc request :user (mc/find-one-as-map db "users" {:username username})))))))))
+    (ds/respond request {:patch (page (assoc request :user (mc/find-one-as-map db "users" {:username username})))})))

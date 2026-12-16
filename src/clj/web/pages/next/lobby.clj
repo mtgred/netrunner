@@ -9,8 +9,6 @@
    [jinteki.settings :as settings]
    [jinteki.utils :refer [slug->format superuser? to?]]
    [monger.collection :as mc]
-   [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
-   [starfederation.datastar.clojure.api :as d*]
    [taoensso.timbre :as timbre]
    [views.lobby :refer [button-bar game-list password-prompt start-replay]]
    [views.new-game :refer [form-error new-game-defaults new-game-form new-game-keys]]
@@ -70,11 +68,6 @@
       :checkbox {:data-on:change (send ds/js-edn "el.checked")}
       (:select :radio) {:data-on:change (send ds/js "el.value")})))
 
-(def ^:private ^:dynamic *missing*
-  "Called with a view element that has no handler here, and so renders without one. Logs it, once.
-  Tests bind it to throw."
-  (memoize (fn [element] (timbre/warn "No MPA handler for lobby element" element))))
-
 (def ^:private signed-in-elements
   "Elements that ask a signed-out user to log in, as the lobby keeps its state by username."
   #{:format-toggle :room :reload :new-game :load-replay :watch :join :rejoin})
@@ -128,7 +121,7 @@
       :chat-send {:data-on:submit__prevent (str "$_chatPinned = true, "
                                                 (command :say {:text (ds/js "$_lobbyChat")})
                                                 ", $_lobbyChat = ''")}
-      (*missing* element))))
+      (ds/unhandled :lobby element))))
 
 (defn- lobby-view
   "The lobby as viewer sees it, with their page state."
@@ -183,7 +176,7 @@
    [:div.lobby-bg]
    (lobby-view viewer)
    (if viewer
-     [:div {:data-init "@get('/next/lobby/stream', {retry: 'always', retryMaxCount: Infinity, openWhenHidden: true})"}]
+     (ds/connect "/next/lobby/stream" {:when-hidden true})
      [:div {:data-init "@login()"}])])
 
 (defn content
@@ -203,11 +196,11 @@
   [sse {:keys [viewer status-only]}]
   (locking sse
     (in-language viewer
-      (let [status #(d*/patch-elements! sse (layout/html (status-bar viewer (app-state/uid->lobby (:username viewer)))))]
+      (let [status #(ds/send! sse {:patch (status-bar viewer (app-state/uid->lobby (:username viewer)))})]
         (cond
           status-only (status)
-          (started? (:username viewer)) (d*/redirect! sse "/next/play")
-          :else (do (d*/patch-elements! sse (layout/html (lobby-view viewer)))
+          (started? (:username viewer)) (ds/send! sse {:redirect "/next/play"})
+          :else (do (ds/send! sse {:patch (lobby-view viewer)})
                     (status)))))))
 
 (defn- push-to!
@@ -233,15 +226,13 @@
   [sses [id data :as event]]
   (when-let [[[_ {:keys [viewer]}]] (seq sses)]
     (in-language viewer
-      (let [toast (some-> (layout/event-toast event) layout/html)
-            sound (when (= :lobby/notification id) (str "nr.sounds.play(['" data "'], 1)"))]
+      (let [toast (layout/event-toast event)
+            sound (when (= :lobby/notification id) (ds/play-sounds [data] 1))]
         (doseq [[sse {:keys [viewer]}] sses]
           (locking sse
-            (when toast
-              (d*/patch-elements! sse toast {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))
-            ;; Each stream has the settings of its device.
-            (when (and sound (get-in viewer [:options :lobby-sounds] true))
-              (d*/execute-script! sse sound))))))))
+            (ds/send! sse {:toast toast
+                           ;; Each stream has the settings of its device.
+                           :script (when (get-in viewer [:options :lobby-sounds] true) sound)})))))))
 
 (swap! ws/stream-uids assoc ::streams #(keys @streams))
 
@@ -258,20 +249,15 @@
   "A long-lived SSE stream of the user's lobby, or with status-only of the top bar, toasts and
   sounds of another page."
   [{viewer :user :as request} status-only]
-  (layout/sse-response
-    request
-    {hk-gen/on-open (fn [sse]
-                      (let [stream {:viewer viewer :status-only status-only}]
-                        (when-not status-only (load-decks! request))
-                        (swap! streams assoc-in [(:username viewer) sse] stream)
-                        (send-lobby! sse stream)))
-     hk-gen/on-close (fn [sse _]
-                       (let [username (:username viewer)
-                             s (swap! streams (fn [s]
-                                                (let [s (update s username dissoc sse)]
-                                                  (cond-> s (empty? (get s username)) (dissoc username)))))]
-                         (when-not (contains? s username)
-                           (swap! pages update username dissoc :decks))))}))
+  (let [stream {:viewer viewer :status-only status-only}]
+    ;; Before the stream is there for a push to find, which would show the lobby without decks.
+    (when-not status-only (load-decks! request))
+    (ds/stream request streams stream
+               {:on-open #(send-lobby! % stream)
+                :on-close (fn [_]
+                            (let [username (:username viewer)]
+                              (when-not (contains? @streams username)
+                                (swap! pages update username dissoc :decks))))})))
 
 (defn stream-handler
   "The lobby's stream."

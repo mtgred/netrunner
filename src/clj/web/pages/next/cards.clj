@@ -10,8 +10,7 @@
    [monger.result :refer [acknowledged?]]
    [web.app-state :as app-state]
    [views.cardbrowser :as view]
-   [web.pages.next.ds :as ds]
-   [web.pages.next.layout :as layout]))
+   [web.pages.next.ds :as ds]))
 
 (defn- app
   "What the card browser reads from the SPA's app-state."
@@ -127,13 +126,13 @@
   [request]
   (let [app (app request)
         state (with-selected-card app (request-state request))]
-    (layout/fragment (map (render-card app state)
-                          (drop (* view/page-size (dec (:page state))) (view/cards app state)))
-                     {:selector "#cardbrowser .card-list" :mode "append"})))
+    (ds/fragment (map (render-card app state)
+                      (drop (* view/page-size (dec (:page state))) (view/cards app state)))
+                 {:selector "#cardbrowser .card-list" :mode :append})))
 
 (defn save-art
   "Saves the card's art as the user's alt art, like the SPA's Select Art. Returns the request with
-  the user's new alt arts, and a toast."
+  the user's new alt arts, and a toast, as the args of ds/toast."
   [{db :system/db {username :username :as user} :user :as request}]
   (let [card (find-card (app request) (:card (ds/data request)))
         alts (some->> card (view/alt-arts-with (get-in user [:options :alt-arts] {})))
@@ -142,5 +141,5 @@
       (swap! app-state/app-state assoc-in [:users username :options :alt-arts] alts))
     [(cond-> request saved? (assoc-in [:user :options :alt-arts] alts))
      (if saved?
-       (layout/toast "success" (tr-span [:card-browser_update-success "Updated Art"]))
-       (layout/toast "error" (tr-span [:card-browser_update-failure "Failed to Update Art"])))]))
+       ["success" (tr-span [:card-browser_update-success "Updated Art"])]
+       ["error" (tr-span [:card-browser_update-failure "Failed to Update Art"])])]))
