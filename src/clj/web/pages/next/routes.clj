@@ -13,7 +13,8 @@
    [web.pages.next.game :as game]
    [web.pages.next.layout :as layout]
    [web.pages.next.lobby :as lobby]
-   [web.pages.next.prizes :as prizes]))
+   [web.pages.next.prizes :as prizes]
+   [web.pages.next.stats :as stats]))
 
 (defn- nyi [{uri :uri}]
   [:div.page-container
@@ -29,7 +30,7 @@
    "/play" #'game/content
    "/help" (fn [_] (help-page))
    "/account" nyi
-   "/stats" nyi
+   "/stats" #'stats/content
    "/about" #'about/content
    "/tournament" nyi
    "/admin" nyi
@@ -59,6 +60,8 @@
            ["/say" {:post #'chat/say-handler}]
            ["/act" {:post #'chat/act-handler}]
            ["/zoom" {:post #'chat/zoom-handler}]]
+          ["/next/stats/act" {:post #'stats/act-handler
+                              :middleware [wrap-anti-forgery auth/wrap-authentication-required]}]
           ["/next/lobby/stream" {:get #'lobby/stream-handler :middleware [auth/wrap-authentication-required]}]
           ["/next/lobby" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
            ["/page" {:post #'lobby/page-handler}]
