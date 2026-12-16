@@ -7,12 +7,11 @@
    [game.core.prompts :as prompts]
    [game.core.toasts :refer [toast]]
    [game.test-framework :as tf]
-   [starfederation.datastar.clojure.protocols :as d*p]
    [views.gameboard.card-menus :as card-menus]
    [web.pages.next.game :as game]
    [web.pages.next.html :as html]
    [web.pages.next.replay :as replay]
-   [web.pages.next.test-helpers :refer [unhandled-throws]]
+   [web.pages.next.test-helpers :refer [recording-sse unhandled-throws]]
    [web.stats :as stats]
    [web.ws :as ws]))
 
@@ -125,15 +124,6 @@
           (act! {:action :jump :n 1})
           (is (= "a click" (get-in (replay/view session) [:notes :click])))))
       (finally (replay/end! (:username viewer))))))
-
-(defn- recording-sse
-  "An SSE generator that keeps the data lines of the events sent to it in sent."
-  [sent]
-  (reify d*p/SSEGenerator
-    (send-event! [_ _ data-lines _] (swap! sent conj (apply str data-lines)) true)
-    (get-lock [_] (Object.))
-    (close-sse! [_] true)
-    (sse-gen? [_] true)))
 
 (deftest game-toasts-show-once
   (let [state (doto (new-game nil) (toast :corp "Pause please" "info" {:time-out 5000 :close-button true}))

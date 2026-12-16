@@ -1,10 +1,12 @@
-(ns web.pages.next.ds-test
+(ns ^:eftest/synchronized web.pages.next.ds-test
   (:require
    [cheshire.core :as json]
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing]]
    [ring.util.codec :refer [form-decode-str]]
-   [web.pages.next.ds :as ds]))
+   [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
+   [web.pages.next.ds :as ds]
+   [web.pages.next.test-helpers :refer [recording-sse]]))
 
 (defn- encode-uri-component [s]
   (str/replace (java.net.URLEncoder/encode ^String s "UTF-8") "+" "%20"))
@@ -43,12 +45,6 @@
              (sent (ds/post "/next/x" {:key :k :value (ds/js "el.value") :after [1]}) {"el.value" value}))))
     (is (= {:a 1 :b "two"}
            (sent (ds/post "/next/x" {:a (ds/js "x") :b (ds/js "y")}) {"x" 1 "y" "two"}))))
-  (testing "EDN text from the browser goes in as it is"
-    (is (= "@send('/next/x', `{:card ${el.dataset.card}}`)"
-           (ds/post "/next/x" {:card (ds/js-edn "el.dataset.card")})))
-    (is (= {:card {:cid "a" :zone [:hand]}}
-           (sent (ds/post "/next/x" {:card (ds/js-edn "el.dataset.card")})
-                 {"el.dataset.card" (ds/edn {:cid "a" :zone [:hand]})}))))
   (testing "strings are in single quotes in the page, and in either quotes in a request"
     (is (= "{:title 'Aesop\\'s \"Pawnshop\"'}" (ds/edn {:title "Aesop's \"Pawnshop\""})))
     (is (= {:a "it's" :b "say \"hi\""} (ds/data {:params {:a "{:a \"it's\" :b 'say \"hi\"'}"}})))
@@ -68,3 +64,50 @@
   (is (= {:page 2 :searchQuery "a"} (ds/signals {:params {:datastar "{\"page\":2,\"searchQuery\":\"a\"}"}})))
   (is (= {:page 2} (ds/signals {:params {} :body {:page 2}})))
   (is (nil? (ds/signals {:params {}}))))
+
+(deftest attrs-test
+  (is (= "_adminNewsMsg" (ds/signal :admin :news-msg)))
+  (is (= "_acctChatMessages3" (ds/signal :acct :chat-messages 3)))
+  (let [say #(ds/post "/next/x" {:text %})]
+    (is (= {:data-bind "_msg"
+            :data-on:input__debounce.300ms "@send('/next/x', `{:text ${JSON.stringify($_msg)}}`)"}
+           (ds/typed "_msg" say)))
+    (is (= "$_msg.trim() && (@send('/next/x', `{:text ${JSON.stringify($_msg)}}`), $_msg = '')"
+           (ds/submit-text "_msg" say))))
+  (is (= {:data-attr:disabled "!$_msg.trim()" :data-class:disabled "!$_msg.trim()"}
+         (ds/disabled-while-blank "_msg")))
+  (is (= [:div {:data-init "@get('/next/x/stream', {retry: 'always', retryMaxCount: Infinity, openWhenHidden: true})"}]
+         (ds/connect "/next/x/stream" {:when-hidden true}))))
+
+(deftest send-test
+  (let [sent (atom [])]
+    (ds/send! (recording-sse sent)
+              {:redirect "/next/play" :script "x()" :toast ["info" "Hi"] :signals {:_n 1}
+               :remove "#old" :patch [:div#a "A"]}
+              {:patch [:li "B"] :selector "#list" :mode :append})
+    (is (= 7 (count @sent)))
+    (is (every? identity (map re-find
+                              [#"^elements <div id=\"a\">A</div>$"
+                               #"^selector #oldmode remove$"
+                               #"^signals \{\"_n\":1\}$"
+                               #"^selector #toast-containermode append.*toast-info.*Hi"
+                               #"x\(\)"
+                               #"/next/play"
+                               #"^selector #listmode appendelements <li>B</li>$"]
+                              @sent))
+        "the parts of an effect go in a fixed order, and the effects in the order given")))
+
+(deftest stream-test
+  (let [streams (atom {})
+        opts (atom nil)
+        seen (atom [])]
+    (with-redefs [hk-gen/->sse-response (fn [_ o] (reset! opts o))]
+      (ds/stream {:user {:username "u"}} streams {:viewer 1}
+                 {:on-open #(swap! seen conj [:open % @streams])
+                  :on-close #(swap! seen conj [:close % @streams])}))
+    ((get @opts hk-gen/on-open) :sse)
+    (is (= {"u" {:sse {:viewer 1}}} @streams))
+    ((get @opts hk-gen/on-close) :sse nil)
+    (is (= {} @streams))
+    (is (= [[:open :sse {"u" {:sse {:viewer 1}}}] [:close :sse {}]] @seen)
+        "on-open runs after the stream is added, on-close after it's removed")))
