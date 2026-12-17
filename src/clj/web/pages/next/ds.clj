@@ -92,8 +92,8 @@
     quoted))
 
 (defn edn
-  "x as EDN text for the page, which data reads. Its strings are in single quotes, so that an HTML
-  attribute shows them as they are and not as &quot;."
+  "x as EDN text for the page, which data reads. Its strings are in single quotes, which the
+  browser's inspector and a test show as they are. They show a double quote as &quot; and \\\"."
   [x]
   (page-text (pr-str x)))
 
@@ -216,7 +216,8 @@
 
 (defn toast
   "The hiccup of a toast, like the SPA's toastr ones. type is success, info, warning or error. It
-  goes after :time-out ms, 3000 by default, 0 to stay, and with :close-button has a close button."
+  goes after :time-out ms, 3000 by default, 0 to stay, and with :close-button has a close button.
+  The browser drops one that says the same as the last one, while any toast still shows."
   ([type content] (toast type content nil))
   ([type content {:keys [time-out close-button]}]
    [:div {:class (str "toast toast-" type)

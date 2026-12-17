@@ -5,7 +5,8 @@
   - :prompt-states, by side
   - :encounter-ice, :button-card (the card of the hovered prompt button) and :icon-hovered (a cid)
   - :options, the viewer's options, and :users, the players' users by side
-  - :on, a fn of an element and its args that returns the element's handler attrs
+  - :on, a fn of an element and its args that returns the element's handler attrs. It handles
+    (:card card extra), (:card-zoom card), :card-img and (:card-icon cid)
   - :card-menus, a fn of ctx and a card that returns the card's menus"
   (:require
    [clojure.string :refer [join lower-case]]
