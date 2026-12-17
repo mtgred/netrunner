@@ -99,8 +99,9 @@
 
 (defn- post-action
   "JS that sends a game command, like the SPA's send-command."
-  [command args]
-  (ds/post "/next/game/action" {:command command :args (command-args args)}))
+  ([command] (post-action command nil))
+  ([command args]
+   (ds/post "/next/game/action" {:command command :args (command-args args)})))
 
 (def ^:private shift-key (ds/js "evt.shiftKey"))
 
@@ -265,8 +266,8 @@
                             (activate (post-menu {:command command :args command-args :keep keep-menu-open})))
             :menu-close {:data-on:click (post-menu nil)}
             :end-turn {:data-on:click (post-menu {:command "end-turn"})}
-            :start-turn {:data-on:click (post-action "start-turn" nil)}
-            :indicate-action {:data-on:click (post-action "indicate-action" nil)}
+            :start-turn {:data-on:click (post-action "start-turn")}
+            :indicate-action {:data-on:click (post-action "indicate-action")}
             :deck (let [[side] args]
                     {:data-on:click (post-page (if (contains? popups [:deck side])
                                                  (close-popup [:deck side] "stops looking at their deck" false true)
@@ -469,12 +470,12 @@
       (cond
         (or run encounters) (when (and (or (not prompt-state) (= :run (:prompt-type prompt-state)))
                                        (not= side (or (:no-action run) (:no-action encounters))))
-                              (post-action "continue" nil))
+                              (post-action "continue"))
         prompt-state nil
-        (pos? click) (post-action "credit" nil)
+        (pos? click) (post-action "credit")
         (and (= active-player side) (not phase-12) (zero? click) (not end-turn)) (post-menu {:command "end-turn"})
         (and (= active-player side) phase-12) (post-action "end-phase-12" nil)
-        (and (not= active-player side) end-turn) (post-action "start-turn" nil)))))
+        (and (not= active-player side) end-turn) (post-action "start-turn")))))
 
 (defn- key-handlers
   "The SPA's handle-key-down and handle-key-up. menu? is whether a card menu is open, so number
