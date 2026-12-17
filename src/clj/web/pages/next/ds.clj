@@ -92,8 +92,9 @@
     quoted))
 
 (defn edn
-  "x as EDN text for the page, which data reads. Its strings are in single quotes, which the
-  browser's inspector and a test show as they are. They show a double quote as &quot; and \\\"."
+  "x as EDN text for the page, which data reads. Its strings are in single quotes, which read as
+  they are in the browser's inspector and in a Clojure string: a double quote there is &quot; and
+  \\\"."
   [x]
   (page-text (pr-str x)))
 

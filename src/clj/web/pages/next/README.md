@@ -69,7 +69,7 @@ The page is the view inside one element with an `id`, so that an answer can repl
   (page db user))
 ```
 
-The handler does the action, then answers with the page as it is now and a toast. It has no check of its own: each `web.admin` fn checks the user and returns an `:error` for one who may not do it. A handler that does more than call one of them checks the user itself.
+The handler does the action, then answers with the page as it is now and a toast. It has no check of its own: each `web.admin` fn that it calls checks the user and returns an `:error` for one who may not do it. A handler that does more than call one of them checks the user itself.
 
 ```clojure
 (defn act-handler [{db :system/db user :user :as request}]
@@ -102,7 +102,7 @@ Two lines in `routes.clj` serve it: the page in `pages`, and the handler with th
 
 Add a case to the page's `:on`. It returns a map of attributes, or nil for an element that does nothing here. An element with no case gets the default, `ds/unhandled`: a warning in the log, once, and a failed test, if one renders the element under the `unhandled-throws` fixture.
 
-On the board the `:on` is `on-fn` in `game.clj`, and a game command is `(post-action "credit" nil)`. What the page renders only decides what is offered: the server checks each command again, as it does for the SPA.
+On the board the `:on` is `on-fn` in `game.clj`, and a game command is `(post-action "credit")`. What the page renders only decides what is offered: the server checks each command again, as it does for the SPA.
 
 A new element of a shared view needs an answer in the SPA too, while it exists, in the `:on` of `src/cljs/nr/<page>.cljs`. Most of those have no default, so a missing case throws when the SPA renders the element. The view's ns docstring lists the elements it asks for: add yours.
 
@@ -140,7 +140,7 @@ A handler that changes nothing on the page answers `{:status 204}`. That is what
 
 ### Keep state for one viewer
 
-What a viewer has open (a tab, a popup, a deck being edited) is page state: an atom in the page's namespace, by username. The handler changes it and answers with the page: see `pages` in `users.clj`. On a page with a stream the handler answers 204 and the stream sends the page: see `page-states`, `post-page` and `page-handler` in `game.clj` for the board.
+What a viewer has open (a tab, a popup, a deck being edited) is page state: an atom in the page's namespace, by username. The handler changes it and answers with the page: see `pages` in `users.clj`. On the board and in the lobby the handler answers 204 and the stream sends the page: see `page-states`, `post-page` and `page-handler` in `game.clj` for the board.
 
 Page state is in memory: all the tabs of a user share it, and a server restart clears it.
 
@@ -197,7 +197,7 @@ Then send to the streams when something happens:
 
 ### Add browser behaviour
 
-An attribute holds `$signals` and `@actions`, with a line of glue at most. DOM work, and state between events, is an action in `mpa.js`. The replay's keys in `game.clj` are the one long attribute left: a table of key to request.
+An attribute holds `$signals` and `@actions`, with a line of glue at most. DOM work, and state between events, is an action in `mpa.js`. The replay's keys in `game.clj` have the most glue left: a table of key to request, with no DOM work.
 
 ```js
 // mpa.js, in actions. ctx has the element el and the event evt.
@@ -213,7 +213,7 @@ blockMenuClose({ el }) {
 - An action reads and sets signals as `$.name`.
 - A request with data from Clojure stays in Clojure, next to the handler that reads it. An action that sends one gets it as a function to call: see `ds/callbacks`. A callback whose JS is nil is left out, so the action calls it as `to.name?.()`: that is how a viewer who may not do something sends nothing. The requests that `mpa.js` writes itself are those whose data the browser has: a card's click, drop and zoom, the pane's size, a replay file.
 - A key on the board is a callback in `key-handlers` in `game.clj`, called in `boardKeys` in `mpa.js`. `space-command` is the model.
-- A morph sets an element's attributes back to what the server rendered. What an action sets on an element (a style, a class) lasts until then, unless the element has `data-preserve-attr` or `data-ignore-morph`.
+- A morph sets an element's attributes back to what the server rendered. What an action sets on an element (a style, a class) lasts until then, unless the element names the attribute in `data-preserve-attr`, or has `data-ignore-morph`.
 - Data that several handlers of an element need goes on the element once, `{:data-card (ds/edn card)}`, and the action reads `el.dataset.card`.
 - Useful attributes: `data-on:click`, `data-on:keydown__window` (on the window), `data-on:input__debounce.300ms`, `data-on:submit__prevent`, `data-init` (runs when the element enters the page, and again when a morph changes its value), `data-show`, `data-class:name`, `data-attr:name`, `data-text`, `data-ignore-morph` (a morph leaves this element as it is, and the server changes it only by its own `:selector`). The rest is in Datastar's reference.
 - `(ds/follow "_pinned")` are the attributes of a list that stays at its end as lines come, like a chat.
@@ -226,16 +226,27 @@ A page is a function of data, so a test renders it and looks at the HTML:
 (use-fixtures :each unhandled-throws)   ; an element with no handlers fails the test
 
 (defn- users-page [user]
-  (with-redefs [web.admin/fetch-users (fn [_ _] {:success [{:_id "1" :username "amod" :ismoderator true}]})
-                web.admin/fetch-ip-bans (fn [_ _] {:success []})]
+  (with-redefs [web.admin/fetch-users (fn [_ _] {:success [{:_id "1" :username "amod" :ismoderator true}
+                                                          {:_id "2" :username "anto" :tournament-organizer true}]})
+                web.admin/fetch-ip-bans (fn [_ _] {:success [{:username "bad" :ip-address "1.2.3.4"}]})]
     (html/html (#'next-users/page nil user))))
 
 (deftest staff-see-the-users-page
-  (is (re-find #"amod" (users-page {:username "m" :ismoderator true})))
+  (let [page (users-page {:username "m" :ismoderator true})]
+    (is (re-find #"amod" page))
+    ...)
   (is (not (re-find #"Moderators" (users-page {:username "u"})))))
 ```
 
-That one is in `admin_test.clj`, shortened. `mpa.js` has no tests: check it in a browser.
+A handler's test calls it with `answer`, which gives the effects it answers with:
+
+```clojure
+(some :toast (answer next-users/act-handler {:user user}
+                     {:action :remove-user :user-type :mods :username "amod"}))
+;; => ["error" "Not allowed"] for a user who is not staff
+```
+
+Both are in `admin_test.clj`. In the HTML that a test sees each `'` of an attribute is `&apos;`. `mpa.js` has no tests: check it in a browser.
 
 `game_test.clj` renders the board for each seat over a set of game states. `ds_test.clj` covers the wire.
 
@@ -247,7 +258,7 @@ lein eftest web.pages.next.ds-test web.pages.next.game-test
 
 - Start the site as usual and open `http://localhost:1042/next`. Evaluate a changed file in the REPL and act again or reload: no build, no restart. A changed `mpa.js` needs a page reload.
 - The page's source shows each element's request, or the `mpa.js` action that sends it. The Network tab shows an answer as `datastar-patch-elements` and `datastar-patch-signals` events. A 204 has none: what it changed is on the page's stream request.
-- A `403` is a POST whose CSRF token is missing or old: reload the page after a server restart. A `401` is a request of a signed-out user.
+- A `403` is a POST whose CSRF token is missing or old: reload the page after a server restart. A `401` is a request of a signed-out user, or of a non-admin to `/next/admin/act`.
 
 ## Rules of thumb
 
