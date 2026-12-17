@@ -10,6 +10,14 @@
                              (throw (ex-info "No /next handlers for element" {:page page :element element})))]
     (f)))
 
+(defn answer
+  "The effects that handler answers request with, see ds/respond. data is the request's data, as
+  ds/post sends it."
+  ([handler request] (answer handler request nil))
+  ([handler request data]
+   (with-redefs [ds/respond (fn [_ & effects] (vec effects))]
+     (handler (cond-> request (some? data) (assoc :body {:a (pr-str data)}))))))
+
 (defn recording-sse
   "A stream for ds/send! that keeps the data lines of each event sent to it in sent, an atom."
   [sent]

@@ -6,7 +6,7 @@
    [web.data :as data]
    [web.pages.next.admin :as next-admin]
    [web.pages.next.html :as html]
-   [web.pages.next.test-helpers :refer [unhandled-throws]]
+   [web.pages.next.test-helpers :refer [answer unhandled-throws]]
    [web.pages.next.tournament]
    [web.pages.next.users :as next-users]
    [web.tournament]))
@@ -35,6 +35,16 @@
     (is (re-find #"bad - 1.2.3.4" page))
     (is (re-find #"data-bind=\"_userIpLookup\"" page)))
   (is (not (re-find #"Moderators" (users-page {:username "u"})))))
+
+(deftest only-staff-remove-users
+  (let [remove-amod (fn [user]
+                      (with-redefs [web.admin/fetch-users (fn [_ _] {:success []})
+                                    web.admin/fetch-ip-bans (fn [_ _] {:success []})]
+                        (some :toast (answer next-users/act-handler {:user user}
+                                             {:action :remove-user :user-type :mods :username "amod"}))))]
+    (is (= ["error" "Not allowed"] (remove-amod {:username "u"})))
+    (with-redefs [web.admin/edit-user! (fn [_ _ data] {:success data})]
+      (is (= ["success" "Removed amod"] (remove-amod {:username "m" :ismoderator true}))))))
 
 (deftest organizers-see-the-tournament-page
   (with-redefs [web.tournament/tables (fn [] {:competitive-lobbies [{:gameid "g1" :title "Table 1" :time-extension 3
