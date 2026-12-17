@@ -50,14 +50,6 @@
   ([k data]
    (ds/post "/next/lobby/command" (assoc data :command k))))
 
-(def ^:private chat-list
-  "The lobby chat stays at its end, unless the user scrolled up, as the game log does."
-  {:data-signals:_chat-pinned "true"
-   :data-on:scroll "$_chatPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15"
-   :data-init (str "el.scrollTop = el.scrollHeight;"
-                   " new MutationObserver(() => $_chatPinned && (el.scrollTop = el.scrollHeight))"
-                   ".observe(el, {childList: true, subtree: true})")})
-
 (defn- on-field
   "Handlers of the new game form's field k, which send its value as the browser has it."
   [k kind]
@@ -116,7 +108,7 @@
       :swap-side {:data-on:click (command :swap {:side game})}
       :select-deck-open {:data-on:click (post-page {:deck-modal true})}
       :select-deck {:data-on:click (command :deck {:deck-id (:_id game)})}
-      :chat-list chat-list
+      :chat-list (ds/follow "_chatPinned")
       :chat-input {:data-bind:_lobby-chat ""}
       :chat-send {:data-on:submit__prevent (str "$_chatPinned = true, "
                                                 (command :say {:text (ds/js "$_lobbyChat")})

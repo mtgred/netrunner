@@ -23,10 +23,7 @@
   [round-end]
   (let [[minutes :as remaining] (view/time-until round-end)]
     [:span {:style (when (<= minutes 0) {:color "red"})
-            :data-init (str "(end => { const id = setInterval(() => { if (!el.isConnected) return clearInterval(id);"
-                            " const s = Math.trunc((end - Date.now()) / 1000), m = Math.trunc(s / 60);"
-                            " el.textContent = m + ' minutes and ' + Math.abs(s % 60) + ' seconds remaining until the round ends';"
-                            " el.style.color = m <= 0 ? 'red' : '' }, 1000) })(" (inst/to-epoch-milli round-end) ")")}
+            :data-init (str "@countdown(" (inst/to-epoch-milli round-end) ")")}
      (view/countdown-text remaining)]))
 
 (defn- ctx [{:keys [active-round tables]}]

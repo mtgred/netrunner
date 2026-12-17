@@ -170,15 +170,11 @@
   "JS that sends the chat input's text."
   (str "$_logPinned = true, " (ds/post "/next/game/say" {:msg (ds/js "$_chat")}) ", $_chat = ''"))
 
-(defn- choose-completion
-  "JS that chooses the completion in the li element, as the SPA's completion click and keys do.
-  send? is a JS expression of whether a command completion is sent too."
-  [li send? focus?]
-  (str li " && (" li ".dataset.message != null"
-       " ? ($_logPinned = true, $_chatHi = -1, " (ds/post "/next/game/say" {:msg (ds/js (str li ".dataset.message"))}) ")"
-       " : ($_chat = " li ".dataset.completion + ' ', $_chatHi = -1, (" send? ") ? (" say ") : ("
-       (post-page {:clear-completions true})
-       (when focus? ", document.getElementById('log-text-input').focus()") ")))"))
+(def ^:private completion-callbacks
+  "What mpa.js's completion actions send."
+  (ds/callbacks {:say say
+                 :sayMessage (ds/post "/next/game/say" {:msg (ds/js "x")})
+                 :clear (post-page {:clear-completions true})}))
 
 (defn- activate
   "Handler attrs for an element that clicks, Enter and Space activate."
@@ -195,11 +191,9 @@
         eid (get-in gs [(:side gs) :prompt-state :eid])]
     (fn [element & args]
       (case element
-        :log-messages (merge {:id "log-messages"
-                              :data-on:scroll "$_logPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15"
-                              :data-init (str "el.scrollTop = el.scrollHeight;"
-                                              " new MutationObserver(() => $_logPinned && (el.scrollTop = el.scrollHeight))"
-                                              ".observe(el, {childList: true, subtree: true})")}
+        ;; the signal is declared on the log's wrapper, to outlive a replaced log
+        :log-messages (merge {:id "log-messages"}
+                             (dissoc (ds/follow "_logPinned") :data-signals)
                              (title-zoom-attrs pin-zoom?))
         :button-pane (title-zoom-attrs pin-zoom?)
         :card (let [[card {:keys [disable-click draggable? zoom?]}] args
@@ -229,7 +223,7 @@
                              :data-autosend (when (autosend? completion-text) "")})
         :completion (let [[i] args]
                       {:data-on:mouseover (str "$_chatHi = " i)
-                       :data-on:click (choose-completion "el.parentElement" "el.parentElement.dataset.autosend != null" true)})
+                       :data-on:click (str "@completionPick(" completion-callbacks ")")})
         :set-option (let [[k from] args]
                       {:data-on:change (post-page {:options {k (case from
                                                                  :checked (ds/js "el.checked")
@@ -314,18 +308,16 @@
   (let [eid (get-in gs [(:side gs) :prompt-state :eid])
         player? (not= :spectator (:side gs))
         {completions-eid :eid items :completions} (:title-completions page)
-        input "document.getElementById('card-title')"
-        items-js "document.querySelectorAll('.card-title-select .command-match')"
-        fill (fn [li] (str input ".value = " li ".dataset.completion, $_titleHi = -1, "
-                           (post-page {:title-complete nil}) ", " input ".focus()"))
-        submit (post-action "choice" {:eid eid :choice (ds/js (str input ".value"))})
+        submit (post-action "choice" {:eid eid :choice (ds/js "document.getElementById('card-title').value")})
+        callbacks (ds/callbacks {:clear (post-page {:title-complete nil})
+                                 :submit (when player? submit)})
         ctx {:on (fn [element & [i]]
                    (case element
                      :completions {:data-on:mouseleave "$_titleHi = -1"}
                      :completion-match {:data-class:highlight (str "$_titleHi === " i)
                                         :data-completion (:display-text (nth items i))}
                      :completion {:data-on:mouseover (str "$_titleHi = " i)
-                                  :data-on:click (fill "el.parentElement")}
+                                  :data-on:click (str "@titlePick(" callbacks ")")}
                      (ds/unhandled :game element)))}]
     (fn [_choices]
       [:div {:data-signals:_title-hi "-1"}
@@ -334,15 +326,7 @@
                             :autocomplete "off"
                             :data-init "el.focus()"
                             :data-on:input (str "$_titleHi = -1, " (post-page {:title-complete (ds/js "el.value")}))
-                            :data-on:keydown
-                            (str "const n = " items-js ".length, hi = $_titleHi; "
-                                 "evt.key === 'ArrowDown' && n && (evt.preventDefault(), $_titleHi = hi < 0 ? 0 : (hi + 1) % n); "
-                                 "evt.key === 'ArrowUp' && n && (evt.preventDefault(), $_titleHi = hi < 0 ? n - 1 : (hi + n - 1) % n); "
-                                 "const li = hi >= 0 ? " items-js "[hi] : n === 1 ? " items-js "[0] : null; "
-                                 "['Tab', 'ArrowRight'].includes(evt.key) && li && (evt.preventDefault(), " (fill "li") "); "
-                                 "evt.key === 'Enter' && (evt.preventDefault(), evt.stopPropagation(), li && (" (fill "li") ")"
-                                 (when player? (str ", hi < 0 && " submit)) "); "
-                                 "evt.key === 'Escape' && (" (post-page {:title-complete nil}) ")")}]
+                            :data-on:keydown (str "@titleKeys(" callbacks ")")}]
         (completions ctx (when (= completions-eid (:eid eid)) items) nil)]
        [:button#card-submit (when player? {:data-on:click submit})
         [tr-span [:game_ok "OK"]]]])))
@@ -384,18 +368,6 @@
      :stats-tab (:stats-tab page :stats)
      :viewer-id (:_id viewer)}))
 
-(def ^:private completion-keys
-  "The SPA's completions-key-down-handler."
-  (let [items "document.querySelectorAll('.log-text-input .command-match')"]
-    (str "const n = " items ".length; "
-         "n && evt.key === 'ArrowDown' && (evt.preventDefault(), $_chatHi = $_chatHi < 0 ? 0 : ($_chatHi + 1) % n); "
-         "n && evt.key === 'ArrowUp' && $_chatHi >= 0 && (evt.preventDefault(), $_chatHi = ($_chatHi + n - 1) % n); "
-         "let li = n && ['Enter', ' ', 'ArrowRight', 'Tab'].includes(evt.key) && (n === 1 || $_chatHi >= 0)"
-         " ? " items "[n === 1 ? 0 : $_chatHi] : null; "
-         "li && evt.preventDefault(); "
-         "li && li.dataset.message != null && evt.key !== 'Enter' && (li = null); "
-         (choose-completion "li" "evt.key === 'Enter' && li.dataset.autosend != null" false))))
-
 (def ^:private complete-input
   "The SPA's log-input-change-handler: completions for the input, or none."
   (str "$_chatHi = -1; "
@@ -413,7 +385,7 @@
                              :placeholder (tr [:chat_placeholder "Say something..."])
                              :type "text"
                              :data-bind:_chat ""
-                             :data-on:keydown completion-keys
+                             :data-on:keydown (str "@completionKeys(" completion-callbacks ")")
                              :data-on:input complete-input}]]]
    [:div.log-actions
     (command-menu-button ctx not-spectator?)
@@ -467,7 +439,7 @@
           (log-messages ctx log)
           [:button.log-scroll-to-bottom {:style {:display "none"}
                                          :data-show "!$_logPinned"
-                                         :data-on:click "document.getElementById('log-messages').scrollTop = 1e9; $_logPinned = true"
+                                         :data-on:click "@toEnd('#log-messages')"
                                          :title "Scroll to bottom"
                                          :aria-label "Scroll to bottom"}
            "↓"]]
@@ -508,23 +480,12 @@
   "The SPA's handle-key-down and handle-key-up. menu? is whether a card menu is open, so number
   keys pick its items instead of the button pane's."
   [gs menu?]
-  (let [focusable "(document.activeElement.type != null || document.activeElement.getAttribute('tabindex') != null)"
-        text-input "document.activeElement.type === 'text'"
-        num-key "/^[0-9]$/.test(evt.key)"
-        num-el (str "[...((document.querySelector('.active-menu') || document.querySelector('.button-pane'))"
-                    "?.getElementsByTagName('" (if menu? "li" "button") "') ?? [])][(+evt.key + 9) % 10]")]
-    [:div {:data-on:keydown__window
-           (str "evt.key === 'Escape' && (document.activeElement.blur()" (when menu? (str ", " (post-menu nil))) "); "
-                "evt.key === 'Enter' && !" focusable " && (document.getElementById('log-text-input')?.focus(), evt.preventDefault()); "
-                "evt.key === '/' && !(" text-input ") && document.getElementById('log-text-input') && "
-                "(document.getElementById('log-text-input').focus(), document.getElementById('log-text-input').value = '', $_chat = ''); "
-                num-key " && !(" text-input ") && " num-el "?.focus()")
-           :data-on:keyup__window
-           (str (when-let [command (space-command gs)]
-                  (str "evt.key === ' ' && !(" text-input ") && !" focusable " && " command "; "))
-                "evt.key === 'Alt' && !(" text-input ") && evt.preventDefault(); "
-                num-key " && !(" text-input ") && " num-el " === document.activeElement"
-                " && (document.activeElement.click(), document.activeElement.blur())")}]))
+  (let [on-key (str "@boardKeys("
+                    (ds/callbacks {:closeMenu (when menu? (post-menu nil))
+                                   :space (space-command gs)})
+                    ")")]
+    [:div {:data-on:keydown__window on-key
+           :data-on:keyup__window on-key}]))
 
 (defn- post-replay
   "JS that runs a replay action, see replay/act!."

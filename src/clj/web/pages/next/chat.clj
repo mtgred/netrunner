@@ -33,39 +33,23 @@
   ([k] (act k nil))
   ([k data] (ds/post "/next/chat/act" (merge {:action k} data))))
 
-(def ^:private scroll-to-end
-  "$_chatPinned = true, $_newMsgs = 0, (l => l.scrollTop = l.scrollHeight)(document.querySelector('.message-list'))")
-
-(def ^:private message-list
-  "The list follows new messages while the user is at its end, and counts them when not."
-  {:data-signals:_chat-pinned "true"
-   :data-signals:_new-msgs "0"
-   :data-on:scroll "$_chatPinned = el.scrollHeight - el.scrollTop - el.clientHeight < 15, $_chatPinned && ($_newMsgs = 0)"
-   :data-init (str "el.scrollTop = el.scrollHeight;"
-                   " new MutationObserver(ms => $_chatPinned ? (el.scrollTop = el.scrollHeight)"
-                   " : ($_newMsgs += ms.reduce((n, m) => n + m.addedNodes.length, 0)))"
-                   ".observe(el, {childList: true})")})
-
 (defn- ctx [max-length]
   {:on (fn [element & [arg]]
          (case element
            :channel {:data-on:click (str "$_chatPinned = true, $_newMsgs = 0, " (act :channel {:channel arg}))}
-           :message-list message-list
+           :message-list (ds/follow "_chatPinned" "_newMsgs")
            :message-body {:data-on:mouseover (str "evt.target.dataset.cardTitle && ($_chatZoom = evt.target.dataset.cardTitle, "
                                                   (ds/post "/next/chat/zoom" {:title (ds/js "evt.target.dataset.cardTitle")}) ")")
                           :data-on:mouseout "evt.target.dataset.cardTitle && ($_chatZoom = '')"}
-           :username {:data-on:click "(m => m && (m.style.display = m.style.display === 'block' ? 'none' : 'block'))(el.parentElement.querySelector('.block-menu'))"}
-           :menu-cancel {:data-on:click "el.closest('.block-menu').style.display = 'none'"}
-           :delete-msg {:data-on:click (str "el.closest('.block-menu').style.display = 'none', "
-                                            (act :delete-msg {:id (str (:_id arg))}))}
-           :delete-all {:data-on:click (str "el.closest('.block-menu').style.display = 'none', "
-                                            (act :delete-all {:sender arg}))}
-           :block {:data-on:click (str "el.closest('.block-menu').style.display = 'none', "
-                                       (act :block {:username arg}))}
+           :username {:data-on:click "@blockMenuToggle()"}
+           :menu-cancel {:data-on:click "@blockMenuClose()"}
+           :delete-msg {:data-on:click (str "@blockMenuClose(), " (act :delete-msg {:id (str (:_id arg))}))}
+           :delete-all {:data-on:click (str "@blockMenuClose(), " (act :delete-all {:sender arg}))}
+           :block {:data-on:click (str "@blockMenuClose(), " (act :block {:username arg}))}
            :new-messages {:style {:display "none"}
                           :data-show "$_newMsgs > 0"
                           :data-text "'↓ ' + $_newMsgs + ' new message' + ($_newMsgs > 1 ? 's' : '')"
-                          :data-on:click scroll-to-end}
+                          :data-on:click "@toEnd('.message-list')"}
            :msg-form {:data-on:submit__prevent (str "$_chatPinned = true, "
                                                     (ds/post "/next/chat/say" {:msg (ds/js "$_chatMsg")})
                                                     ", $_chatMsg = ''")}

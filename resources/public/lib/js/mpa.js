@@ -1,6 +1,7 @@
 // Browser behaviour of the /next pages, as Datastar actions: an attribute calls one as @name(),
 // see actions below. A data-* attribute holds $signals and @actions, with a line of glue at most.
-// Actions can't read signals: an attribute passes the values they need.
+// An action reads and sets a signal as $.name. A request whose data comes from Clojure is built
+// there, with ds/post, and reaches an action as a function to call, see ds/callbacks.
 //
 // window.nr has only what runs outside Datastar: init in <head>, register when Datastar loads, and
 // sounds for the server's scripts.
@@ -206,6 +207,163 @@ window.nr = (() => {
     },
   };
 
+  // Lists that follow: they stay at their end while content is added, unless the user scrolled
+  // up. A list has a signal that says whether it's at its end, pinned, and can have one that counts
+  // the items added while it's not, unseen.
+  const following = new WeakMap();
+
+  const follow = {
+    start(el, pinned, unseen) {
+      following.set(el, { pinned, unseen });
+      el.scrollTop = el.scrollHeight;
+      el.addEventListener('scroll', () => {
+        $[pinned] = el.scrollHeight - el.scrollTop - el.clientHeight < 15;
+        if (unseen && $[pinned]) $[unseen] = 0;
+      });
+      new MutationObserver((mutations) => {
+        if ($[pinned]) el.scrollTop = el.scrollHeight;
+        else if (unseen) $[unseen] += mutations.reduce((n, m) => n + (m.target === el ? m.addedNodes.length : 0), 0);
+      }).observe(el, { childList: true, subtree: true });
+    },
+    toEnd(el) {
+      const { pinned, unseen } = following.get(el);
+      $[pinned] = true;
+      if (unseen) $[unseen] = 0;
+      el.scrollTop = el.scrollHeight;
+    },
+  };
+
+  // The board's keys, as the SPA's handle-key-down and handle-key-up.
+
+  const chatInput = () => document.getElementById('log-text-input');
+  const typing = () => document.activeElement.type === 'text';
+  const focusable = () =>
+    document.activeElement.type != null || document.activeElement.getAttribute('tabindex') != null;
+  // What a number key picks: an item of the open card menu, else a button of the button pane. 1 is
+  // the first and 0 the tenth.
+  const numbered = (key, menu) =>
+    [...((document.querySelector('.active-menu') || document.querySelector('.button-pane'))
+      ?.getElementsByTagName(menu ? 'li' : 'button') ?? [])][(+key + 9) % 10];
+
+  const boardKeys = {
+    // to.closeMenu is there while a card menu is open.
+    down(evt, to) {
+      const number = /^[0-9]$/.test(evt.key);
+      if (evt.key === 'Escape') {
+        document.activeElement.blur();
+        to.closeMenu?.();
+      }
+      if (evt.key === 'Enter' && !focusable()) {
+        chatInput()?.focus();
+        evt.preventDefault();
+      }
+      if (evt.key === '/' && !typing() && chatInput()) {
+        chatInput().focus();
+        chatInput().value = '';
+        $._chat = '';
+      }
+      if (number && !typing()) numbered(evt.key, to.closeMenu)?.focus();
+    },
+    // to.space is there when Space does something.
+    up(evt, to) {
+      const number = /^[0-9]$/.test(evt.key);
+      if (evt.key === ' ' && !typing() && !focusable()) to.space?.();
+      if (evt.key === 'Alt' && !typing()) evt.preventDefault();
+      if (number && !typing() && numbered(evt.key, to.closeMenu) === document.activeElement) {
+        document.activeElement.click();
+        document.activeElement.blur();
+      }
+    },
+  };
+
+  // The game chat's completions: commands, and the messages of the message menu. $_chatHi is the
+  // one highlighted, and $_chat the chat input's text.
+  const completions = {
+    // Chooses the completion li. A message is sent. A command goes to the chat input, and is sent
+    // too when sendNow, else the completions close.
+    choose(li, to, sendNow, focus) {
+      $._chatHi = -1;
+      if (li.dataset.message != null) {
+        $._logPinned = true;
+        to.sayMessage(li.dataset.message);
+      } else {
+        $._chat = li.dataset.completion + ' ';
+        if (sendNow) to.say();
+        else {
+          to.clear();
+          if (focus) chatInput().focus();
+        }
+      }
+    },
+    // The SPA's completions-key-down-handler.
+    keys(evt, to) {
+      const items = document.querySelectorAll('.log-text-input .command-match');
+      const n = items.length;
+      if (n && evt.key === 'ArrowDown') {
+        evt.preventDefault();
+        $._chatHi = $._chatHi < 0 ? 0 : ($._chatHi + 1) % n;
+      }
+      if (n && evt.key === 'ArrowUp' && $._chatHi >= 0) {
+        evt.preventDefault();
+        $._chatHi = ($._chatHi + n - 1) % n;
+      }
+      const choice = n && ['Enter', ' ', 'ArrowRight', 'Tab'].includes(evt.key) && (n === 1 || $._chatHi >= 0);
+      const li = choice ? items[n === 1 ? 0 : $._chatHi] : null;
+      if (!li) return;
+      evt.preventDefault();
+      if (li.dataset.message != null && evt.key !== 'Enter') return;
+      completions.choose(li, to, evt.key === 'Enter' && li.dataset.autosend != null, false);
+    },
+  };
+
+  // The card title prompt: its input, and the completions under it. $_titleHi is the one
+  // highlighted.
+  const title = {
+    // Puts the completion li in the input.
+    fill(li, to) {
+      const input = document.getElementById('card-title');
+      input.value = li.dataset.completion;
+      $._titleHi = -1;
+      to.clear();
+      input.focus();
+    },
+    // to.submit is there for a player.
+    keys(evt, to) {
+      const items = document.querySelectorAll('.card-title-select .command-match');
+      const n = items.length, hi = $._titleHi;
+      const li = hi >= 0 ? items[hi] : n === 1 ? items[0] : null;
+      if (evt.key === 'ArrowDown' && n) {
+        evt.preventDefault();
+        $._titleHi = hi < 0 ? 0 : (hi + 1) % n;
+      }
+      if (evt.key === 'ArrowUp' && n) {
+        evt.preventDefault();
+        $._titleHi = hi < 0 ? n - 1 : (hi + n - 1) % n;
+      }
+      if (['Tab', 'ArrowRight'].includes(evt.key) && li) {
+        evt.preventDefault();
+        title.fill(li, to);
+      }
+      if (evt.key === 'Enter') {
+        evt.preventDefault();
+        evt.stopPropagation();
+        if (li) title.fill(li, to);
+        if (hi < 0) to.submit?.();
+      }
+      if (evt.key === 'Escape') to.clear();
+    },
+  };
+
+  // Counts down in el to end, a time in ms, as the SPA's tournament countdown does.
+  const countdown = (el, end) => {
+    const id = setInterval(() => {
+      if (!el.isConnected) return clearInterval(id);
+      const s = Math.trunc((end - Date.now()) / 1000), m = Math.trunc(s / 60);
+      el.textContent = m + ' minutes and ' + Math.abs(s % 60) + ' seconds remaining until the round ends';
+      el.style.color = m <= 0 ? 'red' : '';
+    }, 1000);
+  };
+
   // Toasts, like the SPA's toastr ones. A toast that says the same as the last one shown doesn't
   // show, until none is left.
   let lastToast;
@@ -243,8 +401,8 @@ window.nr = (() => {
     },
   };
 
-  // Datastar's module, set by register.
-  let datastar;
+  // Datastar's module and its signals, set by register.
+  let datastar, $;
 
   // The options of a request that changes something.
   const csrf = () => ({ headers: { 'X-CSRF-Token': document.getElementById('sente-csrf-token').dataset.csrfToken } });
@@ -356,6 +514,38 @@ window.nr = (() => {
     logTime: (ctx, ms) => logTime(ms),
     timeline: ({ el }) => timeline(el),
 
+    // The list el follows, see follow and ds/follow. pinned and unseen are names of signals.
+    follow: ({ el }, pinned, unseen) => follow.start(el, pinned, unseen),
+    // Puts the list found by selector, one that follows, at its end.
+    toEnd: (ctx, selector) => follow.toEnd(document.querySelector(selector)),
+
+    // The board's keys, on the window. to has what they send, see ds/callbacks: closeMenu while a
+    // card menu is open, and space when Space does something.
+    boardKeys: ({ evt }, to) => boardKeys[evt.type === 'keydown' ? 'down' : 'up'](evt, to),
+    // The game chat's completions. to has what a choice sends: say sends the chat input's text,
+    // sayMessage a message, and clear closes the completions.
+    completionKeys: ({ evt }, to) => completions.keys(evt, to),
+    // A click on el, inside a completion.
+    completionPick({ el }, to) {
+      const li = el.parentElement;
+      completions.choose(li, to, li.dataset.autosend != null, true);
+    },
+    // The card title prompt. to has what a choice sends: clear closes the completions, and submit,
+    // which only a player has, sends the title.
+    titleKeys: ({ evt }, to) => title.keys(evt, to),
+    titlePick: ({ el }, to) => title.fill(el.parentElement, to),
+
+    // The menu under a chat message's name. A click on the name el shows or hides it.
+    blockMenuToggle({ el }) {
+      const menu = el.parentElement.querySelector('.block-menu');
+      if (menu) menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
+    },
+    // el is inside the menu.
+    blockMenuClose({ el }) {
+      el.closest('.block-menu').style.display = 'none';
+    },
+    countdown: ({ el }, end) => countdown(el, end),
+
     toastShow: ({ el }) => toast.show(el),
     toastHide: ({ el }) => toast.hide(el),
   };
@@ -369,6 +559,7 @@ window.nr = (() => {
     // Adds the actions to Datastar, its module. It runs before Datastar reads the page.
     register(module) {
       datastar = module;
+      $ = module.root;
       for (const [name, apply] of Object.entries(actions)) module.action({ name, apply });
     },
     sounds,

@@ -127,6 +127,13 @@
   [path]
   (str "@sendForm('" path "')"))
 
+(defn callbacks
+  "A JS object of functions, for an mpa.js action to call: m is name to JS, which is a request most
+  of the time. Each function has one argument, x, for a value that the action has: (js \"x\") in a
+  request's data. A name whose JS is nil is left out."
+  [m]
+  (str "{" (str/join ", " (for [[k code] m :when code] (str (name k) ": x => (" code ")"))) "}"))
+
 (defn connect
   "The element that opens the stream at path when the page shows, and again whenever it drops. A
   stream closes while its tab is hidden, unless :when-hidden."
@@ -163,6 +170,16 @@
   [signal]
   (let [blank (str "!$" signal ".trim()")]
     {:data-attr:disabled blank :data-class:disabled blank}))
+
+(defn follow
+  "Attrs of a list that stays at its end while content is added, unless the user scrolled up, by
+  mpa.js's @follow. pinned names the signal that says whether it's at its end. unseen, if given,
+  names the one that counts the items added while it's not. @toEnd('selector') puts the list at
+  its end."
+  ([pinned] (follow pinned nil))
+  ([pinned unseen]
+   {:data-signals (str "{" pinned ": true" (when unseen (str ", " unseen ": 0")) "}")
+    :data-init (str "@follow('" pinned "'" (when unseen (str ", '" unseen "'")) ")")}))
 
 (defn play-sounds
   "JS that plays the sounds named, at volume, 0 to 1, by mpa.js's nr.sounds.play."
