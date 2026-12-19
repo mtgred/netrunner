@@ -35,6 +35,10 @@
 (def valid-card-sleeves #{"ffg-card-back" "nsg-card-back" "ffg" "nsg"})
 (def valid-formats #{"standard" "throwback" "startup" "system-gateway"
                      "core" "preconstructed" "eternal" "casual"})
+(def default-visible-formats
+  "The lobby formats a device shows until its user picks."
+  #{"standard" "system-gateway" "quick-draft" "core" "throwback" "startup" "eternal" "preconstructed"
+    "chimera" "casual"})
 (def valid-card-colors #{"default" "colorblind" "custom"})
 ;; Keep in sync with the :root defaults in src/css/palette.styl
 (def default-card-custom-colors

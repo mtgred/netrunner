@@ -4,7 +4,6 @@
    [jinteki.utils :refer [clamp]]
    [nr.appstate :refer [app-state]]
    [nr.local-storage :as ls]
-   [jinteki.i18n :refer [tr]]
    [reagent.core :as r]))
 
 (def zoom-cursor (r/cursor app-state [:options :zoom]))
@@ -42,19 +41,3 @@
 (defn zoom-in!   [] (set-zoom! (+ (current-zoom) zoom-step)))
 (defn zoom-out!  [] (set-zoom! (- (current-zoom) zoom-step)))
 (defn reset-zoom! [] (set-zoom! zoom-default))
-
-(defn zoom-controls
-  []
-  (let [factor (current-zoom)
-        pct (str (js/Math.round (* factor 100)) "%")
-        at-min? (<= factor zoom-min)
-        at-max? (>= factor zoom-max)]
-    [:div#zoom-controls.float-right
-     [:a (merge {:title (tr [:nav_zoom-out "Zoom out"])}
-                (if at-min? {:class "disabled"} {:on-click zoom-out!}))
-      "−"] ;; U+2212 minus sign, slightly bigger than normal -, matches + width
-     [:a {:title (tr [:nav_zoom-reset "Reset zoom"])
-          :on-click reset-zoom!} pct]
-     [:a (merge {:title (tr [:nav_zoom-in "Zoom in"])}
-                (if at-max? {:class "disabled"} {:on-click zoom-in!}))
-      "+"]]))

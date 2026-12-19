@@ -2,7 +2,7 @@
   (:require
     [jinteki.validator :refer [calculate-deck-status trusted-deck-status]]
     [jinteki.i18n :refer [tr tr-format tr-span]]
-    [nr.utils :refer [slug->format]]
+    [jinteki.utils :refer [slug->format]]
     [clojure.string :as str]))
 
 (defn- build-deck-status-label [deck-status violation-details?]

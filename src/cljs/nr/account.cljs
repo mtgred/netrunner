@@ -6,18 +6,20 @@
    [goog.dom :as gdom]
    [jinteki.cards :refer [all-cards]]
    [jinteki.settings :as settings]
-   [jinteki.utils :refer [descriptions]]
+   [jinteki.sounds :refer [bespoke-sounds]]
+   [jinteki.utils :refer [descriptions get-image-path image-or-face slug->format]]
    [medley.core :as m]
    [nr.ajax :refer [DELETE GET POST PUT]]
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [valid-email?]]
-   [nr.avatar :refer [avatar]]
+   [views.avatar :refer [avatar]]
+   [views.utils :refer [card-colors-class card-colors-custom-style]]
    [nr.local-storage :as ls]
-   [nr.sounds :refer [bespoke-sounds play-sfx random-sound select-random-from-grouping]]
+   [nr.sounds :refer [play-sfx random-sound select-random-from-grouping]]
    [jinteki.i18n :as i18n :refer [tr tr-span tr-element tr-format]]
-   [nr.utils :refer [card-colors-class card-colors-custom-style format-date-time
-                     get-image-path image-or-face ISO-ish-formatter non-game-toast
-                     set-scroll-top slug->format store-scroll-top tr-non-game-toast]]
+   [nr.utils :refer [format-date-time
+                     ISO-ish-formatter non-game-toast
+                     set-scroll-top store-scroll-top tr-non-game-toast]]
    [jinteki.card-backs :as card-backs]
    [reagent-modals.modals :as reagent-modals]
    [reagent.core :as r]))

@@ -2,7 +2,7 @@
   (:require
    [nr.appstate :refer [app-state]]
    [nr.ws :as ws]
-   [nr.avatar :refer [avatar]]
+   [views.avatar :refer [avatar]]
    [nr.stats :refer [faction-icon-memo]]
    [jinteki.utils :refer [slugify str->int]]
    [cljc.java-time.instant :as inst]

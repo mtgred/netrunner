@@ -8,7 +8,7 @@
    [nr.ajax :refer [GET]]
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [authenticated] :as auth]
-   [nr.avatar :refer [avatar]]
+   [views.avatar :refer [avatar]]
    [nr.cardbrowser :refer [image-url]]
    [nr.gameboard.card-preview :refer [card-preview-mouse-out
                                       card-preview-mouse-over]]

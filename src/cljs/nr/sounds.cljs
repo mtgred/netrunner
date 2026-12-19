@@ -1,7 +1,7 @@
 (ns nr.sounds
   (:require
    ["howler" :as howler :refer [Howl]]
-   [flatland.ordered.map :refer [ordered-map]]
+   [jinteki.sounds :refer [bespoke-sounds new-sounds pick-sound]]
    [jinteki.utils :refer [str->int]]
    [nr.appstate :refer [app-state]]))
 
@@ -10,27 +10,6 @@
                              (str "/sound/" sound ".mp3")]})]
     [sound (new Howl args)]))
 
-(defonce bespoke-sounds
-  (ordered-map
-   "archer" {:grouping :archer :default "rez-ice"}
-   "bloop" {:grouping :harmonics :default "rez-ice"}
-   "echo" {:grouping :harmonics :default "rez-ice"}
-   "illumination" {:grouping :illumination :default "play-instant"}
-   ;; admittedly, this looks silly, but it's actually really cool, trust me - nbk
-   "bling-1" {:grouping :bling :default nil}
-   "bling-2" {:grouping :bling :default nil}
-   "bling-3" {:grouping :bling :default nil}
-   "bling-4" {:grouping :bling :default nil}
-   "bling-5" {:grouping :bling :default nil}
-   "bling-6" {:grouping :bling :default nil}
-   "bling-7" {:grouping :bling :default nil}
-   "bling-8" {:grouping :bling :default nil}
-   "bling-9" {:grouping :bling :default nil}
-   "bling-10" {:grouping :bling :default nil}
-   "end-of-the-line" {:grouping :end-of-the-line :default "play-instant"}
-   "pulse" {:grouping :harmonics :default "rez-ice"}
-   "wave" {:grouping :harmonics :default "rez-ice"}))
-
 (defn select-random-from-grouping
   [key]
   (let [all-keys (vec (keys bespoke-sounds))
@@ -38,16 +17,6 @@
         relevant (filter #(= (name (second %)) (name key)) key->group)
         just-sounds (vec (shuffle (map first relevant)))]
     (first just-sounds)))
-
-(defn pick-sound
-  [name force]
-  (if force
-    name
-    (if-let [sound (get-in bespoke-sounds [name])]
-      (if (get-in @app-state [:options :bespoke-sounds (:grouping sound)])
-        name
-        (:default sound))
-      name)))
 
 (defonce sound-names
   ["agenda-score"
@@ -101,7 +70,7 @@
   "Plays a list of sounds one after another."
   ([sfx] (play-sfx sfx nil))
   ([sfx {:keys [volume force] :as args}]
-   (when-let [sfx-key (pick-sound (first sfx) force)]
+   (when-let [sfx-key (pick-sound (:options @app-state) (first sfx) force)]
      (let [sound (get soundbank sfx-key)]
        (.volume sound (/ (or volume (str->int (get-in @app-state [:options :sounds-volume]))) 100))
        (.play sound))
@@ -116,13 +85,7 @@
     (when (and (get-in @app-state [:options :sounds])
                (some? sfx-last-played))
       ;; Skip the SFX from queue with id smaller than the one last played, queue the rest
-      (let [sfx-to-play (reduce (fn [sfx-list {:keys [id name]}]
-                                  (if (> id sfx-last-played)
-                                    (conj sfx-list name)
-                                    sfx-list))
-                                []
-                                sfx)]
-        (play-sfx sfx-to-play))))
+      (play-sfx (new-sounds sfx-last-played sfx))))
   ;; Remember the most recent sfx id as last played so we don't repeat it later
   (when sfx-current-id
     (reset! sfx-last-played sfx-current-id)))

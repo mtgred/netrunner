@@ -1,15 +1,17 @@
-(ns nr.gameboard.diagrams
+(ns views.gameboard.diagrams
+  "The run and turn timing tabs of the right pane."
   (:require
-   [nr.appstate :refer [app-state]]
-   [jinteki.i18n :refer [tr tr-span tr-element]]
-   [nr.utils :refer [render-icons]]))
+   [jinteki.i18n :refer [tr tr-element]]
+   [views.utils :refer [render-icons]]))
+
+(def ^:private cell {:style {:display "table-cell" :padding "1px"}})
 
 (defn- bullet
   [tag tr-vec]
   (let [tag (nth "abcdefghi" tag)]
     [:div
-     [:td [:label (str tag ") ")]]
-     [:td [:div {:data-i18n-key (first tr-vec)} (render-icons (tr tr-vec))]]]))
+     [:div cell [:label (str tag ") ")]]
+     [:div cell [:div {:data-i18n-key (first tr-vec)} (render-icons (tr tr-vec))]]]))
 
 (defn turn-timing-pane []
   (fn []

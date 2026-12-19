@@ -1,5 +1,6 @@
 (ns jinteki.utils
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [flatland.ordered.map :refer [ordered-map]]))
 
 (def INFINITY 2147483647)
 
@@ -360,3 +361,61 @@
    {:name "/unique"
     :usage "/unique"
     :help "Toggles uniqueness of selected card (can be used to e.g. play with non-errata version of Wireless Net Pavillion)"}])
+
+(def slug->format
+  (ordered-map
+   "standard" "Standard"
+   "startup" "Startup"
+   "eternal" "Eternal"
+   "system-gateway" "System Gateway"
+   "core" "Core"
+   "quick-draft" "Quick Draft"
+   "throwback" "Throwback"
+   "chimera" "Chimera"
+   "preconstructed" "Preconstructed"
+   "casual" "Casual"))
+
+(def slug->buildable-format
+  (dissoc slug->format "preconstructed" "chimera"))
+
+(def format->slug
+  (ordered-map
+   "Standard" "standard"
+   "Startup" "startup"
+   "Eternal" "eternal"
+   "System Gateway" "system-gateway"
+   "Core" "core"
+   "Quick Draft" "quick-draft"
+   "Throwback" "throwback"
+   "Chimera" "chimera"
+   "Preconstructed" "preconstructed"
+   "Casual" "casual"))
+
+(def buildable-format->slug
+  (dissoc format->slug "Preconstructed" "Chimera"))
+
+(defn image-or-face [card]
+  (cond
+    (:images card) (:images card)
+    (:face card) (get-in card [:faces (:face card) :images])
+    :else (get-in card [:faces :front :images])))
+
+(defn get-image-path
+  "Image search priority: Resolution > Language > Art. Always returns an array."
+  ([images lang res art] (get-image-path images lang res art 0))
+  ([images lang res art depth]
+   (when (< depth 4)
+     (let [result (or (get-in images [lang res art])
+                      ;; try to downgrade the res first
+                      (and (not= res :default)
+                           (get-image-path images lang :default art (inc depth)))
+                      ;; try to downgrade the language second
+                      (and (not= lang :en)
+                           (get-image-path images :en res art (inc depth)))
+                      ;; try to downgrade the art last
+                      (and (not= art :stock)
+                           (get-image-path images lang res :stock (inc depth)))
+                      ;; fallback if on 0 depth only
+                      (and (zero? depth)
+                           "img/missing.png"))]
+       (when result (if (sequential? result) result [result]))))))

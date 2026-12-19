@@ -7,12 +7,13 @@
    [nr.ajax :refer [DELETE GET]]
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [authenticated] :as auth]
-   [nr.avatar :refer [avatar]]
-   [nr.end-of-game-stats :refer [build-game-stats]]
+   [views.avatar :refer [avatar]]
+   [views.end-of-game-stats :refer [build-game-stats]]
    [jinteki.i18n :refer [tr tr-format tr-room-type tr-side]]
-   [nr.utils :refer [day-word-with-time-formatter faction-icon format-date-time
+   [nr.utils :refer [day-word-with-time-formatter format-date-time
                      notnum->zero safe-divide player-highlight-option-class
-                     render-message render-player-highlight set-scroll-top store-scroll-top]]
+                     render-message set-scroll-top store-scroll-top]]
+   [views.utils :refer [faction-icon render-player-highlight]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 
