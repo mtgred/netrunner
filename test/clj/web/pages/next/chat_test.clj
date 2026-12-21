@@ -2,12 +2,13 @@
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [game.test-framework]
+   [monger.collection]
    [web.chat :as chat]
    [web.data :as data]
    [web.pages.next.chat :as next-chat]
    [web.pages.next.html :as html]
    [web.pages.next.prizes :as prizes]
-   [web.pages.next.test-helpers :refer [unhandled-throws]]))
+   [web.pages.next.test-helpers :refer [answer recording-sse unhandled-throws]]))
 
 (use-fixtures :each unhandled-throws)
 
@@ -40,6 +41,32 @@
     (is (not (re-find #"Delete Message" (:user html))))
     (is (re-find #"Delete Message" (:mod html)))
     (is (re-find #"Friday, Jan 2, 2026" (:user html)))))
+
+(deftest handlers-answer-on-the-stream
+  (let [sent (atom [])
+        request {:user (:user viewers) :system/chat {}}
+        streams @#'next-chat/streams
+        act #(answer next-chat/act-handler request %)]
+    (with-redefs [chat/messages (fn [_ _ channel] (if (= "general" channel) messages []))
+                  data/news (fn [_] [])
+                  chat/say! (fn [& _] {:reason :rate-exceeded})
+                  monger.collection/update (fn [& _] true)]
+      (swap! streams assoc-in ["viewer" (recording-sse sent)] {:request request})
+      (try
+        (testing "a channel change sends the page"
+          (is (= {:status 204} (act {:action :channel :channel :america})))
+          (is (re-find #"id=\"chat-page\"" (peek @sent)))
+          (is (not (re-find #"msg-m1" (peek @sent)))))
+        (testing "a blocked message sends a toast"
+          (is (= {:status 204} (answer next-chat/say-handler request {:msg "hi"})))
+          (is (re-find #"toast-warning" (peek @sent))))
+        (testing "a blocked user sends a toast"
+          (is (= {:status 204} (act {:action :block :username "other"})))
+          (is (re-find #"Blocked user other" (peek @sent))))
+        (is (= 3 (count @sent)))
+        (finally
+          (swap! streams dissoc "viewer")
+          (swap! @#'next-chat/pages dissoc "viewer"))))))
 
 (deftest prizes-renders
   (is (re-find #"Tournament Prizes" (html/html (#'prizes/page {:username "mod" :ismoderator true})))))

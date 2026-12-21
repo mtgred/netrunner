@@ -136,11 +136,11 @@ A POST needs the CSRF token. `ds/post` sends it, and the routes check it.
 
 The parts of one effect are done in the order of the table. `:selector` and `:mode` are for that effect's `:patch`, so patches to two places are two effects.
 
-A handler that changes nothing on the page answers `{:status 204}`. That is what most of the board's handlers do: the game update reaches the page through its stream.
+A handler that changes nothing on the page answers `{:status 204}`. That is what most handlers of the board, the lobby and the chat do: what they change reaches the page through its stream. A card zoom comes as an answer there, and so does the redirect when the viewer leaves a game.
 
 ### Keep state for one viewer
 
-What a viewer has open (a tab, a popup, a deck being edited) is page state: an atom in the page's namespace, by username. The handler changes it and answers with the page: see `pages` in `users.clj`. On the board and in the lobby the handler answers 204 and the stream sends the page: see `page-states`, `post-page` and `page-handler` in `game.clj` for the board.
+What a viewer has open (a tab, a popup, a deck being edited) is page state: an atom in the page's namespace, by username. The handler changes it and answers with the page: see `pages` in `users.clj`. On a page that others change (the board, the lobby, the chat) the handler answers 204 and the stream sends what changed, to every tab of the viewer: see `act-handler` and `push!` in `chat.clj`, and `page-states`, `post-page` and `page-handler` in `game.clj` for the board.
 
 Page state is in memory: all the tabs of a user share it, and a server restart clears it.
 

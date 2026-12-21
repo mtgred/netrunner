@@ -1,7 +1,8 @@
 (ns web.pages.next.chat
-  "The chat. An SSE stream appends the new messages of the viewer's channel, and removes deleted
-  ones. Whether the list follows new messages, and how many came while it didn't, is up to the
-  browser. Each viewer's channel is kept here."
+  "The chat. Its handlers answer 204, and what they change comes on the viewer's stream, as do the
+  new and deleted messages of the viewer's channel. Only the card zoom comes as an answer. Whether
+  the list follows new messages, and how many came while it didn't, is up to the browser. Each
+  viewer's channel is kept here."
   (:require
    [cheshire.core :as json]
    [jinteki.cards :as cards]
@@ -89,6 +90,14 @@
     (in-language (:user request)
       (ds/send! sse {:patch (page request)}))))
 
+(defn- push!
+  "Sends what (effect request) gives to each chat stream of the user called username."
+  [username effect]
+  (doseq [[sse {:keys [request]}] (get @streams username)]
+    (locking sse
+      (in-language (:user request)
+        (ds/send! sse (effect request))))))
+
 (defn- on-event!
   "Sends a chat event to the streams it concerns."
   [[id data] sender]
@@ -120,18 +129,15 @@
   (ds/stream request streams {:request (select-keys request [:user :system/db :system/chat])}
              {:on-open (fn [sse] (send-page! sse request))}))
 
-(defn- respond
-  "Morphs the page, with a toast when given as [type text]."
-  [request toast]
-  (ds/respond request {:patch (page request) :toast toast}))
-
 (defn say-handler
-  [{db :system/db chat-settings :system/chat user :user :as request}]
-  (if-let [{:keys [reason]} (chat/say! db chat-settings user (name (channel-of (:username user))) (str (:msg (ds/data request))))]
-    (respond request ["warning" (tr [:chat_message-blocked] {:reason-str (case reason
-                                                                           :rate-exceeded (tr [:chat_rate-exceeded "Rate exceeded"])
-                                                                           :length-exceeded (tr [:chat_length-exceeded "Length exceeded"]))})])
-    {:status 204}))
+  "Says :msg in the viewer's channel. A message that is blocked gives a toast."
+  [{db :system/db chat-settings :system/chat {:keys [username] :as user} :user :as request}]
+  (when-let [{:keys [reason]} (chat/say! db chat-settings user (name (channel-of username)) (str (:msg (ds/data request))))]
+    (push! username (fn [_]
+                      {:toast ["warning" (tr [:chat_message-blocked] {:reason-str (case reason
+                                                                                    :rate-exceeded (tr [:chat_rate-exceeded "Rate exceeded"])
+                                                                                    :length-exceeded (tr [:chat_length-exceeded "Length exceeded"]))})]})))
+  {:status 204})
 
 (defn- block!
   "Adds username to user's blocked users. Returns the toast to show."
@@ -144,20 +150,21 @@
 
 (defn act-handler
   "Changes channel, or acts on a message's sender: :delete-msg, :delete-all, :block."
-  [{db :system/db user :user :as request}]
+  [{db :system/db {my-name :username :as user} :user :as request}]
   (let [{:keys [action channel id sender username]} (ds/data request)]
     (case action
-      :channel (do (when (some #{channel} view/channels)
-                     (swap! pages assoc-in [(:username user) :channel] channel))
-                   (respond request nil))
-      :delete-msg (do (when-let [msg (some-> (mc/find-map-by-id db chat/msg-collection (->object-id id))
-                                             (select-keys [:_id :username :channel :msg])
-                                             (update :_id str))]
-                        (chat/delete-msg! db user msg))
-                      {:status 204})
-      :delete-all (do (chat/delete-all! db user sender) {:status 204})
-      :block (respond request (block! db user username))
-      {:status 204})))
+      :channel (when (some #{channel} view/channels)
+                 (swap! pages assoc-in [my-name :channel] channel)
+                 (push! my-name (fn [request] {:patch (page request)})))
+      :delete-msg (when-let [msg (some-> (mc/find-map-by-id db chat/msg-collection (->object-id id))
+                                         (select-keys [:_id :username :channel :msg])
+                                         (update :_id str))]
+                    (chat/delete-msg! db user msg))
+      :delete-all (chat/delete-all! db user sender)
+      :block (let [toast (block! db user username)]
+               (push! my-name (constantly {:toast toast})))
+      nil)
+    {:status 204}))
 
 (defn zoom-handler
   "The card titled :title, shown while the mouse is on it."
