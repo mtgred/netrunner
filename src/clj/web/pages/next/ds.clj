@@ -137,11 +137,10 @@
 
 (defn connect
   "The element that opens the stream at path when the page shows, and again whenever it drops. A
-  stream closes while its tab is hidden, unless :when-hidden."
-  ([path] (connect path nil))
-  ([path {:keys [when-hidden]}]
-   [:div {:data-init (str "@get('" path "', {retry: 'always', retryMaxCount: Infinity"
-                          (when when-hidden ", openWhenHidden: true") "})")}]))
+  stream closes while its tab is hidden: what a user can see is up to date, and a hidden tab holds
+  no connection."
+  [path]
+  [:div {:data-init (str "@get('" path "', {retry: 'always', retryMaxCount: Infinity})")}])
 
 (defn signal
   "The name of a signal that only the browser uses, from keys: (signal :admin :news-msg) is

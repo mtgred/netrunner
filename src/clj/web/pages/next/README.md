@@ -191,8 +191,8 @@ Then send to the streams when something happens:
 - Lock the `sse`: pushes come from many threads.
 - A push runs outside the request, so `tr` needs `in-language`.
 - The page learns that something happened through a hook of the namespace that owns the event: `chat/on-event`, `lobby/on-broadcast`, `ws/on-send`.
-- A stream closes while its tab is hidden, and opens again when it shows, unless it's made with `(ds/connect path {:when-hidden true})`, as the lobby's and the board's are. Send the whole page in `:on-open`.
-- A page load closes the stream and the next page opens a new one. A closed stream does not mean that the user left: see `leave-later!` in `game.clj`.
+- A stream closes while its tab is hidden, and opens again when it shows. So what a user can see is up to date, a hidden tab holds no connection, and nothing reaches a hidden tab: no sound, no toast. Send the whole page in `:on-open`.
+- A page load closes the stream and the next page opens a new one. A closed stream does not mean that the user left. The board page says that it is there with a request every 30 seconds: see `heartbeat-handler` in `game.clj`.
 - A signed-in user's page already has a stream for the top bar and toasts: the status stream, or on `/play` the lobby's or the board's. Don't add one for what a handler's answer can do: each takes one of the browser's 6 connections to the site.
 
 ### Add browser behaviour

@@ -161,14 +161,13 @@
     (swap! pages assoc-in [username :decks] (decks/user-decks db username))))
 
 (defn- page
-  "The lobby page. The stream stays open in a hidden tab, so the user hears who joins and moves to
-  the board when the game starts."
+  "The lobby page. Its stream moves the user to the board when the game starts."
   [viewer]
   [:div.container
    [:div.lobby-bg]
    (lobby-view viewer)
    (if viewer
-     (ds/connect "/next/lobby/stream" {:when-hidden true})
+     (ds/connect "/next/lobby/stream")
      [:div {:data-init "@login()"}])])
 
 (defn content

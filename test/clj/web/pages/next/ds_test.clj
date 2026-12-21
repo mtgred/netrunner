@@ -76,8 +76,8 @@
   (is (= {:data-signals "{_pinned: true}" :data-init "@follow('_pinned')"} (ds/follow "_pinned")))
   (is (= "{close: x => (@send('/next/x')), say: x => (@send('/next/x', `{:msg ${JSON.stringify(x)}}`))}"
          (ds/callbacks {:close (ds/post "/next/x") :none nil :say (ds/post "/next/x" {:msg (ds/js "x")})})))
-  (is (= [:div {:data-init "@get('/next/x/stream', {retry: 'always', retryMaxCount: Infinity, openWhenHidden: true})"}]
-         (ds/connect "/next/x/stream" {:when-hidden true}))))
+  (is (= [:div {:data-init "@get('/next/x/stream', {retry: 'always', retryMaxCount: Infinity})"}]
+         (ds/connect "/next/x/stream"))))
 
 (deftest send-test
   (let [sent (atom [])]
