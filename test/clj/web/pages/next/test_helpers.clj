@@ -1,6 +1,7 @@
 (ns web.pages.next.test-helpers
   (:require
    [starfederation.datastar.clojure.protocols :as d*p]
+   [web.data :as data]
    [web.pages.next.ds :as ds]))
 
 (defn unhandled-throws
@@ -9,6 +10,14 @@
   (binding [ds/*unhandled* (fn [page element]
                              (throw (ex-info "No /next handlers for element" {:page page :element element})))]
     (f)))
+
+(defn with-news
+  "Calls f with news as the site's news. One call at a time: test namespaces run in parallel, and
+  two with-redefs of one var at once undo each other."
+  [news f]
+  (locking #'data/news
+    (with-redefs [data/news (constantly news)]
+      (f))))
 
 (defn answer
   "The effects that handler answers request with, see ds/respond. data is the request's data, as

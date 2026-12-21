@@ -3,10 +3,9 @@
    [clojure.test :refer [deftest is use-fixtures]]
    [game.test-framework]
    [web.admin]
-   [web.data :as data]
    [web.pages.next.admin :as next-admin]
    [web.pages.next.html :as html]
-   [web.pages.next.test-helpers :refer [answer unhandled-throws]]
+   [web.pages.next.test-helpers :refer [answer unhandled-throws with-news]]
    [web.pages.next.tournament]
    [web.pages.next.users :as next-users]
    [web.tournament]))
@@ -14,9 +13,9 @@
 (use-fixtures :each unhandled-throws)
 
 (defn- admin-page [user]
-  (with-redefs [data/news (fn [_] [{:_id "n1" :date "2026-01-02T10:00:00Z" :item "News [credit]"}])
-                web.admin/version-handler (fn [_] {:status 200 :body {:version "1.2"}})]
-    (html/html (#'next-admin/page {:user user}))))
+  (with-redefs [web.admin/version-handler (fn [_] {:status 200 :body {:version "1.2"}})]
+    (with-news [{:_id "n1" :date "2026-01-02T10:00:00Z" :item "News [credit]"}]
+      #(html/html (#'next-admin/page {:user user})))))
 
 (defn- users-page [user]
   (with-redefs [web.admin/fetch-users (fn [_ _] {:success [{:_id "1" :username "amod" :ismoderator true}

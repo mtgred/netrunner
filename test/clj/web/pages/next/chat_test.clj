@@ -2,13 +2,11 @@
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [game.test-framework]
-   [monger.collection]
    [web.chat :as chat]
-   [web.data :as data]
    [web.pages.next.chat :as next-chat]
    [web.pages.next.html :as html]
    [web.pages.next.prizes :as prizes]
-   [web.pages.next.test-helpers :refer [answer recording-sse unhandled-throws]]))
+   [web.pages.next.test-helpers :refer [answer recording-sse unhandled-throws with-news]]))
 
 (use-fixtures :each unhandled-throws)
 
@@ -23,9 +21,9 @@
    :mod {:username "mod" :ismoderator true :options {}}})
 
 (defn- render [viewer]
-  (with-redefs [chat/messages (fn [_ _ _] messages)
-                data/news (fn [_] [{:date "2026-01-01T00:00:00Z" :item "News [credit]"}])]
-    (html/html (#'next-chat/page {:user viewer :system/chat {}}))))
+  (with-redefs [chat/messages (fn [_ _ _] messages)]
+    (with-news [{:date "2026-01-01T00:00:00Z" :item "News [credit]"}]
+      #(html/html (#'next-chat/page {:user viewer :system/chat {}})))))
 
 (deftest every-viewer-renders
   (doseq [[k viewer] viewers]
@@ -46,27 +44,28 @@
   (let [sent (atom [])
         request {:user (:user viewers) :system/chat {}}
         streams @#'next-chat/streams
-        act #(answer next-chat/act-handler request %)]
-    (with-redefs [chat/messages (fn [_ _ channel] (if (= "general" channel) messages []))
-                  data/news (fn [_] [])
-                  chat/say! (fn [& _] {:reason :rate-exceeded})
-                  monger.collection/update (fn [& _] true)]
-      (swap! streams assoc-in ["viewer" (recording-sse sent)] {:request request})
-      (try
-        (testing "a channel change sends the page"
-          (is (= {:status 204} (act {:action :channel :channel :america})))
-          (is (re-find #"id=\"chat-page\"" (peek @sent)))
-          (is (not (re-find #"msg-m1" (peek @sent)))))
-        (testing "a blocked message sends a toast"
-          (is (= {:status 204} (answer next-chat/say-handler request {:msg "hi"})))
-          (is (re-find #"toast-warning" (peek @sent))))
-        (testing "a blocked user sends a toast"
-          (is (= {:status 204} (act {:action :block :username "other"})))
-          (is (re-find #"Blocked user other" (peek @sent))))
-        (is (= 3 (count @sent)))
-        (finally
-          (swap! streams dissoc "viewer")
-          (swap! @#'next-chat/pages dissoc "viewer"))))))
+        act #(answer next-chat/act-handler request %)
+        check (fn []
+                (testing "a channel change sends the page"
+                  (is (= {:status 204} (act {:action :channel :channel :america})))
+                  (is (re-find #"id=\"chat-page\"" (peek @sent)))
+                  (is (not (re-find #"msg-m1" (peek @sent)))))
+                (testing "a blocked message sends a toast"
+                  (is (= {:status 204} (answer next-chat/say-handler request {:msg "hi"})))
+                  (is (re-find #"toast-warning" (peek @sent))))
+                (testing "a blocked user sends a toast"
+                  (is (= {:status 204} (act {:action :block :username "other"})))
+                  (is (re-find #"Blocked user other" (peek @sent))))
+                (is (= 3 (count @sent))))]
+    (swap! streams assoc-in ["viewer" (recording-sse sent)] {:request request})
+    (try
+      (with-redefs-fn {#'chat/messages (fn [_ _ channel] (if (= "general" channel) messages []))
+                       #'chat/say! (fn [& _] {:reason :rate-exceeded})
+                       #'next-chat/block! (fn [_ _ username] ["success" (str "Blocked user " username)])}
+        #(with-news [] check))
+      (finally
+        (swap! streams dissoc "viewer")
+        (swap! @#'next-chat/pages dissoc "viewer")))))
 
 (deftest prizes-renders
   (is (re-find #"Tournament Prizes" (html/html (#'prizes/page {:username "mod" :ismoderator true})))))
