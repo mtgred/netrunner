@@ -1,8 +1,9 @@
 (ns views.chat
   "The chat page. state has :user, :channel, :messages of the channel, :card-patterns for their
   card names, :new-msg-count, :news and :app-version. ctx's :on handles (:channel ch),
-  :message-list, :message-body, :username, (:delete-msg message), (:delete-all username),
-  (:block username), :menu-cancel, :new-messages, :msg-form, :msg-input and (:msg-send disabled?)."
+  :message-list, :message-body, :username, :block-menu, (:delete-msg message),
+  (:delete-all username), (:block username), :menu-cancel, :new-messages, :msg-form, :msg-input and
+  (:msg-send disabled?)."
   (:require
    [clojure.string :as str]
    [jinteki.i18n :refer [tr tr-element tr-pronouns tr-span]]
@@ -32,7 +33,7 @@
          (let [pro-str (if (= "blank" pronouns) "" (str "(" (tr-pronouns pronouns) ")"))]
            [:span.pronouns (str/lower-case pro-str)]))
        (when (and user (not my-msg))
-         [:div.panel.blue-shade.block-menu
+         [:div.panel.blue-shade.block-menu (on ctx :block-menu)
           (when (or (:isadmin user) (:ismoderator user))
             [:div (on ctx :delete-msg message)
              [tr-span [:chat_delete "Delete Message"]]])

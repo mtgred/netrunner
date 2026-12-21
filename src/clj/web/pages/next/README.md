@@ -179,13 +179,13 @@ Then send to the streams when something happens:
 
 ```clojure
 (doseq [[username sses] @streams
-        [sse {:keys [request]}] sses
-        :let [viewer (:user request)]]
-  (in-language viewer
-    ...
-    (locking sse
-      (ds/send! sse {:patch [:div (view/message-view ...)] :selector ".message-list" :mode :append}))))
+        [sse {:keys [request]}] sses]
+  (locking sse
+    (in-language (:user request)
+      (ds/send! sse {:patch (page request)}))))
 ```
+
+- Send the whole page, not the piece that changed: the morph finds the difference, and a stream that missed a push is right again at the next one. Appending a line needs a count of what each stream has, and a way to recover.
 
 - `ds/send!` takes the same effects as `ds/respond`, but for `:cookies`.
 - Lock the `sse`: pushes come from many threads.

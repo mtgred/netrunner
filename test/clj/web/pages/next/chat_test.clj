@@ -69,3 +69,21 @@
 
 (deftest prizes-renders
   (is (re-find #"Tournament Prizes" (html/html (#'prizes/page {:username "mod" :ismoderator true})))))
+
+(deftest chat-events-send-the-page
+  (let [sent (atom [])
+        streams @#'next-chat/streams
+        event! (fn [event]
+                 (with-redefs [chat/messages (fn [_ _ _] messages)]
+                   (with-news [] #(@chat/on-event event {:username "other"}))))]
+    (swap! streams assoc-in ["viewer" (recording-sse sent)] {:request {:user (:user viewers) :system/chat {}}})
+    (try
+      (event! [:chat/message {:channel "america" :msg "elsewhere" :username "other"}])
+      (is (empty? @sent) "not to a viewer of another channel")
+      (doseq [event [[:chat/message {:channel "general" :msg "hi" :username "other"}]
+                     [:chat/delete-msg {:_id "m1" :channel "general"}]
+                     [:chat/delete-all {:username "other"}]]]
+        (event! event))
+      (is (= 3 (count @sent)))
+      (is (every? #(re-find #"id=\"chat-page\"" %) @sent))
+      (finally (swap! streams dissoc "viewer")))))

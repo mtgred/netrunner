@@ -1,8 +1,8 @@
 (ns web.pages.next.chat
-  "The chat. Its handlers answer 204, and what they change comes on the viewer's stream, as do the
-  new and deleted messages of the viewer's channel. Only the card zoom comes as an answer. Whether
-  the list follows new messages, and how many came while it didn't, is up to the browser. Each
-  viewer's channel is kept here."
+  "The chat. Its handlers answer 204, and the viewer's stream sends the page again after what they
+  change, and after every new or deleted message of the viewer's channel. Only the card zoom comes
+  as an answer. Whether the list follows new messages, and how many came while it didn't, is up to
+  the browser. Each viewer's channel is kept here."
   (:require
    [cheshire.core :as json]
    [jinteki.cards :as cards]
@@ -16,7 +16,6 @@
    [web.data :as data]
    [web.mongodb :refer [->object-id]]
    [web.pages.next.ds :as ds]
-   [web.user :refer [visible-to-user]]
    [web.versions :refer [frontend-version]]))
 
 (defonce ^:private pages (atom {}))
@@ -43,6 +42,8 @@
                                                   (ds/post "/next/chat/zoom" {:title (ds/js "evt.target.dataset.cardTitle")}) ")")
                           :data-on:mouseout "evt.target.dataset.cardTitle && ($_chatZoom = '')"}
            :username {:data-on:click "@blockMenuToggle()"}
+           ;; an open menu stays open when the page comes again
+           :block-menu {:data-preserve-attr "style"}
            :menu-cancel {:data-on:click "@blockMenuClose()"}
            :delete-msg {:data-on:click (str "@blockMenuClose(), " (act :delete-msg {:id (str (:_id arg))}))}
            :delete-all {:data-on:click (str "@blockMenuClose(), " (act :delete-all {:sender arg}))}
@@ -85,40 +86,30 @@
 (defn content [request]
   (page request))
 
-(defn- send-page! [sse request]
+(defn- send!
+  "Sends the stream what (effect request) gives."
+  [sse request effect]
   (locking sse
     (in-language (:user request)
-      (ds/send! sse {:patch (page request)}))))
+      (ds/send! sse (effect request)))))
+
+(defn- page-effect [request]
+  {:patch (page request)})
 
 (defn- push!
   "Sends what (effect request) gives to each chat stream of the user called username."
   [username effect]
   (doseq [[sse {:keys [request]}] (get @streams username)]
-    (locking sse
-      (in-language (:user request)
-        (ds/send! sse (effect request))))))
+    (send! sse request effect)))
 
 (defn- on-event!
-  "Sends a chat event to the streams it concerns."
-  [[id data] sender]
+  "Sends the page to the streams that a new or deleted message concerns: those of its :channel, or
+  all of them when it has none."
+  [[_ {:keys [channel]}] _sender]
   (try
-    (doseq [[username sses] @streams
-            [sse {:keys [request]}] sses
-            :let [viewer (:user request)]]
-      (in-language viewer
-       (case id
-        :chat/message (when (and (= (keyword (:channel data)) (channel-of username))
-                                 (or (= username (:username sender))
-                                     (visible-to-user sender viewer {username viewer})))
-                        (locking sse
-                          (ds/send! sse {:patch [:div (view/message-view (ctx (max-length request))
-                                                                         {:user viewer :card-patterns (card-patterns @cards/all-cards i18n/*card-language*)}
-                                                                         data)]
-                                         :selector ".message-list"
-                                         :mode :append})))
-        :chat/delete-msg (locking sse (ds/send! sse {:remove (str "#msg-" (:_id data))}))
-        :chat/delete-all (send-page! sse request)
-        nil)))
+    (doseq [username (keys @streams)
+            :when (or (nil? channel) (= (keyword channel) (channel-of username)))]
+      (push! username page-effect))
     (catch Exception e
       (timbre/error e "next chat event failed"))))
 
@@ -127,7 +118,7 @@
 (defn stream-handler
   [request]
   (ds/stream request streams {:request (select-keys request [:user :system/db :system/chat])}
-             {:on-open (fn [sse] (send-page! sse request))}))
+             {:on-open (fn [sse] (send! sse request page-effect))}))
 
 (defn say-handler
   "Says :msg in the viewer's channel. A message that is blocked gives a toast."
@@ -155,7 +146,7 @@
     (case action
       :channel (when (some #{channel} view/channels)
                  (swap! pages assoc-in [my-name :channel] channel)
-                 (push! my-name (fn [request] {:patch (page request)})))
+                 (push! my-name page-effect))
       :delete-msg (when-let [msg (some-> (mc/find-map-by-id db chat/msg-collection (->object-id id))
                                          (select-keys [:_id :username :channel :msg])
                                          (update :_id str))]

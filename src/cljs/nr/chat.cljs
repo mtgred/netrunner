@@ -145,6 +145,7 @@
            :message-body {:on-mouse-over #(card-preview-mouse-over % (:zoom-ch @s))
                           :on-mouse-out  #(card-preview-mouse-out % (:zoom-ch @s))}
            :username {:on-click toggle-block-menu}
+           :block-menu nil
            :delete-msg {:on-click #(do (delete-message arg) (hide-block-menu %))}
            :delete-all {:on-click #(do (delete-all-messages arg) (hide-block-menu %))}
            :block {:on-click #(do (block-user arg) (hide-block-menu %))}
