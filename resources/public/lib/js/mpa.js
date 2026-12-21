@@ -207,20 +207,6 @@ window.nr = (() => {
     },
   };
 
-  // The id of the last game sound that the page had, as nr.sounds' sfx-last-played.
-  let lastSfx;
-  // Plays the game's queued sounds, each [id, name], that are after the last one the page had, up
-  // to one with no name. current is the id of the last one. The first board of a page plays none:
-  // its sounds are old.
-  const gameSounds = (current, queued, volume) => {
-    if (lastSfx != null) {
-      const fresh = queued.filter(([id]) => id > lastSfx).map(([, name]) => name);
-      const end = fresh.indexOf(null);
-      sounds.play(end < 0 ? fresh : fresh.slice(0, end), volume);
-    }
-    lastSfx = current;
-  };
-
   // Lists that follow: they stay at their end while content is added, unless the user scrolled
   // up. A list has a signal that says whether it's at its end, pinned, and can have one that counts
   // the items added while it's not, unseen.
@@ -564,7 +550,6 @@ window.nr = (() => {
     toastHide: ({ el }) => toast.hide(el),
     // Shows the toast that el, a template, holds.
     toastFrom: ({ el }) => document.getElementById('toast-container').append(el.content.cloneNode(true)),
-    gameSounds: (_, current, queued, volume) => gameSounds(current, queued, volume),
   };
 
   return {

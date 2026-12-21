@@ -660,15 +660,12 @@
      (apply ds/toast (game-toast t))]))
 
 (defn- game-sounds
-  "The game's last sounds, for mpa.js's @gameSounds to play the ones it didn't yet. A new sound
-  gives the element a new id, so it runs again. A sound is nil when the viewer's options have none
-  for it."
-  [{:keys [sounds sounds-volume] :as options} {:keys [sfx sfx-current-id]}]
-  (when (and sounds sfx-current-id)
-    [:div {:id (str "sfx-" sfx-current-id)
-           :data-init (str "@gameSounds(" sfx-current-id ", "
-                           (json/generate-string (for [{:keys [id name]} sfx] [id (pick-sound options name nil)])) ", "
-                           (/ (double sounds-volume) 100) ")")}]))
+  "Plays the sounds of the update that made the state, when it comes into the page. An update with
+  sounds gives it a new id. As the SPA's play-sfx, a sound that the viewer's options have none for
+  stops the ones after it."
+  [{:keys [sounds sounds-volume] :as options} {:keys [sfx-new sfx-current-id]}]
+  (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) sfx-new))))]
+    [:div {:id (str "sfx-" sfx-current-id) :data-init (ds/play-sounds picked (/ (double sounds-volume) 100))}]))
 
 (defn- render
   "The viewer's board."

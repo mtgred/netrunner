@@ -13,6 +13,7 @@
    [web.pages.next.html :as html]
    [web.pages.next.replay :as replay]
    [web.pages.next.test-helpers :refer [recording-sse unhandled-throws]]
+   [web.game :refer [update-and-send-diffs!]]
    [web.stats :as stats]
    [web.ws :as ws]))
 
@@ -124,6 +125,15 @@
           (act! {:action :notes :at at :field :click :text "late"})
           (act! {:action :jump :n 1})
           (is (= "a click" (get-in (replay/view session) [:notes :click])))))
+      (testing "a step has the sounds queued since the step before"
+        (act! {:action :jump :n 0})
+        (let [sounds #(:sfx-new (:gs (replay/view session)))]
+          (is (empty? (sounds)))
+          (is (seq (loop [i 0]
+                     (act! {:action :step-forward})
+                     (or (seq (sounds)) (when (< i 20) (recur (inc i)))))))
+          (act! {:action :step-backward})
+          (is (empty? (sounds)))))
       (testing "each step has its own notes fields, with its notes in them"
         (let [html #(html/html (#'game/render (#'game/game-view viewer {:replay session} nil)))]
           (is (re-find #"<textarea[^>]*id=\"notes-click-1\"[^>]*>a click</textarea>" (html)))
@@ -144,17 +154,19 @@
     (ack-toast state :corp {:id id})
     (is (not (re-find #"game-toast-" (html :corp-state corp))) "none once the browser told the game that it showed")))
 
-(deftest the-board-has-the-queued-sounds
+(deftest the-board-has-the-sounds-of-its-state
   (let [state (new-game nil)
+        update! (fn [& sounds] (update-and-send-diffs! #(doseq [sound sounds] (play-sfx % nil sound)) {:state state}))
         html #(:html (board :sounds {:state state} :corp-state (assoc corp :options %)))
         options {:sounds true :sounds-volume 50}]
-    (is (re-find #"@gameSounds\(0, \[\], 0.5\)\" id=\"sfx-0\"" (html options)))
-    (doseq [sound ["click-card" "bling-8" "pulse"]]
-      (play-sfx state nil sound))
-    (is (re-find #"@gameSounds\(3, \[\[3,&quot;rez-ice&quot;\],\[2,null\],\[1,&quot;click-card&quot;\]\], 0.5\)\" id=\"sfx-3\"" (html options))
-        "newest first, each as the viewer's options have it")
-    (is (re-find #"\[3,&quot;pulse&quot;\]" (html (assoc options :bespoke-sounds {:harmonics true}))))
-    (is (not (re-find #"id=\"sfx-" (html (assoc options :sounds false)))))))
+    (is (not (re-find #"id=\"sfx-" (html options))))
+    (update! "click-card" "bling-8" "pulse")
+    (is (re-find #"nr.sounds.play\(\[&quot;rez-ice&quot;\], 0.5\)\" id=\"sfx-3\"" (html options))
+        "newest first, as the viewer's options have them, up to one they have no sound for")
+    (is (re-find #"nr.sounds.play\(\[&quot;pulse&quot;\], 0.5\)" (html (assoc options :bespoke-sounds {:harmonics true}))))
+    (is (not (re-find #"id=\"sfx-" (html (assoc options :sounds false)))))
+    (update!)
+    (is (not (re-find #"id=\"sfx-" (html options))) "none once the state changed without a sound")))
 
 (deftest board-streams-leave-the-top-bar-to-the-status-stream
   (let [sent (atom [])]

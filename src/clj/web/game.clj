@@ -12,6 +12,7 @@
    [game.main :as main]
    [jinteki.chimera :as chimera]
    [jinteki.preconstructed :as preconstructed]
+   [jinteki.sounds :refer [new-sounds]]
    [jinteki.utils :refer [side-from-str]]
    [medley.core :refer [find-first]]
    [taoensso.timbre :as timbre]
@@ -56,6 +57,12 @@
     (ws/chsk-send! uid [:game/diff (game-diff-edn uid gameid side corp-spectators runner-spectators diffs)]))
   (next-game/push! lobby))
 
+(defn- set-sfx-new!
+  "Gives the state its :sfx-new: the sounds queued since old-state, so those of the update that
+  made it. The next update has its own, or none."
+  [state old-state]
+  (swap! state assoc :sfx-new (vec (new-sounds (:sfx-current-id old-state) (:sfx @state)))))
+
 (defn update-and-send-diffs!
   "Updates the old-states atom with the new game state, then sends a :game/diff
   message to game clients."
@@ -63,6 +70,7 @@
   (when (and state @state)
     (let [old-state @state
           ret (apply f state args)
+          _ (set-sfx-new! state old-state)
           spectators? (seq (:spectators lobby))
           corp-spectators? (seq (:corp-spectators lobby))
           runner-spectators? (seq (:runner-spectators lobby))
@@ -84,6 +92,7 @@
         (let [f (if (some? side) main/handle-say main/handle-notification)
               old-state @state
               ret (f state side user message)
+              _ (set-sfx-new! state old-state)
               diffs (diffs/message-diffs old-state state)]
           (swap! state update :history conj (:hist-diff diffs))
           (send-state-diffs lobby diffs)

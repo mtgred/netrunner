@@ -497,6 +497,7 @@
    :sequence
    :sfx
    :sfx-current-id
+   :sfx-new
    :start-date
    :stats
    :trace
