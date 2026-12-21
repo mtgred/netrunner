@@ -1,6 +1,6 @@
 (ns web.pages.next.game
   "The game board. Each viewer's board is rendered from their side's public state, and an SSE stream
-  morphs it after every game update. The log is left out of the morph: new lines are appended.
+  morphs it after every game update, log included.
   Commands go to the websocket's handlers through POSTs. Each viewer's page state, like their open
   card menu, is kept here.
   The page's heartbeats keep the user in the game, as the websocket does: they leave after
@@ -28,7 +28,7 @@
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.replay :refer [notes-pane notes-shared-pane replay-panel]]
    [views.gameboard.log :refer [autosend? command-completions command-menu-button completions find-matches indicate-action input-completions
-                                log-entries log-messages message-completions message-menu-button show-decklists]]
+                                log-messages message-completions message-menu-button show-decklists]]
    [views.utils :as utils]
    [web.app-state :as app-state]
    [web.auth :as auth]
@@ -192,9 +192,8 @@
         eid (get-in gs [(:side gs) :prompt-state :eid])]
     (fn [element & args]
       (case element
-        ;; the signal is declared on the log's wrapper, to outlive a replaced log
         :log-messages (merge {:id "log-messages"}
-                             (dissoc (ds/follow "_logPinned") :data-signals)
+                             (ds/follow "_logPinned")
                              (title-zoom-attrs pin-zoom?))
         :button-pane (title-zoom-attrs pin-zoom?)
         :card (let [[card {:keys [disable-click draggable? zoom?]}] args
@@ -414,7 +413,7 @@
 
 (defn- right-pane
   "The SPA's right pane, sized as nr.gameboard.pane-size does. runner-id is the card the resize
-  handles show. Every tab is in the page, so the log keeps its lines, and the one selected in the
+  handles show. Every tab is in the page, so the log keeps its place, and the one selected in the
   viewer's page state shows. replay is the replay's view, in one."
   [{:keys [options not-spectator?] :as ctx} lobby log page runner-id replay]
   (let [{:keys [log-width log-top]} options
@@ -436,7 +435,7 @@
       [:div.panel.blue-shade.panel-bottom.content
        (tab-root
         [:div.log
-         [:div.log-scroll-to-bottom-wrapper {:data-ignore-morph "" :data-signals:_log-pinned "true"}
+         [:div.log-scroll-to-bottom-wrapper
           (log-messages ctx log)
           [:button.log-scroll-to-bottom {:style {:display "none"}
                                          :data-show "!$_logPinned"
@@ -632,8 +631,8 @@
     (live-game-view viewer game states)))
 
 (defn- render
-  "The viewer's board, with these log lines."
-  [{:keys [ctx gs lobby me-side spectate-side? page replay]} log]
+  "The viewer's board."
+  [{:keys [ctx gs lobby me-side spectate-side? page replay]}]
   (board ctx gs me-side {:overlays [:<>
                                     [start-box (merge ctx (select-keys page [:start-shown :op-quote?]) {:flip-start-cards? true})
                                      gs me-side]
@@ -641,7 +640,7 @@
                                     [win-box (merge ctx (select-keys page [:win-shown])) gs]
                                     (key-handlers gs (boolean (:menu-source ctx)))
                                     (when replay replay-keys)]
-                         :right-pane (right-pane ctx lobby log page (get-in gs [:runner :identity]) replay)
+                         :right-pane (right-pane ctx lobby (:log gs) page (get-in gs [:runner :identity]) replay)
                          :timestamp (when-not replay (timestamp gs lobby))
                          :button-pane (when (or (:not-spectator? ctx)
                                                 (and (:spectator-view-hidden? ctx) spectate-side?))
@@ -672,30 +671,22 @@
       [type msg options])))
 
 (defn- send-board!
-  "Morphs the board, plays the sounds queued after sfx-id, then sends the log lines this stream
-  hasn't seen: all of them when log-count is nil. In a replay, it sets the notes typed when they
-  are of another step than notes-at. It shows the viewer's toasts not in toast-ids. Returns the log
-  size, last sfx id, notes-at and toast ids sent."
-  [sse viewer game states {:keys [log-count sfx-id notes-at toast-ids]}]
+  "Morphs the board, and plays the sounds queued after sfx-id. In a replay, it sets the notes typed
+  when they are of another step than notes-at. It shows the viewer's toasts not in toast-ids.
+  Returns the last sfx id, notes-at and toast ids sent."
+  [sse viewer game states {:keys [sfx-id notes-at toast-ids]}]
   (let [{:keys [ctx gs replay] :as view} (game-view viewer game states)
-        {:keys [sounds sounds-volume] :as options} (:options ctx)
-        log (vec (:log gs))]
-    (ds/send! sse {:patch (render view nil) :selector "#main .gameview"})
+        {:keys [sounds sounds-volume] :as options} (:options ctx)]
+    (ds/send! sse {:patch (render view) :selector "#main .gameview"})
     (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) (new-sounds sfx-id (:sfx gs))))))]
       (ds/send! sse {:script (ds/play-sounds picked (/ (double sounds-volume) 100))}))
-    (cond
-      (or (nil? log-count) (< (count log) log-count))
-      (ds/send! sse {:patch (log-messages ctx log) :selector "#log-messages" :mode :replace})
-      (< log-count (count log))
-      (ds/send! sse {:patch [:<> (log-entries ctx (subvec log log-count))] :selector "#log-messages" :mode :append}))
     (when (and replay (not= notes-at (:notes-at replay)))
       (ds/send! sse {:signals {:_notesTurn (get-in replay [:notes :turn])
                                :_notesClick (get-in replay [:notes :click])}}))
     (let [toasts (get-in gs [(:side gs) :toast])]
       (doseq [t toasts :when (not (contains? toast-ids (:id t)))]
         (ds/send! sse {:toast (game-toast t)}))
-      {:log-count (count log)
-       :sfx-id (or (:sfx-current-id gs) sfx-id)
+      {:sfx-id (or (:sfx-current-id gs) sfx-id)
        :notes-at (:notes-at replay)
        :toast-ids (set (map :id toasts))})))
 
@@ -714,7 +705,7 @@
 
 (defn- send-stream!
   "Sends the stream its board. Locked, since pushes and the stream's open run on different threads,
-  and a lost update to the log count would lose log lines."
+  and a lost update to what the stream has seen would repeat a sound or a toast."
   [username sse game states]
   (locking sse
     (when-let [{:keys [viewer] :as stream} (get-in @streams [username sse])]
@@ -731,14 +722,6 @@
           :let [game (user-game viewer)]
           :when (:replay game)]
     (send-stream! username sse game nil)))
-
-(defn- resend-log!
-  "Makes the user's streams send the whole log with their next board, as options change how it
-  renders."
-  [username]
-  (doseq [sse (keys (get @streams username))]
-    (locking sse
-      (swap! streams #(cond-> % (get-in % [username sse]) (assoc-in [username sse :log-count] nil))))))
 
 (defn- push-to!
   "Sends the lobby's MPA viewers in uids their new board."
@@ -927,8 +910,6 @@
                                          (update :options merge (settings/filter-valid-settings (:options change)))
                                          (update :popups #(cond-> (into (apply disj (set %) close) open)
                                                             toggle (toggle-in toggle))))))]
-      (when (seq (dissoc (:options change) :log-width :log-top))
-        (resend-log! username))
       (cond
         replay (push-user! username)
         (string? command) (action! user command args)
@@ -1059,7 +1040,7 @@
     [:<>
      (let [states (some-> (get-in game [:lobby :state]) diffs/public-states)
            view (game-view viewer game states)]
-       (render view (get-in view [:gs :log])))
+       (render view))
      (ds/connect "/next/game/stream")
      [:div {(keyword (str "data-on-interval__duration." heartbeat-s "s.leading")) (ds/post "/next/game/heartbeat")}]]
     (next-lobby/content (cond-> request (:anonymous viewer) (dissoc :user)))))

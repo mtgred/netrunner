@@ -82,7 +82,7 @@
     (#'game/update-page-state! username scene merge page))
   (let [view (#'game/game-view viewer {:lobby {:gameid scene} :state-key state-key} (diffs/public-states state))]
     {:side (get-in view [:gs :side])
-     :html (html/html (#'game/render view (get-in view [:gs :log])))}))
+     :html (html/html (#'game/render view))}))
 
 (deftest every-seat-renders
   (doseq [[scene game] (scenes)
@@ -108,7 +108,7 @@
         (loop [n 0]
           (testing (str side " step " n)
             (let [view (#'game/game-view viewer {:replay session} nil)
-                  html (html/html (#'game/render view (get-in view [:gs :log])))]
+                  html (html/html (#'game/render view))]
               (is (= side (get-in view [:gs :side])))
               (is (re-find #"id=\"timeline\"" html))))
           (act! {:action :step-forward})
@@ -176,3 +176,15 @@
         (Thread/sleep 400)
         (is (not (game/present? "heartbeat-test")))
         (is (= [[:chsk/uidport-close "heartbeat-test"]] @left) "they leave once")))))
+
+(deftest every-board-has-its-whole-log
+  (let [state (new-game nil)
+        sent (atom [])
+        send! #(#'game/send-board! (recording-sse sent) {:_id "corp" :username "Test Corp"}
+                                   {:lobby {:gameid :log} :state-key :corp-state} (diffs/public-states state) %)
+        first-send (send! {})]
+    (core/system-msg state :corp "says a new line")
+    (send! first-send)
+    (is (= 2 (count (filter #(re-find #"gameview" %) @sent))))
+    (is (re-find #"says a new line" (last (filter #(re-find #"gameview" %) @sent))))
+    (is (not-any? #(re-find #"selector #log-messages" %) @sent) "no lines sent on their own")))
