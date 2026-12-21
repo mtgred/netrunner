@@ -88,7 +88,7 @@
                                   [thheller/shadow-cljs "2.28.21"]]
                    :plugins [[lein-eftest "0.6.0"]
                              [jonase/eastwood "1.4.3"]
-                             [cider/cider-nrepl "0.47.1"]]
+                             [cider/cider-nrepl "0.65.1"]]
                    :eftest {:report eftest.report.pretty/report
                             :fail-fast? false}
                    :source-paths ["src/clj" "src/cljs" "src/cljc" "src/css"
