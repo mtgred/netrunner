@@ -323,8 +323,8 @@
   []
   (filter #(app-state/receive-lobby-updates? %) (ws/connected-uids)))
 
-(defonce ^{:doc "Called after every lobby list broadcast. The /next lobby page sets it."}
-  on-broadcast (atom (fn [])))
+(defonce ^{:doc "Fns called after every lobby list broadcast, by name. The /next pages add theirs."}
+  on-broadcast (atom {}))
 
 (defn broadcast-lobby-list!
   "Sends the lobby list to all users or a given list of users.
@@ -340,7 +340,7 @@
      (doseq [[uid ev] (prepare-lobby-list lobbies users)]
        (when uid
          (ws/chsk-send! uid ev)))
-     (@on-broadcast))))
+     (doseq [f (vals @on-broadcast)] (f)))))
 
 (defn lobby->participant-uids [{:keys [players spectators] :as lobby}]
   (vec (set (concat (map :uid players) (map :uid spectators)))))

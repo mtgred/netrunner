@@ -19,7 +19,7 @@
    [web.pages.next.ds :as ds]
    [web.pages.next.layout :as layout]
    [web.pages.next.replay :as replay]
-   [web.pages.next.status :refer [status-bar visible-formats]]
+   [web.pages.next.status :as status :refer [visible-formats]]
    [web.ws :as ws]))
 
 (defonce ^:private pages (atom {}))
@@ -182,17 +182,13 @@
   (:started (app-state/uid->lobby username)))
 
 (defn- send-lobby!
-  "Sends the stream its lobby, or moves it to the board once the viewer's game has started. A stream
-  of another page gets the top bar only."
-  [sse {:keys [viewer status-only]}]
+  "Sends the stream its lobby, or moves it to the board once the viewer's game has started."
+  [sse {:keys [viewer]}]
   (locking sse
     (in-language viewer
-      (let [status #(ds/send! sse {:patch (status-bar viewer (app-state/uid->lobby (:username viewer)))})]
-        (cond
-          status-only (status)
-          (started? (:username viewer)) (ds/send! sse {:redirect "/next/play"})
-          :else (do (ds/send! sse {:patch (lobby-view viewer)})
-                    (status)))))))
+      (ds/send! sse (if (started? (:username viewer))
+                      {:redirect "/next/play"}
+                      {:patch (lobby-view viewer)})))))
 
 (defn- push-to!
   "Sends the lobby to the streams of usernames."
@@ -209,56 +205,25 @@
   []
   (push-to! (keys @streams)))
 
-(reset! lobby/on-broadcast push!)
-
-(defn on-send!
-  "What the streams in sses, by sse, of a user do with an event the websocket sends them: show its
-  toast, or play its lobby sound."
-  [sses [id data :as event]]
-  (when-let [[[_ {:keys [viewer]}]] (seq sses)]
-    (in-language viewer
-      (let [toast (layout/event-toast event)
-            sound (when (= :lobby/notification id) (ds/play-sounds [data] 1))]
-        (doseq [[sse {:keys [viewer]}] sses]
-          (locking sse
-            (ds/send! sse {:toast toast
-                           ;; Each stream has the settings of its device.
-                           :script (when (get-in viewer [:options :lobby-sounds] true) sound)})))))))
-
-(swap! ws/stream-uids assoc ::streams #(keys @streams))
+(swap! lobby/on-broadcast assoc ::streams push!)
 
 (swap! ws/on-send assoc ::streams
-       (fn [uid [id :as event]]
-         (try
-           (if (= :lobby/state id)
-             (push-to! [uid])
-             (on-send! (get @streams uid) event))
-           (catch Exception e
-             (timbre/error e "next lobby send failed")))))
+       (fn [uid [id]]
+         (when (= :lobby/state id)
+           (push-to! [uid]))))
 
-(defn- stream
-  "A long-lived SSE stream of the user's lobby, or with status-only of the top bar, toasts and
-  sounds of another page."
-  [{viewer :user :as request} status-only]
-  (let [stream {:viewer viewer :status-only status-only}]
+(defn stream-handler
+  "A long-lived SSE stream of the user's lobby."
+  [{viewer :user :as request}]
+  (let [stream {:viewer viewer}]
     ;; Before the stream is there for a push to find, which would show the lobby without decks.
-    (when-not status-only (load-decks! request))
+    (load-decks! request)
     (ds/stream request streams stream
                {:on-open #(send-lobby! % stream)
                 :on-close (fn [_]
                             (let [username (:username viewer)]
                               (when-not (contains? @streams username)
                                 (swap! pages update username dissoc :decks))))})))
-
-(defn stream-handler
-  "The lobby's stream."
-  [request]
-  (stream request false))
-
-(defn status-stream-handler
-  "The stream of the top bar, toasts and lobby sounds of a page other than /play."
-  [request]
-  (stream request true))
 
 (def ^:private form-fields
   #{:title :side :format :singleton :gateway-type :precon :description :allow-spectator :spectatorhands
@@ -334,7 +299,8 @@
             shown (vec (sort (if (contains? shown fmt) (disj shown fmt) (conj shown fmt))))]
         (mc/update db "users" {:username username} {"$set" {"options.visible-formats" shown}})
         (swap! streams update username update-vals #(assoc-in % [:viewer :options :visible-formats] shown))
-        (push-to! [username]))))
+        (push-to! [username])
+        (status/viewer-changed! (assoc-in user [:options :visible-formats] shown)))))
   {:status 204})
 
 (defn- send!

@@ -1,14 +1,19 @@
 (ns web.pages.next.status
   "The top bar of every /next page, as the SPA's: zoom, the lobby's game count, and the buttons of
-  the user's started game or replay."
+  the user's started game or replay. Every page of a signed-in user has the status stream, which
+  keeps the top bar up to date, and shows the toasts and plays the lobby sounds of events. A
+  page's own stream leaves those alone."
   (:require
+   [jinteki.i18n :refer [in-language tr]]
    [jinteki.settings :as settings]
+   [taoensso.timbre :as timbre]
    [views.lobby :refer [filter-games]]
    [views.status-bar :refer [game-count in-game-buttons replay-buttons spectator-list zoom-controls]]
    [web.app-state :as app-state]
    [web.lobby :as lobby]
    [web.pages.next.ds :as ds]
-   [web.pages.next.replay :as replay]))
+   [web.pages.next.replay :as replay]
+   [web.ws :as ws]))
 
 (defn visible-formats
   "The formats the user shows in the lobby, from their account."
@@ -48,3 +53,71 @@
        (replay-buttons ctx "local-replay"))
      (when lobby
        (spectator-list (lobby/lobby-summary lobby true)))]]))
+
+(defonce ^:private streams (atom {}))
+
+(defn- send-status! [sse viewer]
+  (locking sse
+    (in-language viewer
+      (ds/send! sse {:patch (status-bar viewer (app-state/uid->lobby (:username viewer)))}))))
+
+(defn- push-to!
+  "Sends the top bar to the status streams of usernames."
+  [usernames]
+  (doseq [[_ sses] (select-keys @streams usernames)
+          [sse {:keys [viewer]}] sses]
+    (try
+      (send-status! sse viewer)
+      (catch Exception e
+        (timbre/error e "next status push failed")))))
+
+(defn viewer-changed!
+  "Gives the user's status streams their new record, and sends the top bar."
+  [{:keys [username] :as user}]
+  (swap! streams #(cond-> % (contains? % username) (update username update-vals (fn [stream] (assoc stream :viewer user)))))
+  (push-to! [username]))
+
+(defn- event-toast
+  "The toast of an event the websocket sends a user, as the SPA shows it, if it has one: the args
+  of ds/toast."
+  [[id data]]
+  (case id
+    :lobby/toast [(:type data)
+                  (let [{:keys [message]} data] (if (keyword? message) (tr [message]) message))
+                  {:time-out 30000 :close-button true}]
+    :lobby/timeout ["error" (tr [:lobby_closed-msg "Game lobby closed due to inactivity"])
+                    {:time-out 0 :close-button true}]
+    nil))
+
+(defn- on-event!
+  "What the user's status streams do with an event the websocket sends them: send the top bar
+  when their lobby changed, else show its toast or play its lobby sound."
+  [uid [id data :as event]]
+  (if (= :lobby/state id)
+    (push-to! [uid])
+    (when-let [[[_ {:keys [viewer]}] :as sses] (seq (get @streams uid))]
+      (in-language viewer
+        (let [toast (event-toast event)
+              sound (when (= :lobby/notification id) (ds/play-sounds [data] 1))]
+          (when (or toast sound)
+            (doseq [[sse {:keys [viewer]}] sses]
+              (locking sse
+                (ds/send! sse {:toast toast
+                               ;; Each stream has the settings of its device.
+                               :script (when (get-in viewer [:options :lobby-sounds] true) sound)})))))))))
+
+(swap! lobby/on-broadcast assoc ::streams #(push-to! (keys @streams)))
+
+(swap! ws/stream-uids assoc ::streams #(keys @streams))
+
+(swap! ws/on-send assoc ::streams
+       (fn [uid event]
+         (try
+           (on-event! uid event)
+           (catch Exception e
+             (timbre/error e "next status send failed")))))
+
+(defn stream-handler
+  "The status stream."
+  [{viewer :user :as request}]
+  (ds/stream request streams {:viewer viewer} {:on-open #(send-status! % viewer)}))

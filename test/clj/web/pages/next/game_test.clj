@@ -151,15 +151,12 @@
       (is (= [["toast" {:id (get-in @state [:corp :toast 0 :id])}]] @acks))
       (finally (swap! @#'game/streams dissoc "toast-ack")))))
 
-(deftest board-streams-get-announcements
-  (let [sent (atom [])
-        sse (recording-sse sent)]
-    (swap! @#'game/streams assoc-in ["announce-test" sse] {:viewer {:username "announce-test"}})
-    (try
-      (is (contains? (ws/all-uids) "announce-test"))
-      (ws/chsk-send! "announce-test" [:lobby/toast {:message "Restart soon" :type "warning"}])
-      (is (some #(re-find #"Restart soon" %) @sent))
-      (finally (swap! @#'game/streams dissoc "announce-test")))))
+(deftest board-streams-leave-the-top-bar-to-the-status-stream
+  (let [sent (atom [])]
+    (#'game/send-board! (recording-sse sent) {:_id "corp" :username "Test Corp"}
+                        {:lobby {:gameid :top-bar} :state-key :corp-state} (diffs/public-states (new-game nil)) {})
+    (is (some #(re-find #"gameview" %) @sent))
+    (is (not-any? #(re-find #"id=\"status\"" %) @sent))))
 
 (deftest heartbeats-keep-the-user-in-their-game
   (let [left (atom [])

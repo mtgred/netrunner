@@ -19,6 +19,7 @@
    [web.pages.next.lobby :as lobby]
    [web.pages.next.prizes :as prizes]
    [web.pages.next.stats :as stats]
+   [web.pages.next.status :as status]
    [web.pages.next.tournament :as tournament]
    [web.pages.next.users :as users]))
 
@@ -98,7 +99,7 @@
              ["/logout" {:post #'next-auth/logout-handler :middleware [auth/wrap-authentication-required]}]]
             ;; The streams of a signed-in user.
             ["" {:middleware [auth/wrap-authentication-required]}
-             ["/next/status/stream" {:get #'lobby/status-stream-handler}]
+             ["/next/status/stream" {:get #'status/stream-handler}]
              ["/next/lobby/stream" {:get #'lobby/stream-handler}]
              ["/next/chat/stream" {:get #'chat/stream-handler}]]
             ;; What a signed-in user sends.

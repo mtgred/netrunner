@@ -39,7 +39,6 @@
    [web.pages.next.html :as html]
    [web.pages.next.lobby :as next-lobby]
    [web.pages.next.replay :as replay]
-   [web.pages.next.status :as status]
    [web.stats :as stats]))
 
 (defn- user-game
@@ -677,12 +676,11 @@
   hasn't seen: all of them when log-count is nil. In a replay, it sets the notes typed when they
   are of another step than notes-at. It shows the viewer's toasts not in toast-ids. Returns the log
   size, last sfx id, notes-at and toast ids sent."
-  [sse viewer {:keys [lobby] :as game} states {:keys [log-count sfx-id notes-at toast-ids]}]
+  [sse viewer game states {:keys [log-count sfx-id notes-at toast-ids]}]
   (let [{:keys [ctx gs replay] :as view} (game-view viewer game states)
         {:keys [sounds sounds-volume] :as options} (:options ctx)
         log (vec (:log gs))]
     (ds/send! sse {:patch (render view nil) :selector "#main .gameview"})
-    (ds/send! sse {:patch (status/status-bar viewer lobby (some? (:replay game)))})
     (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) (new-sounds sfx-id (:sfx gs))))))]
       (ds/send! sse {:script (ds/play-sounds picked (/ (double sounds-volume) 100))}))
     (cond
@@ -792,15 +790,6 @@
             (ws/event-msg-handler {:id :chsk/uidport-close :uid username
                                    :ring-req (select-keys request [:user :system/db])}))))))
   {:status 204})
-
-(swap! ws/stream-uids assoc ::streams #(keys @streams))
-
-(swap! ws/on-send assoc ::streams
-       (fn [uid event]
-         (try
-           (next-lobby/on-send! (get @streams uid) event)
-           (catch Exception e
-             (timbre/error e "next game send failed")))))
 
 (defn stream-handler
   "A long-lived SSE stream of the user's board."

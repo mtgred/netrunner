@@ -19,7 +19,7 @@ State lives on the server: in the database, in the game, or in an atom by userna
 | `layout.clj` | The page shell: head, navbar, sign-in forms, toasts, modal. |
 | `html.clj` | Hiccup to HTML, for the Reagent-style hiccup of the shared views. |
 | `<page>.clj` | A page: its `content`, its `ctx` for the shared view, its handlers. |
-| `status.clj`, `auth.clj`, `replay.clj` | Not pages: the top bar, the sign-in handlers, replay sessions. |
+| `status.clj`, `auth.clj`, `replay.clj` | Not pages: the top bar and its stream, the sign-in handlers, replay sessions. |
 | `resources/public/lib/js/mpa.js` | Browser behaviour, as Datastar actions. |
 | `src/cljc/views/` | The views, shared with the SPA. |
 
@@ -193,7 +193,18 @@ Then send to the streams when something happens:
 - The page learns that something happened through a hook of the namespace that owns the event: `chat/on-event`, `lobby/on-broadcast`, `ws/on-send`.
 - A stream closes while its tab is hidden, and opens again when it shows. So what a user can see is up to date, a hidden tab holds no connection, and nothing reaches a hidden tab: no sound, no toast. Send the whole page in `:on-open`.
 - A page load closes the stream and the next page opens a new one. A closed stream does not mean that the user left. The board page says that it is there with a request every 30 seconds: see `heartbeat-handler` in `game.clj`.
-- A signed-in user's page already has a stream for the top bar and toasts: the status stream, or on `/play` the lobby's or the board's. Don't add one for what a handler's answer can do: each takes one of the browser's 6 connections to the site.
+- Every page of a signed-in user already has the status stream, from the layout: it keeps the top bar up to date, and shows the toasts and plays the lobby sounds of site events (`status.clj`). A page's own stream sends only what is in `#main`.
+- Don't add a stream for what a handler's answer can do: see the connection limit below.
+
+### The 6 connection limit
+
+Over HTTP/1.1 a browser opens at most 6 connections to a site, shared by all of its tabs. An open stream holds one for as long as it is open. When all 6 are held, every other request to the site waits, with no error: clicks do nothing and pages don't load.
+
+- A visible tab holds 1 connection for the status stream, and 1 more on a page with its own stream: the board, the lobby, the chat. A hidden tab holds none.
+- So the limit is reached with 3 visible windows on such pages, or 6 on other pages, in one browser. Tabs in the background don't count.
+- HTTP/2 and HTTP/3 have no such limit: all requests share one connection. The server itself speaks only HTTP/1.1, so they come from the TLS proxy in front of it. Production must have one that serves HTTP/2: Caddy and Cloudflare do by default, nginx needs `http2 on;`.
+- To check a deployment, open the browser's devtools, Network tab, and enable the Protocol column: the page and its `/next/.../stream` requests must say `h2` or `h3`.
+- The dev stack and a server port opened without a proxy are HTTP/1.1, so the limit applies there.
 
 ### Add browser behaviour
 

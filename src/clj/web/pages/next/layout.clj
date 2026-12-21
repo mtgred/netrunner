@@ -9,7 +9,6 @@
    [cheshire.core :as json]
    [clojure.java.io :as io]
    [hiccup2.core :as h]
-   [jinteki.i18n :refer [tr]]
    [jinteki.settings :refer [zoom-default zoom-max zoom-min zoom-step]]
    [ring.middleware.anti-forgery :as anti-forgery]
    [views.auth-menu :refer [auth-menu forgot-form login-form register-form]]
@@ -25,18 +24,6 @@
   (if (= "dev" server-mode)
     "/css/netrunner.css"
     (str "/css/netrunner.css?v=" @frontend-version)))
-
-(defn event-toast
-  "The toast of an event the websocket sends a user, as the SPA shows it, if it has one: the args
-  of ds/toast."
-  [[id data]]
-  (case id
-    :lobby/toast [(:type data)
-                  (let [{:keys [message]} data] (if (keyword? message) (tr [message]) message))
-                  {:time-out 30000 :close-button true}]
-    :lobby/timeout ["error" (tr [:lobby_closed-msg "Game lobby closed due to inactivity"])
-                    {:time-out 0 :close-button true}]
-    nil))
 
 (defn modal
   "A Bootstrap modal with content, as reagent-modals shows it. A click outside it or Escape runs
@@ -116,9 +103,7 @@
                  [:div#main
                   [:div.item content]]])]
              [:div#toast-container.toast-card {:data-ignore-morph ""} (some->> toast (apply ds/toast) expand)]
-             ;; /play has the lobby's or the game's stream. This one closes in a hidden tab, to keep
-             ;; within the browser's 6 connections to a site over HTTP/1.1.
-             (when (and user (not= "/play" route))
+             (when user
                (ds/connect "/next/status/stream"))
              [:script {:src "https://code.jquery.com/jquery-2.1.1.min.js"}]
              [:script {:src "https://maxcdn.bootstrapcdn.com/bootstrap/3.2.0/js/bootstrap.min.js"}]]]))))))
