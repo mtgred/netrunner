@@ -128,6 +128,7 @@
             ;; The board. A signed-out visitor can watch a replay.
             ["/next/game/stream" {:get #'game/stream-handler :middleware [wrap-replay-viewer auth/wrap-authentication-required]}]
             ["/next/game" {:middleware [wrap-replay-viewer wrap-anti-forgery auth/wrap-authentication-required]}
+             ["/heartbeat" {:post #'game/heartbeat-handler}]
              ["/say" {:post #'game/say-handler}]
              ["/action" {:post #'game/action-handler}]
              ["/card" {:post #'game/card-handler}]

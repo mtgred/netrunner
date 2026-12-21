@@ -160,3 +160,22 @@
       (ws/chsk-send! "announce-test" [:lobby/toast {:message "Restart soon" :type "warning"}])
       (is (some #(re-find #"Restart soon" %) @sent))
       (finally (swap! @#'game/streams dissoc "announce-test")))))
+
+(deftest heartbeats-keep-the-user-in-their-game
+  (let [left (atom [])
+        request {:user {:username "heartbeat-test"}}]
+    (with-redefs-fn {#'game/leave-after-ms 300
+                     #'ws/connected-uids (constantly nil)
+                     #'ws/event-msg-handler (fn [{:keys [id uid]}] (swap! left conj [id uid]))}
+      (fn []
+        (is (not (game/present? "heartbeat-test")))
+        (is (= {:status 204} (game/heartbeat-handler request)))
+        (is (game/present? "heartbeat-test"))
+        (Thread/sleep 200)
+        (game/heartbeat-handler request)
+        (Thread/sleep 200)
+        (is (game/present? "heartbeat-test") "the first heartbeat is too old, the second is not")
+        (is (empty? @left))
+        (Thread/sleep 400)
+        (is (not (game/present? "heartbeat-test")))
+        (is (= [[:chsk/uidport-close "heartbeat-test"]] @left) "they leave once")))))

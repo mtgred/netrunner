@@ -3,8 +3,9 @@
   morphs it after every game update. The log is left out of the morph: new lines are appended.
   Commands go to the websocket's handlers through POSTs. Each viewer's page state, like their open
   card menu, is kept here.
-  An open stream keeps the user in the game, as the websocket does: they leave when neither is
-  back within leave-after-ms."
+  The page's heartbeats keep the user in the game, as the websocket does: they leave after
+  leave-after-ms without one. The stream is no sign of life, since it closes while its tab is
+  hidden."
   (:require
    [cheshire.core :as json]
    [clojure.core.async :as async]
@@ -761,29 +762,36 @@
   [{:keys [players spectators] :as lobby}]
   (push-to! lobby (keep :uid (concat players spectators))))
 
-(def ^:private leave-after-ms 60000)
+(def ^:private heartbeat-s 30)
 
-(defonce ^:private gone (atom {}))
+(def ^:private leave-after-ms
+  "Above a minute, which is how far apart a browser can space the timers of a hidden tab."
+  150000)
 
-(defn streaming?
-  "Whether the user has their game open in an MPA page."
+(defonce ^:private heartbeats (atom {}))
+
+(defn present?
+  "Whether the user has the board open in a /next page: it sent a heartbeat within leave-after-ms."
   [username]
-  (boolean (seq (get @streams username))))
+  (contains? @heartbeats username))
 
-(defn- leave-later!
-  "Leaves the user's game as the websocket's close does, unless they have a stream or the websocket
-  again in leave-after-ms. Without a stream, their replay ends too."
-  [request username]
-  (let [token (Object.)]
-    (swap! gone assoc username token)
+(defn heartbeat-handler
+  "The board page's sign of life, every heartbeat-s, also from a hidden tab. After leave-after-ms
+  without one the user's replay ends, and they leave their game as the websocket's close does,
+  unless they have the websocket."
+  [{{:keys [username]} :user :as request}]
+  (let [beat (Object.)
+        last? #(identical? beat (get % username))]
+    (swap! heartbeats assoc username beat)
     (async/go
       (async/<! (async/timeout leave-after-ms))
-      (when (and (identical? token (get @gone username))
-                 (not (streaming? username)))
-        (replay/end! username)
-        (when-not (contains? (set (ws/connected-uids)) username)
-          (swap! gone dissoc username)
-          (ws/event-msg-handler {:id :chsk/uidport-close :uid username :ring-req request}))))))
+      (let [[before] (swap-vals! heartbeats #(cond-> % (last? %) (dissoc username)))]
+        (when (last? before)
+          (replay/end! username)
+          (when-not (contains? (set (ws/connected-uids)) username)
+            (ws/event-msg-handler {:id :chsk/uidport-close :uid username
+                                   :ring-req (select-keys request [:user :system/db])}))))))
+  {:status 204})
 
 (swap! ws/stream-uids assoc ::streams #(keys @streams))
 
@@ -800,7 +808,6 @@
   (ds/stream
     request streams {:viewer viewer}
     {:on-open (fn [sse]
-                (swap! gone dissoc (:username viewer))
                 (when-let [{:keys [lobby] :as game} (user-game viewer)]
                   (let [send #(try
                                 (send-stream! (:username viewer) sse game (some-> (:state lobby) diffs/public-states))
@@ -808,10 +815,7 @@
                                   (timbre/error e "next game stream open failed")))]
                     (if lobby
                       (lobby/game-thread lobby (send))
-                      (send)))))
-     :on-close (fn [_]
-                 (when-not (streaming? (:username viewer))
-                   (leave-later! request (:username viewer))))}))
+                      (send)))))}))
 
 (defn action-handler
   "A game command, as EDN in a, see post-action."
@@ -1067,5 +1071,6 @@
      (let [states (some-> (get-in game [:lobby :state]) diffs/public-states)
            view (game-view viewer game states)]
        (render view (get-in view [:gs :log])))
-     (ds/connect "/next/game/stream" {:when-hidden true})]
+     (ds/connect "/next/game/stream")
+     [:div {(keyword (str "data-on-interval__duration." heartbeat-s "s.leading")) (ds/post "/next/game/heartbeat")}]]
     (next-lobby/content (cond-> request (:anonymous viewer) (dissoc :user)))))
