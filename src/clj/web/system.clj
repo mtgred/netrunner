@@ -32,6 +32,7 @@
    [web.lobby :as lobby]
    [web.logs :refer [timbre-init!]]
    [web.mongodb :as mongodb]
+   [web.pages.next.status :as next-status]
    [web.telemetry]
    [web.utils :refer [tick]]
    [web.versions :refer [banned-msg cards-version frontend-version]]
@@ -98,7 +99,8 @@
 
 (defmethod ig/init-key :web/lobby [_ {:keys [interval mongo time-inactive]}]
   (let [db (:db mongo)]
-    [(tick #(lobby/clear-inactive-lobbies db time-inactive) interval)]))
+    [(tick #(lobby/clear-inactive-lobbies db time-inactive) interval)
+     (tick next-status/push-stale! 1000)]))
 
 (defmethod ig/halt-key! :web/lobby [_ futures]
   (run! future-cancel futures))

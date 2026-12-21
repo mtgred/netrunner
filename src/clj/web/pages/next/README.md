@@ -194,7 +194,7 @@ Then send to the streams when something happens:
 - A stream closes while its tab is hidden, and opens again when it shows. So what a user can see is up to date, a hidden tab holds no connection, and nothing reaches a hidden tab: no sound, no toast. Send the whole page in `:on-open`.
 - A stream keeps no record of what it sent. For an event that the state holds, like a game's toasts and sounds, render an element with the event's id and a `data-init`: it runs once, when the element comes into the page, and a tab that was hidden gets it when it shows again. See `game-toasts` and `game-sounds` in `game.clj`.
 - A page load closes the stream and the next page opens a new one. A closed stream does not mean that the user left. The board page says that it is there with a request every 30 seconds: see `heartbeat-handler` in `game.clj`.
-- Every page of a signed-in user already has the status stream, from the layout: it keeps the top bar up to date, and shows the toasts and plays the lobby sounds of site events (`status.clj`). A page's own stream sends only what is in `#main`.
+- Every page of a signed-in user already has the status stream, from the layout: it keeps the top bar up to date, a second late at most for the game count, and shows the toasts and plays the lobby sounds of site events (`status.clj`). A page's own stream sends only what is in `#main`.
 - Don't add a stream for what a handler's answer can do: see the connection limit below.
 
 ### The 6 connection limit

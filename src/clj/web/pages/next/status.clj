@@ -12,6 +12,7 @@
    [web.app-state :as app-state]
    [web.lobby :as lobby]
    [web.pages.next.ds :as ds]
+   [web.pages.next.html :refer [html]]
    [web.pages.next.replay :as replay]
    [web.ws :as ws]))
 
@@ -56,10 +57,16 @@
 
 (defonce ^:private streams (atom {}))
 
-(defn- send-status! [sse viewer]
+(defn- send-status!
+  "Sends the stream the viewer's top bar, unless it's the one the stream has."
+  [sse {:keys [username] :as viewer}]
   (locking sse
     (in-language viewer
-      (ds/send! sse {:patch (status-bar viewer (app-state/uid->lobby (:username viewer)))}))))
+      (let [bar (status-bar viewer (app-state/uid->lobby username))
+            sent (str (html bar))]
+        (when (not= sent (get-in @streams [username sse :sent]))
+          (swap! streams #(cond-> % (get-in % [username sse]) (assoc-in [username sse :sent] sent)))
+          (ds/send! sse {:patch bar}))))))
 
 (defn- push-to!
   "Sends the top bar to the status streams of usernames."
@@ -106,7 +113,17 @@
                                ;; Each stream has the settings of its device.
                                :script (when (get-in viewer [:options :lobby-sounds] true) sound)})))))))))
 
-(swap! lobby/on-broadcast assoc ::streams #(push-to! (keys @streams)))
+(defonce ^:private stale? (atom false))
+
+(swap! lobby/on-broadcast assoc ::streams #(reset! stale? true))
+
+(defn push-stale!
+  "Sends the top bar to every status stream, if the lobby list was broadcast since the last call.
+  The system calls it every second: a busy lobby broadcasts many times a second, and a game count
+  can be a second late."
+  []
+  (when (compare-and-set! stale? true false)
+    (push-to! (keys @streams))))
 
 (swap! ws/stream-uids assoc ::streams #(keys @streams))
 
