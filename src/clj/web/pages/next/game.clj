@@ -17,7 +17,7 @@
    [jinteki.cards :as cards]
    [jinteki.i18n :as i18n :refer [in-language tr tr-element tr-span]]
    [jinteki.settings :as settings]
-   [jinteki.sounds :refer [new-sounds pick-sound]]
+   [jinteki.sounds :refer [pick-sound]]
    [taoensso.timbre :as timbre]
    [views.gameboard.board :refer [board]]
    [views.gameboard.boxes :refer [decks-box start-box win-box]]
@@ -507,9 +507,14 @@
 (defn- replay-on
   "Handler attrs for the replay's elements, else the board's on. A signed-out viewer is asked to
   log in to start a game, as the SPA's authenticated does."
-  [on {:keys [notes-at]} viewer]
+  [on {:keys [notes-at] {:keys [n]} :status} viewer]
   (fn [element & args]
-    (let [[arg] args]
+    (let [[arg] args
+          ;; A step's notes field is the browser's while the step shows: the next step has its own.
+          notes-field (fn [field]
+                        {:id (str "notes-" (name field) "-" n)
+                         :data-ignore-morph ""
+                         :data-on:input__debounce.300ms (post-replay {:action :notes :at notes-at :field field :text (ds/js "el.value")})})]
       (case (if (and (:anonymous viewer) (= :start-new-game element)) :login element)
         :login {:data-on:click "@login()"}
         :timeline {:data-init "@timeline()"}
@@ -519,11 +524,8 @@
          :refresh-annotations :publish-annotations :clear-annotations)
         {:data-on:click (post-replay {:action element})}
         :start-new-game {:data-on:click (ds/post "/next/game/replay/new-game")}
-        ;; the notes typed are in signals, which the stream sets when the step changes
-        :notes-turn {:data-bind:_notes-turn ""
-                     :data-on:input__debounce.300ms (post-replay {:action :notes :at notes-at :field :turn :text (ds/js "$_notesTurn")})}
-        :notes-click {:data-bind:_notes-click ""
-                      :data-on:input__debounce.300ms (post-replay {:action :notes :at notes-at :field :click :text (ds/js "$_notesClick")})}
+        :notes-turn (notes-field :turn)
+        :notes-click (notes-field :click)
         :note-type {:data-on:click (post-replay {:action :notes :type arg})}
         (:load-annotations :delete-annotations) {:data-on:click (post-replay {:action element :i arg})}
         :annotations-file {:data-on:change "el.files[0]?.text().then(text => $_annotationsFile = text)"}
@@ -596,6 +598,7 @@
         ctx (board-ctx viewer gs page #(set-menu! username gameid (card-menus/close-menu (menu-of username gameid))))]
     {:ctx (assoc ctx
                  :on (replay-on (:on ctx) replay viewer)
+                 :notes (:notes replay)
                  :local-date (fn [ms] [:span {:data-text (str "new Date(" ms ").toLocaleDateString()")}])
                  :replay? true
                  :replay-side side
@@ -630,28 +633,6 @@
     (replay-game-view viewer replay)
     (live-game-view viewer game states)))
 
-(defn- render
-  "The viewer's board."
-  [{:keys [ctx gs lobby me-side spectate-side? page replay]}]
-  (board ctx gs me-side {:overlays [:<>
-                                    [start-box (merge ctx (select-keys page [:start-shown :op-quote?]) {:flip-start-cards? true})
-                                     gs me-side]
-                                    [decks-box (merge ctx (select-keys page [:display-decklists])) gs (:precon lobby)]
-                                    [win-box (merge ctx (select-keys page [:win-shown])) gs]
-                                    (key-handlers gs (boolean (:menu-source ctx)))
-                                    (when replay replay-keys)]
-                         :right-pane (right-pane ctx lobby (:log gs) page (get-in gs [:runner :identity]) replay)
-                         :timestamp (when-not replay (timestamp gs lobby))
-                         :button-pane (when (or (:not-spectator? ctx)
-                                                (and (:spectator-view-hidden? ctx) spectate-side?))
-                                        [button-pane ctx gs me-side])
-                         :bottom (when replay
-                                   [:div.bottompane
-                                    (replay-panel ctx (:timeline replay) (:status replay)
-                                                  {:link (:link replay) :show-link? (get-in replay [:status :show-link?])})])}))
-
-(defonce ^:private streams (atom {}))
-
 (def ^:private report-url
   "The SPA's link to report a game error. The stack trace it holds is always empty there."
   (str "https://github.com/mtgred/netrunner/issues/new?body="
@@ -670,25 +651,55 @@
        options]
       [type msg options])))
 
+(defn- game-toasts
+  "The toasts the game has for the viewer. One shows when it comes into the page, by mpa.js's
+  @toastFrom, and tells the game, which then drops it, as the SPA's ack-toast does."
+  [gs]
+  (for [{:keys [id] :as t} (get-in gs [(:side gs) :toast])]
+    [:template {:id (str "game-toast-" id) :data-init (str "@toastFrom(); " (post-action "toast" {:id id}))}
+     (apply ds/toast (game-toast t))]))
+
+(defn- game-sounds
+  "The game's last sounds, for mpa.js's @gameSounds to play the ones it didn't yet. A new sound
+  gives the element a new id, so it runs again. A sound is nil when the viewer's options have none
+  for it."
+  [{:keys [sounds sounds-volume] :as options} {:keys [sfx sfx-current-id]}]
+  (when (and sounds sfx-current-id)
+    [:div {:id (str "sfx-" sfx-current-id)
+           :data-init (str "@gameSounds(" sfx-current-id ", "
+                           (json/generate-string (for [{:keys [id name]} sfx] [id (pick-sound options name nil)])) ", "
+                           (/ (double sounds-volume) 100) ")")}]))
+
+(defn- render
+  "The viewer's board."
+  [{:keys [ctx gs lobby me-side spectate-side? page replay]}]
+  (board ctx gs me-side {:overlays [:<>
+                                    [start-box (merge ctx (select-keys page [:start-shown :op-quote?]) {:flip-start-cards? true})
+                                     gs me-side]
+                                    [decks-box (merge ctx (select-keys page [:display-decklists])) gs (:precon lobby)]
+                                    [win-box (merge ctx (select-keys page [:win-shown])) gs]
+                                    (key-handlers gs (boolean (:menu-source ctx)))
+                                    (when replay replay-keys)
+                                    (game-toasts gs)
+                                    (game-sounds (:options ctx) gs)]
+                         :right-pane (right-pane ctx lobby (:log gs) page (get-in gs [:runner :identity]) replay)
+                         :timestamp (when-not replay (timestamp gs lobby))
+                         :button-pane (when (or (:not-spectator? ctx)
+                                                (and (:spectator-view-hidden? ctx) spectate-side?))
+                                        [button-pane ctx gs me-side])
+                         :bottom (when replay
+                                   [:div.bottompane
+                                    (replay-panel ctx (:timeline replay) (:status replay)
+                                                  {:link (:link replay) :show-link? (get-in replay [:status :show-link?])})])}))
+
+(defonce ^:private streams (atom {}))
+
 (defn- send-board!
-  "Morphs the board, and plays the sounds queued after sfx-id. In a replay, it sets the notes typed
-  when they are of another step than notes-at. It shows the viewer's toasts not in toast-ids.
-  Returns the last sfx id, notes-at and toast ids sent."
-  [sse viewer game states {:keys [sfx-id notes-at toast-ids]}]
-  (let [{:keys [ctx gs replay] :as view} (game-view viewer game states)
-        {:keys [sounds sounds-volume] :as options} (:options ctx)]
-    (ds/send! sse {:patch (render view) :selector "#main .gameview"})
-    (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) (new-sounds sfx-id (:sfx gs))))))]
-      (ds/send! sse {:script (ds/play-sounds picked (/ (double sounds-volume) 100))}))
-    (when (and replay (not= notes-at (:notes-at replay)))
-      (ds/send! sse {:signals {:_notesTurn (get-in replay [:notes :turn])
-                               :_notesClick (get-in replay [:notes :click])}}))
-    (let [toasts (get-in gs [(:side gs) :toast])]
-      (doseq [t toasts :when (not (contains? toast-ids (:id t)))]
-        (ds/send! sse {:toast (game-toast t)}))
-      {:sfx-id (or (:sfx-current-id gs) sfx-id)
-       :notes-at (:notes-at replay)
-       :toast-ids (set (map :id toasts))})))
+  "Morphs the viewer's board."
+  [sse viewer game states]
+  (locking sse
+    (in-language viewer
+      (ds/send! sse {:patch (render (game-view viewer game states)) :selector "#main .gameview"}))))
 
 (defn- live-game
   "The user's game, not a replay."
@@ -703,25 +714,13 @@
     (ws/event-msg-handler {:id :game/action :uid username :ring-req {:user user}
                            :?data {:gameid (:gameid lobby) :command command :args args}})))
 
-(defn- send-stream!
-  "Sends the stream its board. Locked, since pushes and the stream's open run on different threads,
-  and a lost update to what the stream has seen would repeat a sound or a toast."
-  [username sse game states]
-  (locking sse
-    (when-let [{:keys [viewer] :as stream} (get-in @streams [username sse])]
-      (let [sent (in-language viewer (send-board! sse viewer game states stream))]
-        (swap! streams #(cond-> % (get-in % [username sse]) (update-in [username sse] merge sent)))
-        ;; The game drops a toast the player saw, as the SPA's ack-toast does.
-        (doseq [id (remove (set (:toast-ids stream)) (:toast-ids sent))]
-          (action! viewer "toast" {:id id}))))))
-
 (defn- push-user!
   "Sends the user's streams their replay's board."
   [username]
   (doseq [[sse {:keys [viewer]}] (get @streams username)
           :let [game (user-game viewer)]
           :when (:replay game)]
-    (send-stream! username sse game nil)))
+    (send-board! sse viewer game nil)))
 
 (defn- push-to!
   "Sends the lobby's MPA viewers in uids their new board."
@@ -730,11 +729,11 @@
     (let [subscribed (select-keys @streams uids)]
       (when (and (seq subscribed) state @state)
         (let [states (diffs/public-states state)]
-          (doseq [[username sses] subscribed
+          (doseq [sses (vals subscribed)
                   [sse {:keys [viewer]}] sses
                   :let [game (user-game viewer)]
                   :when game]
-            (send-stream! username sse game states)))))
+            (send-board! sse viewer game states)))))
     (catch Exception e
       (timbre/error e "next game push failed"))))
 
@@ -782,7 +781,7 @@
     {:on-open (fn [sse]
                 (when-let [{:keys [lobby] :as game} (user-game viewer)]
                   (let [send #(try
-                                (send-stream! (:username viewer) sse game (some-> (:state lobby) diffs/public-states))
+                                (send-board! sse viewer game (some-> (:state lobby) diffs/public-states))
                                 (catch Exception e
                                   (timbre/error e "next game stream open failed")))]
                     (if lobby

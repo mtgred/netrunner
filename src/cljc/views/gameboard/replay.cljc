@@ -67,7 +67,8 @@
       [:button (on ctx :share-timestamp) [tr-span [:replay_share-timestamp "Share timestamp"]]]])])
 
 (defn notes-pane
-  "The textareas of the notes of this turn and click, which handlers fill, and the note types."
+  "The textareas of the notes of this turn and click, and the note types. They hold ctx's :notes,
+  its :turn and :click, else handlers fill them."
   [ctx selected-note-type]
   (letfn [(buttons [types]
             (for [icon types]
@@ -78,7 +79,8 @@
     [:div.notes
      [:div.turn [:textarea#notes-turn (merge {:placeholder (tr [:annotations_turn-placeholder "Notes for this turn"])
                                               :data-i18n-key :annotations_turn-placeholder}
-                                             (on ctx :notes-turn))]]
+                                             (on ctx :notes-turn))
+                 (:turn (:notes ctx))]]
      [:div.notes-icons
       (buttons [:none])
       [:div.notes-separator]
@@ -87,7 +89,8 @@
       (buttons [:a :b :c :d])]
      [:div.click [:textarea#notes-click (merge {:placeholder (tr [:annotations_click-placeholder "Notes for this click"])
                                                 :data-i18n-key :annotations_click-placeholder}
-                                               (on ctx :notes-click))]]]))
+                                               (on ctx :notes-click))
+                  (:click (:notes ctx))]]]))
 
 (defn notes-shared-pane
   "remote is the published annotations, each with :username, :date and :deletable. local? is

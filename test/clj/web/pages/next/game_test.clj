@@ -5,7 +5,8 @@
    [game.core :as core]
    [game.core.diffs :as diffs]
    [game.core.prompts :as prompts]
-   [game.core.toasts :refer [toast]]
+   [game.core.say :refer [play-sfx]]
+   [game.core.toasts :refer [ack-toast toast]]
    [game.test-framework :as tf]
    [views.gameboard.card-menus :as card-menus]
    [web.pages.next.game :as game]
@@ -123,39 +124,44 @@
           (act! {:action :notes :at at :field :click :text "late"})
           (act! {:action :jump :n 1})
           (is (= "a click" (get-in (replay/view session) [:notes :click])))))
+      (testing "each step has its own notes fields, with its notes in them"
+        (let [html #(html/html (#'game/render (#'game/game-view viewer {:replay session} nil)))]
+          (is (re-find #"<textarea[^>]*id=\"notes-click-1\"[^>]*>a click</textarea>" (html)))
+          (is (re-find #"<textarea[^>]*data-ignore-morph[^>]*id=\"notes-turn-1\"|<textarea[^>]*id=\"notes-turn-1\"[^>]*data-ignore-morph" (html)))
+          (act! {:action :jump :n 2})
+          (is (re-find #"<textarea[^>]*id=\"notes-click-2\"[^>]*></textarea>" (html)))))
       (finally (replay/end! (:username viewer))))))
 
-(deftest game-toasts-show-once
-  (let [state (doto (new-game nil) (toast :corp "Pause please" "info" {:time-out 5000 :close-button true}))
-        sent (atom [])
-        send! #(#'game/send-board! (recording-sse sent) {:_id "corp" :username "Test Corp"}
-                                   {:lobby {:gameid :toasts} :state-key :corp-state} (diffs/public-states state) %)
-        toasts #(filter (fn [line] (re-find #"toast-container" line)) @sent)
-        first-send (send! {})]
-    (is (= 1 (count (toasts))))
-    (is (re-find #"data-time-out=\"5000\".*toast-close-button.*Pause please" (first (toasts))))
-    (send! first-send)
-    (is (= 1 (count (toasts))) "a toast the stream sent doesn't show again")))
+(def ^:private corp {:_id "corp" :username "Test Corp"})
 
-(deftest game-toasts-are-acknowledged-once
-  (let [state (doto (new-game nil) (toast :corp "Pause please" "info"))
-        sse (recording-sse (atom []))
-        viewer {:_id "corp" :username "toast-ack"}
-        game {:lobby {:gameid :toast-ack} :state-key :corp-state}
-        acks (atom [])]
-    (swap! @#'game/streams assoc-in ["toast-ack" sse] {:viewer viewer})
-    (try
-      (with-redefs [game/action! (fn [_ command args] (swap! acks conj [command args]))]
-        (#'game/send-stream! "toast-ack" sse game (diffs/public-states state))
-        (#'game/send-stream! "toast-ack" sse game (diffs/public-states state)))
-      (is (= [["toast" {:id (get-in @state [:corp :toast 0 :id])}]] @acks))
-      (finally (swap! @#'game/streams dissoc "toast-ack")))))
+(deftest the-board-has-the-viewers-toasts
+  (let [state (doto (new-game nil) (toast :corp "Pause please" "info" {:time-out 5000 :close-button true}))
+        id (get-in @state [:corp :toast 0 :id])
+        html #(:html (board :toasts {:state state} %1 %2))]
+    (is (re-find (re-pattern (str "<template[^>]*id=\"game-toast-" id "\".*data-time-out=\"5000\".*toast-close-button.*Pause please.*</template>"))
+                 (html :corp-state corp)))
+    (is (not (re-find #"game-toast-" (html :runner-state {:_id "runner" :username "Test Runner"}))))
+    (ack-toast state :corp {:id id})
+    (is (not (re-find #"game-toast-" (html :corp-state corp))) "none once the browser told the game that it showed")))
+
+(deftest the-board-has-the-queued-sounds
+  (let [state (new-game nil)
+        html #(:html (board :sounds {:state state} :corp-state (assoc corp :options %)))
+        options {:sounds true :sounds-volume 50}]
+    (is (re-find #"@gameSounds\(0, \[\], 0.5\)\" id=\"sfx-0\"" (html options)))
+    (doseq [sound ["click-card" "bling-8" "pulse"]]
+      (play-sfx state nil sound))
+    (is (re-find #"@gameSounds\(3, \[\[3,&quot;rez-ice&quot;\],\[2,null\],\[1,&quot;click-card&quot;\]\], 0.5\)\" id=\"sfx-3\"" (html options))
+        "newest first, each as the viewer's options have it")
+    (is (re-find #"\[3,&quot;pulse&quot;\]" (html (assoc options :bespoke-sounds {:harmonics true}))))
+    (is (not (re-find #"id=\"sfx-" (html (assoc options :sounds false)))))))
 
 (deftest board-streams-leave-the-top-bar-to-the-status-stream
   (let [sent (atom [])]
-    (#'game/send-board! (recording-sse sent) {:_id "corp" :username "Test Corp"}
-                        {:lobby {:gameid :top-bar} :state-key :corp-state} (diffs/public-states (new-game nil)) {})
-    (is (some #(re-find #"gameview" %) @sent))
+    (#'game/send-board! (recording-sse sent) corp {:lobby {:gameid :top-bar} :state-key :corp-state}
+                        (diffs/public-states (doto (new-game nil) (toast :corp "Pause please" "info"))))
+    (is (= 1 (count @sent)) "the board alone, with its toasts and sounds in it")
+    (is (re-find #"gameview" (first @sent)))
     (is (not-any? #(re-find #"id=\"status\"" %) @sent))))
 
 (deftest heartbeats-keep-the-user-in-their-game
@@ -180,11 +186,11 @@
 (deftest every-board-has-its-whole-log
   (let [state (new-game nil)
         sent (atom [])
-        send! #(#'game/send-board! (recording-sse sent) {:_id "corp" :username "Test Corp"}
-                                   {:lobby {:gameid :log} :state-key :corp-state} (diffs/public-states state) %)
-        first-send (send! {})]
+        send! #(#'game/send-board! (recording-sse sent) corp {:lobby {:gameid :log} :state-key :corp-state}
+                                   (diffs/public-states state))]
+    (send!)
     (core/system-msg state :corp "says a new line")
-    (send! first-send)
+    (send!)
     (is (= 2 (count (filter #(re-find #"gameview" %) @sent))))
     (is (re-find #"says a new line" (last (filter #(re-find #"gameview" %) @sent))))
     (is (not-any? #(re-find #"selector #log-messages" %) @sent) "no lines sent on their own")))
