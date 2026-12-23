@@ -3,6 +3,7 @@
    [goog.events :as events]
    [goog.history.EventType :as EventType]
    [nr.appstate :refer [app-state]]
+   [nr.path :refer [path]]
    [nr.routes :as routes]
    [views.navbar :as view])
   (:import
@@ -20,4 +21,4 @@
 
 
 (defn navbar []
-  [view/navbar @app-state (:path @routes/current-view) identity])
+  [view/navbar @app-state (:path @routes/current-view) path])

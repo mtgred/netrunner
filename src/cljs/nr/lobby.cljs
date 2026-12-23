@@ -12,6 +12,7 @@
     [nr.gameboard.actions :refer [leave-game!]]
     [nr.gameboard.state :refer [game-state]]
     [nr.new-game :refer [create-new-game]]
+    [nr.path :refer [path]]
     [nr.password-game :refer [password-game]]
     [nr.pending-game :refer [pending-game]]
     [nr.replay-game :refer [start-replay-div]]
@@ -186,7 +187,7 @@
         b (when b-match (js/parseInt (nth b-match 1)))]
     (when replay-id
       ; remove query parameters from url
-      (.replaceState (.-history js/window) {} "" "/play")
+      (.replaceState (.-history js/window) {} "" (path "/play"))
       (if bug-report?
         (start-shared-replay s replay-id {:bug (or b 0)})
         (if (and n d)

@@ -9,6 +9,7 @@
     [nr.gameboard.state :refer [game-state last-state replay-side]]
     [nr.local-storage :as ls]
     [nr.new-game :refer [create-game]]
+    [nr.path :refer [origin]]
     [nr.utils :refer [tr-non-game-toast]]
     [nr.ws :as ws]
     [reagent.core :as r]
@@ -163,7 +164,7 @@
        [replay-view/replay-panel panel-ctx @replay-timeline @replay-status
         {:link (when (and (not= "local-replay" (:gameid @game-state))
                           (:replay-shared @game-state))
-                 (generate-replay-link (.-origin (.-location js/window))))
+                 (generate-replay-link origin))
          :show-link? @show-replay-link}])}))
 
 (defn get-remote-annotations [gameid]

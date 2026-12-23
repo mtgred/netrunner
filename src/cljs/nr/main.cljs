@@ -3,6 +3,7 @@
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [auth-forms auth-menu]]
    [nr.navbar :refer [navbar navigate]]
+   [nr.path :refer [path]]
    [nr.routes :as routes]
    [nr.status-bar :refer [status]]
    [nr.ws :refer [start-router!]]
@@ -30,7 +31,7 @@
               rid (get-server-data "replay-id")]
           (swap! app-state assoc :app-version ver :replay-id rid)
           (when rid
-            (navigate "/play"))))
+            (navigate (path "/play")))))
       :reagent-render
       (fn []
         [:div#main

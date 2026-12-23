@@ -52,16 +52,16 @@
                 (:ismoderator (:user %)))}])
 
 (defn navbar
-  [state current-route href]
+  [state current-path path]
   [:ul
    (doall
      (for [[idx {:keys [title cls route show?]}] (map-indexed vector navbar-links)]
        (when (or (not show?)
                  (show? state))
-         [:li {:class (if (= current-route route) "active" "")
+         [:li {:class (if (= current-path (path route)) "active" "")
                :id (str cls "-nav")
                :key (tr title)
                ; :on-click #(.setToken history route)
                :data-target "#main"
                :data-slide-to idx}
-          [:a {:href (href route)} [tr-span title]]])))])
+          [:a {:href (path route)} [tr-span title]]])))])

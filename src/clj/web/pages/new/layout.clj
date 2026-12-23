@@ -93,7 +93,7 @@
                                      :data-csrf-token (force anti-forgery/*anti-forgery-token*)}]
              [:div#main-content
               [:nav.topnav.blue-shade
-               [:div#left-menu [navbar {:user user} route path]]
+               [:div#left-menu [navbar {:user user} (path route) path]]
                [:div#right-menu [auth-menu user {:href path :on auth-on}]]
                (status-bar request)]
               [:div#auth-forms

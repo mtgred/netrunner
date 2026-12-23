@@ -251,7 +251,7 @@
              :content [:ul
                         [:p "Alternative art cards are enabled for " [:a {:href "#donations"} "donors"] " and "
                          [:a {:href "#devs"} "developers"] " of the site. If you belong to one of the aforementioned groups and you feel like you should have them enabled, "
-                         "but you don't, " [:a {:href "/about"} "contact us"] "."]]})}
+                         "but you don't, " [:a {:href "about"} "contact us"] "."]]})}
     {:id "troubleshooting"
      :title "Troubleshooting"
      :sub (list
@@ -297,7 +297,7 @@
             {:id "donations"
              :title "How can I make a donation?"
              :content [:ul
-                        [:p "Donation info can be found on the " [:a {:href "/about"} "About"] " page."]]}
+                        [:p "Donation info can be found on the " [:a {:href "about"} "About"] " page."]]}
             {:id "devs"
              :title "How can I help with the coding/webdesign?"
              :content [:ul [:p "Visit the project page on " [:a {:href "https://github.com/mtgred/netrunner/" :target "_blank"} "GitHub"] " and fork "

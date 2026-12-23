@@ -33,8 +33,14 @@
 (def paths ["" "chat" "cards" "deckbuilder" "play" "help" "account" "stats" "about" "tournament" "admin" "users" "prizes"])
 
 (defn spa-routes []
-  (ring/router
-    (mapv (fn [path] [(str "/" path) {:get pages/index-page :middleware [wrap-anti-forgery]}]) paths)))
+  (let [pages (mapv (fn [path] [(str "/" path) {:get pages/index-page}]) paths)]
+    (ring/router
+      ["" {:middleware [wrap-anti-forgery]}
+       pages
+       ["/old"
+        pages
+        ["/replay/:gameid" {:get #'stats/replay-handler}]
+        ["/bug-report/:bugid" {:get #'stats/replay-handler}]]])))
 
 (comment
   ((ring/ring-handler (spa-routes)) {:request-method :get :uri "/"})

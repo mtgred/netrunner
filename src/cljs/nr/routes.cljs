@@ -11,6 +11,7 @@
    [nr.help :refer [help]]
    [views.landing :refer [landing]]
    [nr.lobby :refer [game-lobby]]
+   [nr.path :refer [path]]
    [nr.stats :refer [stats]]
    [nr.tournament :refer [tournament]]
    [nr.prizes :refer [prizes]]
@@ -64,7 +65,8 @@
      ["/users" {:name :nav/users
                 :view users}]
      ["/landing" {:name :nav/landing
-                   :view landing}]]))
+                   :view landing}]]
+    {:path (path "")}))
 
 (defn init-routes!
   "Start the routing"

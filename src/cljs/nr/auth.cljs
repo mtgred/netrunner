@@ -5,6 +5,7 @@
    [nr.ajax :refer [GET POST]]
    [nr.appstate :refer [app-state]]
    [nr.local-storage :as ls]
+   [nr.path :refer [path]]
    [reagent.core :as r]
    [views.auth-menu :as view]
    [views.utils :refer [valid-email?]]))
@@ -80,7 +81,7 @@
     [view (form-ctx s) (:flash-message @s)]))
 
 (def ^:private menu-ctx
-  {:href identity
+  {:href path
    :on (fn [element]
          (case element
            :logout {:on-click handle-logout}

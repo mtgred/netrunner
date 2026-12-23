@@ -2,6 +2,8 @@
 
 The same pages as the SPA, rendered to HTML on the server. A click sends Clojure data to a handler, the handler answers with the page as it is now, and [Datastar](https://data-star.dev), a small JS library, changes what differs in the browser. The browser has no copy of the server's state, so there is nothing to keep in sync.
 
+`/new` is always these pages, and `/old` always the SPA. The root is the SPA for now.
+
 As long as the SPA is there, it is the reference: a page here looks and works the same, except where the nicer thing is also the easier one to build.
 
 Files named without a folder are in this one.

@@ -6,6 +6,7 @@
    [nr.ajax :refer [DELETE GET]]
    [nr.appstate :refer [app-state]]
    [nr.auth :refer [authenticated] :as auth]
+   [nr.path :refer [origin]]
    [nr.utils :refer [card-patterns set-scroll-top]]
    [nr.ws :as ws]
    [reagent.core :as r]
@@ -50,7 +51,7 @@
           (set-replay-shared state gameid false)))))
 
 (defn launch-replay [game]
-  (set! (.-location js/window) (view/replay-link (.-origin (.-location js/window)) game)))
+  (set! (.-location js/window) (view/replay-link origin game)))
 
 (defn clear-user-stats []
   (authenticated
@@ -93,4 +94,4 @@
                                  :stats (:stats @app-state)
                                  :card-patterns (card-patterns)
                                  :all-cards @all-cards
-                                 :origin (.-origin (.-location js/window))})]))
+                                 :origin origin})]))
