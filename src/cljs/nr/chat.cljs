@@ -291,6 +291,4 @@
             (swap! s assoc :zoom card))))
 
     (fn []
-      [:div.container
-       [:div.home-bg]
-       [chat s curr-msg old]])))
+      [chat s curr-msg old])))
