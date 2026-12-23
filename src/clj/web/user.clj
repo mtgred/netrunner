@@ -2,6 +2,7 @@
   (:require
    [cljc.java-time.instant :as inst]
    [crypto.password.bcrypt :as password]
+   [jinteki.utils :refer [superuser?]]
    [web.utils :refer [md5]]))
 
 (def user-keys
@@ -44,6 +45,11 @@
   [user]
   (when (and user (not (:banned user)))
     user))
+
+(defn staff?
+  "Whether the user is an active moderator or admin."
+  [user]
+  (and (active-user? user) (superuser? user)))
 
 (defn visible-to-user
   "Returns true if user has not blocked other and other has not blocked user"

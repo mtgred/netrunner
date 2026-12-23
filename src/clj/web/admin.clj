@@ -7,7 +7,7 @@
    [monger.result :refer [acknowledged? updated-existing?]]
    [web.app-state :as app-state]
    [web.mongodb :refer [->object-id]]
-   [web.user :refer [active-user?]]
+   [web.user :refer [active-user? staff?]]
    [web.utils :refer [response]]
    [web.versions :refer [frontend-version banned-msg]]
    [web.ws :as ws]))
@@ -89,10 +89,6 @@
    :specials :special
    :tos :tournament-organizer
    :banned :banned})
-
-(defn- staff? [user]
-  (and (active-user? user)
-       (or (:ismoderator user) (:isadmin user))))
 
 (defn edit-user!
   "Adds or removes, by :action, the :user-type of :username, as user. Returns {:success data} with

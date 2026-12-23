@@ -9,7 +9,7 @@
    [monger.operators :refer :all]
    [monger.result :refer [acknowledged?]]
    [org.httpkit.client :as http]
-   [web.user :refer [active-user?]]
+   [web.user :refer [staff?]]
    [web.mongodb :refer [find-maps-case-insensitive]]
    [web.stats :refer [fetch-elapsed]]
    [web.utils :refer [response]]
@@ -18,14 +18,10 @@
 (defn auth [_]
   (response 200 {:message "ok"}))
 
-(defn- allowed? [user]
-  (and (active-user? user)
-       (or (:ismoderator user) (:isadmin user))))
-
 (defn load-user
   "The prizes of username, for user to edit: {:success {:_id :username :prizes}} or {:error text}."
   [db user username]
-  (if (allowed? user)
+  (if (staff? user)
     (if-let [user (mc/find-one-as-map db "users" {:username username} [:_id :username :options])]
       (let [user (dissoc (assoc user :prizes (-> user :options :prizes)) :options)]
         {:success (update user :_id str)})
@@ -35,7 +31,7 @@
 (defn update-user!
   "Sets the prizes of username, as user. Returns {:success text} or {:error text}."
   [db user username prizes]
-  (if (allowed? user)
+  (if (staff? user)
     (if-let [user (mc/find-one-as-map db "users" {:username username} [:_id :username :options])]
       (let [new-options (assoc (:options user) :prizes prizes)]
         (if (acknowledged? (mc/update db "users"
