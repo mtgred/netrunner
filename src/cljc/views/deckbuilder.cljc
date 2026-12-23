@@ -15,14 +15,14 @@
   (:require
    [jinteki.decklist :as decklist :refer [format-status no-inf-cost?]]
    [jinteki.i18n :refer [tr tr-data tr-element tr-faction tr-format tr-side tr-sort-order tr-span tr-type]]
-   [jinteki.utils :refer [INFINITY buildable-format->slug constructed-format? faction-label slug->buildable-format]]
+   [jinteki.utils :refer [INFINITY buildable-format->slug constructed-format? faction-label safe-divide
+                          slug->buildable-format]]
    [jinteki.validator :as validator]
    [views.cardbrowser :refer [factions image-url]]
    [views.deck-status :refer [deck-status-span]]
    [views.lobby :refer [cond-button]]
    [views.utils :refer [alliance-dots banned-span deck-name deck-points-card-span default-deck? dots-html
-                        influence-dot influence-dots mdy-date on render-message restricted-span
-                        safe-divide]]))
+                        influence-dot influence-dots mdy-date on render-message restricted-span]]))
 
 (defn deck-stats-line [db deck]
   (when (and (:stats deck) (not= "none" (get-in db [:options :deckstats])))

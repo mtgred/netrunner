@@ -29,11 +29,6 @@
     (and (string? email)
          (re-matches pattern (str/lower-case email)))))
 
-(defn safe-divide
-  "Divide two numbers iff the second number is positive"
-  [num1 num2]
-  (if (pos? num2) (/ (double num1) (double num2)) 0.0))
-
 (defn notnum->zero
   "A positive number as it is, anything else as zero."
   [input]

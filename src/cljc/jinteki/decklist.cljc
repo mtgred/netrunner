@@ -5,10 +5,8 @@
    [clojure.string :as str]
    [jinteki.cards :refer [all-cards]]
    [jinteki.i18n :refer [tr tr-data]]
-   [jinteki.utils :refer [INFINITY buildable-format->slug str->int]]
-   [jinteki.validator :as validator]
-   [views.cardbrowser :refer [filter-title]]
-   [views.utils :refer [safe-divide]]))
+   [jinteki.utils :refer [INFINITY buildable-format->slug safe-divide str->int]]
+   [jinteki.validator :as validator]))
 
 (defn- format-status-impl
   [format card]
@@ -34,6 +32,15 @@
     (if (not-empty non-rotated)
       (first non-rotated)
       (first cards))))
+
+(defn filter-title [query cards]
+  (if (empty? query)
+    cards
+    (let [lcquery (str/lower-case query)]
+      (filter #(or (str/includes? (str/lower-case (:title %)) lcquery)
+                   (str/includes? (str/lower-case (tr-data :title %)) lcquery)
+                   (str/includes? (:normalizedtitle %) lcquery))
+              cards))))
 
 (defn filter-exact-title [query cards]
   (filter #(or (= (str/lower-case (:title % "")) query)

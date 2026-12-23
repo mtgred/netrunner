@@ -6,10 +6,11 @@
   (:require
    [game.replay :refer [typing-log?]]
    [jinteki.i18n :refer [tr tr-format tr-room-type tr-side]]
+   [jinteki.utils :refer [safe-divide]]
    [views.avatar :refer [avatar]]
    [views.end-of-game-stats :refer [build-game-stats]]
    [views.utils :refer [day-word-date faction-icon notnum->zero on player-highlight-class
-                        render-message render-player-highlight safe-divide]]))
+                        render-message render-player-highlight]]))
 
 (defn replay-link [origin game]
   (str origin "/replay/" (:gameid game)))

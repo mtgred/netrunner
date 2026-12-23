@@ -11,6 +11,7 @@
    [jinteki.sounds :refer [bespoke-sounds]]
    [jinteki.utils :refer [descriptions get-image-path image-or-face slug->format]]
    [views.avatar :refer [avatar]]
+   [views.cardbrowser :refer [alt-art-name]]
    [views.utils :refer [card-colors-class card-colors-custom-style iso-ish-date on valid-email?]]))
 
 (defn- tr-option
@@ -74,11 +75,6 @@
   [all-cards title]
   (when-let [card (get all-cards title)]
     (first (get-image-path (image-or-face card) :en :default :stock))))
-
-(defn alt-art-name
-  [alt-info version]
-  (let [alt (first (filter #(= (name version) (:version %)) alt-info))]
-    (get alt :name "Official")))
 
 (defn set-all-art
   "alt-arts with every card that has art in lang and res set to it, or to the official art when

@@ -14,6 +14,11 @@
   [n lo hi]
   (max lo (min hi n)))
 
+(defn safe-divide
+  "Divide two numbers iff the second number is positive"
+  [num1 num2]
+  (if (pos? num2) (/ (double num1) (double num2)) 0.0))
+
 (defn side-from-str [side-str]
   (keyword (str/lower-case side-str)))
 

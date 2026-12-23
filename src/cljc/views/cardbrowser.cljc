@@ -3,6 +3,7 @@
   state, like initial-state."
   (:require
    [clojure.string :as s]
+   [jinteki.decklist :refer [filter-title]]
    [jinteki.i18n :refer [clean-input tr tr-data tr-faction tr-format tr-set tr-side tr-type]]
    [jinteki.utils :refer [buildable-format->slug get-image-path image-or-face slug->buildable-format slugify]]
    [medley.core :refer [find-first]]
@@ -173,9 +174,9 @@
         (:rotated status) "casual"
         (:banned status) "invalid"))
 
-(defn- alt-art-name
-  [app version]
-  (let [alt (first (filter #(= (name version) (:version %)) (:alt-info app)))]
+(defn alt-art-name
+  [alt-info version]
+  (let [alt (first (filter #(= (name version) (:version %)) alt-info))]
     (get alt :name "Official")))
 
 (defn card-as-text
@@ -245,7 +246,7 @@
             (when-let [number (:number card)]
               (str pack " " number
                    (when-let [art (:art card)]
-                     (str " [" (alt-art-name app art) "]")))))]
+                     (str " [" (alt-art-name (:alt-info app) art) "]")))))]
          (when (show-alt-art? app)
            (if (selected-alt-art app card)
              [:div.selected-alt (tr [:card-browser_selected-art "Selected Alt Art"])]
@@ -298,15 +299,6 @@
     cards
     (let [fmt (keyword (get buildable-format->slug fmt))]
       (filter #(get-in % [:format fmt :legal]) cards))))
-
-(defn filter-title [query cards]
-  (if (empty? query)
-    cards
-    (let [lcquery (s/lower-case query)]
-      (filter #(or (s/includes? (s/lower-case (:title %)) lcquery)
-                   (s/includes? (s/lower-case (tr-data :title %)) lcquery)
-                   (s/includes? (:normalizedtitle %) lcquery))
-              cards))))
 
 (def sort-fields ["Faction" "Name" "Type" "Influence" "Cost" "Set number"])
 
