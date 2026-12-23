@@ -1,5 +1,5 @@
 (ns jinteki.card-backs
-  #?(:cljs (:require-macros [jinteki.prizes :refer [load-card-backs]])))
+  (#?(:clj :require :cljs :require-macros) [jinteki.prizes :refer [load-card-backs]]))
 
 (defonce base-card-backs
   {;; the traditional card backs we all like
@@ -13,8 +13,7 @@
    :ffg {:file "ffg"}
    :nsg {:file "nsg"}})
 
-#?(:cljs (load-card-backs base-card-backs card-backs)
-   :clj (def card-backs base-card-backs))
+(load-card-backs base-card-backs card-backs)
 
 (defn just-prizes []
   (into {}

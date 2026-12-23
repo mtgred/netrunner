@@ -43,6 +43,15 @@
         (is (= "Renamed" (:name deck)))
         (is (= [["Ice Wall" 1]] (map (juxt (comp :title :card) :qty) (:cards deck))))))))
 
+(deftest starter-identities
+  (doseq [[side title] {"Corp" "The Syndicate: Profit over Principle" "Runner" "The Catalyst: Convention Breaker"}
+          :let [offered? (fn [format] (some #{title} (map :title (decklist/side-identities side format))))
+                card (decklist/lookup side {:title title})]]
+    (is (offered? "system-gateway"))
+    (is (not (offered? "standard")))
+    (is (= {:banned true} (decklist/format-status "standard" card)))
+    (is (not= title (get-in (decklist/change-format {:identity card} "standard") [:identity :title])))))
+
 (deftest the-chosen-match
   (let [matches [{:title "Ice Wall"} {:title "Ice Carver"} {:title "Icebreaker"}]
         chosen #(:title (decklist/chosen-match matches %1 %2))]

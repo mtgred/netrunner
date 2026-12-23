@@ -3,14 +3,19 @@
   cards of a deck, and filtering and sorting a deck collection."
   (:require
    [clojure.string :as str]
-   [jinteki.cards :refer [all-cards]]
+   [jinteki.cards :refer [all-cards insert-starter-ids]]
    [jinteki.i18n :refer [tr tr-data]]
    [jinteki.utils :refer [INFINITY buildable-format->slug safe-divide str->int]]
    [jinteki.validator :as validator]))
 
+(defn- in-format
+  "What card has about format. The server's cards don't have the marks of the starter identities."
+  [card format]
+  (get-in (first (insert-starter-ids [card])) [:format (keyword format)]))
+
 (defn- format-status-impl
   [format card]
-  (get-in card [:format (keyword format)] "unknown"))
+  (or (in-format card format) "unknown"))
 
 (def format-status (fnil format-status-impl :standard {}))
 
@@ -219,7 +224,7 @@
 (defn legal-in-format
   [card format]
   (or (= "casual" format)
-      (get-in card [:format (keyword format) :legal])))
+      (:legal (in-format card format))))
 
 (defn side-identities [side format]
   (let [cards (->> (vals @all-cards)

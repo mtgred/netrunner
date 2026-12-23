@@ -120,9 +120,7 @@
          id (name raw-id)
          bundle (get-bundle lang)
          ;; cljs's get-translation returns nil for a missing id, the JVM's throws: fall back as cljs does
-         target-translation #?(:clj (if fallback
-                                      (try (get-translation bundle id params) (catch Exception _ nil))
-                                      (get-translation bundle id params))
+         target-translation #?(:clj (try (get-translation bundle id params) (catch Exception _ nil))
                                :cljs (get-translation bundle id params))]
      (cond
        target-translation {:translation target-translation :target-language true}
