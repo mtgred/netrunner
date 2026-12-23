@@ -273,6 +273,12 @@
        (filter-title query)
        (take 10)))
 
+(defn chosen-match
+  "The card of matches whose title is query, else the one at selected."
+  [matches query selected]
+  (or (some #(when (= query (:title %)) %) matches)
+      (nth matches selected nil)))
+
 (defn update-decklist-cards
   "cards with edit's :qty more of its :card, between 0 and the card's limit."
   [cards identity edit]
@@ -303,14 +309,17 @@
         existing-line-idx
         (update cards existing-line-idx assoc :qty new-qty)
 
-        :else
+        (pos? new-qty)
         (concat cards [{:qty new-qty
-                        :card card}])))))
+                        :card card}])
+
+        :else
+        cards))))
 
 (defn add-cards
   "deck with qty, a string, of the card titled title, or nil when qty isn't a number."
   [deck title qty]
-  (let [qty (some->> qty str/trim (re-matches #"\d{1,3}") str->int)
+  (let [qty (some->> qty str/trim (re-find #"^-?\d{1,9}") parse-long)
         card (first (filter #(= title (:title %)) (match (:identity deck) title)))
         best-card (when card (lookup (:side card) card))]
     (when (and qty best-card)

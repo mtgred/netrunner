@@ -489,7 +489,8 @@
                            :placeholder (tr [:deck-builder_import-placeholder "NRDB ID"])}
                           (on ctx :import-input))]]
    [:p.float-right
-    [cond-button [tr-span [:deck-builder_import "Import"]] (on ctx :import-submit)]
+    [:button (on ctx :import-submit)
+     [tr-span [:deck-builder_import "Import"]]]
     [:button (on ctx :modal-cancel)
      [tr-span [:deck-builder_cancel "Cancel"]]]]])
 

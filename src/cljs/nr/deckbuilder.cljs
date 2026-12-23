@@ -45,6 +45,7 @@
         decks (remove #(= (:_id deck) (:_id %)) (:decks @app-state))
         selected (or (:old-deck @s) (first decks))]
     (end-edit s)
+    (swap! s assoc :delete false)
     (load-decks decks)
     (if selected
       (set-deck-on-state s selected)
@@ -244,8 +245,8 @@
 
 (defn- handle-add [s event]
   (.preventDefault event)
-  (let [{:keys [quantity selected]} (:lookup @s)
-        card (nth (lookup-matches s) selected nil)]
+  (let [{:keys [query quantity selected]} (:lookup @s)
+        card (decklist/chosen-match (lookup-matches s) query selected)]
     (when card
       (if-let [deck (decklist/add-cards (:deck @s) (:title card) (str quantity))]
         (do (swap! s assoc :deck deck :lookup {:query "" :quantity 3 :selected 0})
@@ -285,7 +286,7 @@
                              :on-key-press #(when (= 13 (.. % -charCode))
                                               (send-import @s))
                              :on-change #(reset! s (-> % .-target .-value))}
-              :import-submit (when (seq @s) {:on-click #(send-import @s)})
+              :import-submit (if (seq @s) {:on-click #(send-import @s)} {:disabled true :class "disabled"})
               :modal-cancel {:on-click #(reagent-modals/close-modal!)}))}]))
 
 (defn- reset-deck-filters [s]

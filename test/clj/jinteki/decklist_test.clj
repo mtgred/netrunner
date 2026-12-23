@@ -33,12 +33,22 @@
     (is (= [3] (map :qty (:cards deck))) "up to the card's limit")
     (is (= [2] (map :qty (:cards (update deck :cards decklist/update-decklist-cards identity
                                          {:qty -1 :card (get-in deck [:cards 0 :card])})))))
+    (is (empty? (decklist/update-decklist-cards [] identity {:qty -1 :card (get-in deck [:cards 0 :card])}))
+        "one less of a card that is gone, after a second quick click")
     (is (nil? (decklist/add-cards deck "Hedge Fund" "x")))
+    (is (= [2] (map :qty (:cards (decklist/add-cards deck "Hedge Fund" "-1")))))
     (is (= "3 Hedge Fund" (decklist/deck->str (:cards deck))))
     (testing "text"
       (let [deck (decklist/apply-deck-string deck ";; title: Renamed\n1 Ice Wall")]
         (is (= "Renamed" (:name deck)))
         (is (= [["Ice Wall" 1]] (map (juxt (comp :title :card) :qty) (:cards deck))))))))
+
+(deftest the-chosen-match
+  (let [matches [{:title "Ice Wall"} {:title "Ice Carver"} {:title "Icebreaker"}]
+        chosen #(:title (decklist/chosen-match matches %1 %2))]
+    (is (= "Ice Carver" (chosen "ice" 1)) "the highlighted one")
+    (is (= "Icebreaker" (chosen "Icebreaker" 0)) "a whole title, wherever it is")
+    (is (nil? (chosen "ice" 9)))))
 
 (deftest sort-and-filter
   (let [decks [{:_id "a" :name "b" :date "2026-01-01T00:00:00Z" :identity {:side "Corp"} :format "standard"}
