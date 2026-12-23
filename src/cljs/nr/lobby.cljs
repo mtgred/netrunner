@@ -109,7 +109,7 @@
   [s]
   {:on (fn [element & args]
          (case element
-           :filter nil
+           (:filter :menu :game-row) nil
            :format-toggle {:on-change #(on-change-format-visibility (first args) %)}
            :format-label {:on-click #(.stopPropagation %)}
            :room {:on-click #(do (swap! s assoc :room (first args))

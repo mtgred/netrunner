@@ -1,7 +1,7 @@
 (ns views.chat
   "The chat page. state has :user, :channel, :messages of the channel, :card-patterns for their
   card names, :new-msg-count, :news and :app-version. ctx's :on handles (:channel ch),
-  :message-list, :message-body, :username, :block-menu, (:delete-msg message),
+  :message-list, :message-body, (:username message), (:block-menu message), (:delete-msg message),
   (:delete-all username), (:block username), :menu-cancel, :new-messages, :msg-form, :msg-input and
   (:msg-send disabled?)."
   (:require
@@ -27,13 +27,13 @@
      [:div.content
       [:div.name-menu
        [:span.username (merge {:class (if my-msg "" "clickable")}
-                              (on ctx :username))
+                              (on ctx :username message))
         (:username message)]
        (when-let [pronouns (:pronouns message)]
          (let [pro-str (if (= "blank" pronouns) "" (str "(" (tr-pronouns pronouns) ")"))]
            [:span.pronouns (str/lower-case pro-str)]))
        (when (and user (not my-msg))
-         [:div.panel.blue-shade.block-menu (on ctx :block-menu)
+         [:div.panel.blue-shade.block-menu (on ctx :block-menu message)
           (when (or (:isadmin user) (:ismoderator user))
             [:div (on ctx :delete-msg message)
              [tr-span [:chat_delete "Delete Message"]]])

@@ -419,17 +419,21 @@
   []
   (mapv :key (remove :sync? all-settings)))
 
+(defn supported-language
+  "A browser's language, like pt-BR, mapped to supported language or 'en' fallback"
+  [tag]
+  (let [lang (some-> tag (str/split #"-") first)]
+    (cond
+      ;; if we ever implement proper zh, fix this
+      (= lang "zh") "zh-simp"
+      (contains? valid-languages lang) lang
+      :else "en")))
+
 (defn browser-language
   "Get browser language, mapped to supported language or 'en' fallback"
   []
-  #?(:cljs
-     (let [lang (some-> js/navigator.language (str/split #"-") first)]
-       (cond
-         ;; if we ever implement proper zh, fix this
-         (= lang "zh") "zh-simp"
-         (contains? valid-languages lang) lang
-         :else "en"))
-     :clj "en"))  ; fallback for server-side
+  #?(:cljs (supported-language js/navigator.language)
+     :clj "en"))  ; the /next pages have it from the request
 
 (defn defaults
   "Returns a map of setting keys to their default values.
@@ -456,6 +460,11 @@
                 filtered)))
           {}
           all-settings))
+
+(defn with-defaults
+  "options, with the default of each setting that it lacks or has no valid value for."
+  [options]
+  (merge (defaults) (filter-valid-settings options)))
 
 (defn load-from-storage
   "Load settings from localStorage, returning only the values that exist.

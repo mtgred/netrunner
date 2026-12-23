@@ -1,8 +1,8 @@
 (ns views.pending-game
   "A lobby before its game starts, and the deck selection. room is the viewer's lobby: :user,
   :current-game, :decks and :options, which has :default-decks. ctx's :on handles :start, :leave,
-  :swap, (:swap-side side), :select-deck-open, (:select-deck deck), :chat-list, :chat-input and
-  :chat-send. A button whose handler is nil shows disabled."
+  :swap, (:swap-side side), :menu, as in views.lobby, :select-deck-open, (:select-deck deck),
+  :chat-list, :chat-input and :chat-send. A button whose handler is nil shows disabled."
   (:require
    [jinteki.i18n :refer [tr tr-element tr-element-with-embedded-content tr-side tr-span]]
    [jinteki.preconstructed :refer [matchup-by-key]]
@@ -82,7 +82,7 @@
       (if (< 1 (count players))
         [:button (on ctx :swap)
          [tr-span [:lobby_swap "Swap sides"]]]
-        [:div.dropdown
+        [:div.dropdown (on ctx :menu)
          [:button.dropdown-toggle {:data-toggle "dropdown"}
           [tr-span [:lobby_swap "Swap sides"]]
           [:b.caret]]

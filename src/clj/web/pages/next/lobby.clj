@@ -82,7 +82,7 @@
       :load-replay {:data-on:click (post-page {:replay true})}
       :start-replay {:data-on:click "@startReplay()"}
       :cancel-replay {:data-on:click (post-page {:replay false})}
-      :replay-file nil
+      (:replay-file :menu :game-row) nil
       :create {:data-on:click (ds/post "/next/lobby/create")}
       :cancel {:data-on:click (post-page {:editing false})}
       :field (let [[kind] args]

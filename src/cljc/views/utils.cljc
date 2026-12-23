@@ -51,12 +51,16 @@
 
 (def ^:private day-word-with-time-formatter (us-formatter "EEEE, MMM d, YYYY - HH:mm"))
 
+#?(:clj
+   (def ^:dynamic *time-zone*
+     "The time zone of the dates on a page that the server renders."
+     (zone/system-default)))
+
 (defn- local-date
-  "date, a zoned date time text, by formatter in the local time zone: the browser's, or the
-  server's."
+  "date, a zoned date time text, by formatter in the browser's time zone."
   [formatter date]
   (try
-    (formatter/format formatter (zdt/with-zone-same-instant (zdt/parse date) (zone/system-default)))
+    (formatter/format formatter (zdt/with-zone-same-instant (zdt/parse date) #?(:clj *time-zone* :cljs (zone/system-default))))
     (catch #?(:clj Exception :cljs js/Object) _ "dunno")))
 
 (defn mdy-date

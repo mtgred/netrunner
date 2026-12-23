@@ -1119,15 +1119,17 @@ glow-spin(prop, pct)
                 .run-card
                     transform(initial)
 
+    // --log-width and --log-top are the sizes of a /next page. The SPA sets them on each element.
     .right-pane
+        width: var(--log-width)
         position: relative
         display-flex()
         flex-direction(column)
         z-index:10
 
         .card-zoom
-            width: 220px
-            height: 307px
+            width: unquote("min(var(--log-width, 225px) - 5px, (var(--log-top, 317px) - 10px) * 300 / 418)")
+            height: unquote("min((var(--log-width, 225px) - 5px) * 418 / 300, var(--log-top, 317px) - 10px)")
             margin-top: 5px
             margin-right: 5px
             position: relative
@@ -1143,6 +1145,10 @@ glow-spin(prop, pct)
 
         .card-zoom.fade
             opacity: 1
+
+        // On /next it is in the zoom
+        .card-zoom .implementation
+            top: -5px
 
         // Card implementation div
         .implementation
@@ -1163,7 +1169,10 @@ glow-spin(prop, pct)
 
         .content-pane
             position:absolute
+            left: 0
+            top: var(--log-top)
             bottom: 0px
+            width: var(--log-width)
 
             .resize-handle
                 position: absolute

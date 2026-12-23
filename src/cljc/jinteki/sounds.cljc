@@ -47,3 +47,8 @@
                 sfx-list))
             []
             sfx)))
+
+(defn sounds-since
+  "The names of the sfx queued in state since before, an earlier state."
+  [before state]
+  (vec (new-sounds (:sfx-current-id before) (:sfx state))))

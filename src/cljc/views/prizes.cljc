@@ -1,8 +1,7 @@
 (ns views.prizes
   "Assigning tournament prizes to users, for admins and moderators. state has :user, the viewer,
   :username, typed in the load box, and :selected-user, the loaded one with their :prizes. ctx's :on
-  handles :load-form, :load-input, (:card-back k), :save. A button whose handler is nil shows
-  disabled."
+  handles :load-form, :load-input, (:card-back k) and :save."
   (:require
    [clojure.string :as str]
    [jinteki.card-backs :as card-backs]

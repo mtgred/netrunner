@@ -16,17 +16,24 @@
 
 (defn- render-message [ctx input] (utils/render-message (:card-patterns ctx) input))
 
+(defn- text-id
+  "The id of the button with text, whatever is filled in there. /next keeps the focus on a button by
+  its :id, as the SPA does by its :key. In an encounter the buttons are others than before and
+  after it, so that Enter doesn't pass it."
+  [ctx text]
+  (str "button-" (hash [(:encounter ctx) (remove map? text)])))
+
 (defn- cond-button
   "A button that is disabled, without handlers, unless enabled."
   [ctx text enabled & on-args]
   (if enabled
-    [:button (merge {:key text} (apply on ctx on-args)) text]
-    [:button.disabled {:key text} text]))
+    [:button (merge {:key text :id (text-id ctx text)} (apply on ctx on-args)) text]
+    [:button.disabled {:key text :id (text-id ctx text)} text]))
 
 (defn- checkbox-button [ctx on-text off-text on-cond & on-args]
   (if on-cond
-    [:button.on (merge {:key on-text} (apply on ctx on-args)) on-text]
-    [:button.off (merge {:key off-text} (apply on ctx on-args)) off-text]))
+    [:button.on (merge {:key on-text :id (text-id ctx on-text)} (apply on ctx on-args)) on-text]
+    [:button.off (merge {:key off-text :id (text-id ctx off-text)} (apply on ctx on-args)) off-text]))
 
 (defn- get-run-ices [gs]
   (let [server (-> (:run gs)
@@ -272,9 +279,10 @@
 
 (defn- run-div
   [ctx gs side]
-  (if (= side :corp)
-    [corp-run-div ctx gs]
-    [runner-run-div ctx gs]))
+  (let [ctx (assoc ctx :encounter (some? (:encounters gs)))]
+    (if (= side :corp)
+      [corp-run-div ctx gs]
+      [runner-run-div ctx gs])))
 
 (defn- trace-div
   [ctx {:keys [base strength player link bonus choices corp-credits runner-credits unbeatable beat-trace]}]
@@ -407,16 +415,18 @@
      :else
      (concat [(when (and (string? msg) (s/starts-with? msg "Choose a credit providing card"))
                 (doall (for [{:keys [cid title zone side]} (matching-cards gs selectable)]
-                         [:button (merge {:key cid} (on ctx :select-card {:cid cid :zone zone :side side}))
+                         [:button (merge {:key cid :id (str "select-" cid)} (on ctx :select-card {:cid cid :zone zone :side side}))
                           (render-message ctx title)])))
 
               (when offer-bad-pub?
                 ;; TODO - translate this
-                [:button (merge {:key "Bad Pub"} (on ctx :bad-pub))
+                [:button (merge {:key "Bad Pub" :id "bad-pub"} (on ctx :bad-pub))
                  (str "Bad Publicity (" offer-bad-pub? " available)")])]
              (doall (for [{:keys [idx uuid value]} choices
                           :when (not= value "Hide")]
-                      [:button (merge {:key idx} (on ctx :choice uuid value))
+                      ;; As in the SPA, the focus stays in its place from one access to the next, and
+                      ;; goes when a prompt with a card follows one without, or the other way around.
+                      [:button (merge {:key idx :id (str "choice-" idx (when card "-card"))} (on ctx :choice uuid value))
                        (render-message ctx (or (not-empty (get-title value)) value))]))))])
 
 (defn- basic-actions [ctx gs side]
@@ -428,10 +438,10 @@
     [:div.panel.blue-shade
      (if (= active-player side)
        (when (and (not phase-locked) (zero? (:click me)) (not end-turn))
-         [:button (on ctx :end-turn)
+         [:button (merge {:id "end-turn"} (on ctx :end-turn))
           [tr-span [:game_end-turn "End Turn"]]])
        (when (and end-turn (not post-discard))
-         [:button (on ctx :start-turn)
+         [:button (merge {:id "start-turn"} (on ctx :start-turn))
           [tr-span [:game_start-turn "Start Turn"]]]))
      ;; POST-DISCARD PHASE
      (when (and (= active-player side) post-discard)

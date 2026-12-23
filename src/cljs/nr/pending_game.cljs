@@ -60,6 +60,7 @@
                             :swap {:on-click #(ws/ws-send! [:lobby/swap {:gameid @gameid}])}
                             :swap-side {:on-click #(ws/ws-send! [:lobby/swap {:gameid @gameid
                                                                               :side arg}])}
+                            :menu nil
                             :select-deck-open {:on-click #(reagent-modals/modal! [select-deck-modal @ctx-ref current-game user])}
                             :select-deck {:on-click #(select-deck arg)}
                             :chat-list {:ref message-list-ref}

@@ -1,8 +1,8 @@
 (ns views.lobby
   "The lobby's game list. ctx's :on handles :filter, :format-toggle, :format-label, :room, :new-game, :reload,
-  :load-replay, :watch, :join, :rejoin, :game-title, :mod-action, :password-input, :password-submit,
-  :password-cancel, and in the replay form :start-replay, :cancel-replay and :replay-file. A button whose handler is nil
-  shows disabled.
+  :load-replay, :game-row, :watch, :join, :rejoin, :game-title, :mod-action, :password-input, :password-submit,
+  :password-cancel, and in the replay form :start-replay, :cancel-replay and :replay-file. :menu is the parent of a
+  dropdown, which has the class open while the dropdown is. A button whose handler is nil shows disabled.
   lobby is the viewer's lobby: :user, :games, :room, :visible-formats, :current-game, :editing and
   :mod-menus, the gameids whose mod menu is open."
   (:require
@@ -42,7 +42,7 @@
     (if-not (:spectatorhands game)
       [:button (on ctx :watch game nil)
        [tr-span [:lobby_watch "Watch"]]]
-      [:div.split-button
+      [:span.split-button (on ctx :menu)
        [:button (on ctx :watch game nil)
         [tr-span [:lobby_watch "Watch"]]]
        [:button.dropdown-toggle {:data-toggle "dropdown"}
@@ -68,7 +68,7 @@
   (when (can-join? user game current-game editing)
     (if (and (some #(= "Any Side" (:side %)) (:players game))
              (not (:password game)))
-      [:div.split-button
+      [:span.split-button (on ctx :menu)
        [:button (on ctx :join game nil)
         [tr-span [:lobby_join "Join"]]]
        [:button.dropdown-toggle {:data-toggle "dropdown"}
@@ -181,7 +181,8 @@
       players)))
 
 (defn game-row [ctx {:keys [user current-game editing mod-menus]} game]
-  [:div.gameline {:class (when (= (:gameid game) (:gameid current-game)) "active")}
+  [:div.gameline (merge {:class (when (= (:gameid game) (:gameid current-game)) "active")}
+                        (on ctx :game-row game))
    [watch-button ctx user game current-game editing]
    [join-button ctx user game current-game editing]
    [rejoin-button ctx user game current-game editing]
