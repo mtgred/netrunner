@@ -28,7 +28,6 @@
    [views.gameboard.button-pane :as button-pane-view]
    [views.gameboard.card-menus :as card-menus]
    [views.gameboard.zoom :as zoom-view]
-   [views.gameboard.card :as card-view]
    [views.gameboard.log :refer [find-matches]]
    [views.gameboard.zones :refer [remote->num]]
    [nr.ws :as ws]
@@ -233,17 +232,6 @@
   (let [num (remote->num server)]
     [tr-span [:game_server "Server"] {:num num}]))
 
-(defn facedown-card
-  "Image element of a facedown card"
-  ([side] (facedown-card side [] nil))
-  ([side class-list alt-alt-text]
-   (card-view/facedown-card (board-ctx) side class-list alt-alt-text)))
-
-(defn card-img
-  "Build an image of the card (is always face-up). Only shows the zoomed card image, does not do any interaction."
-  [card]
-  (card-view/card-img (board-ctx) card))
-
 (defn card-implementation [zoom-card]
   (r/with-let [log-width (r/cursor app-state [:options :log-width])]
     [zoom-view/card-implementation @zoom-card @log-width]))
@@ -320,9 +308,6 @@
    :viewer-id (if (:replay @game-state)
                 (get-in @game-state [@replay-side :user :_id])
                 (-> @app-state :user :_id))})
-
-(defn card-view [card flipped disable-click]
-  (card-view/card-view (board-ctx) card flipped disable-click))
 
 (defn build-win-box
   "Builds the end of game pop up game end"

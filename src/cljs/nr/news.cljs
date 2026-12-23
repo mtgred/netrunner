@@ -3,13 +3,8 @@
   (:require
    [cljs.core.async :refer [<!]]
    [nr.ajax :refer [GET]]
-   [reagent.core :as r]
-   [views.news :refer [news-box]]))
+   [reagent.core :as r]))
 
 (def news-state (r/atom {}))
 
 (go (swap! news-state assoc :news (:json (<! (GET "/data/news")))))
-
-(defn news []
-  (r/with-let [news (r/cursor news-state [:news])]
-    [news-box @news]))

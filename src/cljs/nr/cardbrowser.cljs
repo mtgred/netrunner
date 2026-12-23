@@ -3,7 +3,6 @@
   (:require
    [cljc.java-time.local-date :as ld]
    [cljs.core.async :refer [<! chan put!] :as async]
-   [clojure.string :as s]
    [jinteki.cards :refer [all-cards] :as cards]
    [nr.account]
    [nr.ajax :refer [GET]]
@@ -71,11 +70,6 @@
   (let [localized-data-indexed (into {} (map (juxt :code identity) localized-data))]
     (map #(assoc % :localized (dissoc (localized-data-indexed (:code %)) :code))
          cards)))
-
-(defn show-alt-art?
-  "Is the current user allowed to use alternate art cards and do they want to see them?"
-  ([] (show-alt-art? false))
-  ([allow-all-users] (view/show-alt-art? @app-state allow-all-users)))
 
 (defn image-url
   ([card] (image-url card false))

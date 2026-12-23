@@ -1,18 +1,12 @@
 (ns nr.utils
   (:require
-   ["@js-joda/locale_en-us" :as js-joda-locale]
    [cljc.java-time.format.date-time-formatter :as formatter]
    [cljc.java-time.zoned-date-time :as zdt]
-   [cljc.java-time.zone-id :as zone]
-   [clojure.string :refer [join] :as s]
-   [jinteki.i18n :refer [build-msg tr tr-span tr-data]]
-   [goog.object :as gobject]
-   [goog.string :as gstring]
-   [goog.string.format]
+   [clojure.string :refer [join]]
+   [jinteki.i18n :refer [tr-data tr-span]]
    [nr.appstate :refer [app-state]]
-   [reagent.dom :as rd]
    [reagent.dom.server :as rdom-server]
-   [views.utils :as views :refer [regex-escape render-input special-patterns]]))
+   [views.utils :as views :refer [regex-escape]]))
 
 ;; Shared function options
 (defn toastr-options
@@ -83,39 +77,6 @@
 (def contains-card-pattern-memo (memoize contains-card-pattern-impl))
 (defn contains-card-pattern [] (contains-card-pattern-memo (:cards-loaded @app-state)))
 
-(defn render-cards
-  "Render all cards in a given text or HTML fragment input"
-  [input]
-  (render-input input (card-patterns)))
-
-(defn render-specials
-  "Render all special codes in a given text or HTML fragment input"
-  [input]
-  (render-input input special-patterns))
-
-(defn render-message
-  "Render icons, cards and special codes in a message"
-  [input]
-  (views/render-message (card-patterns) input))
-
-(defn player-highlight-option-class []
-  (views/player-highlight-class (get-in @app-state [:options :log-player-highlight])))
-
-(defn cond-button
-  "Conditional button component. Renders enabled/disabled button based on condition.
-  Accepts optional attributes map to merge into button element."
-  ([text cond f]
-   (cond-button text cond f nil))
-  ([text cond f attrs]
-   (if cond
-     [:button (merge {:on-click f :key text} attrs) text]
-     [:button.disabled (merge {:key text} attrs) text])))
-
-(defn checkbox-button [on-text off-text on-cond f]
-  (if on-cond
-    [:button.on {:on-click f :key on-text} on-text]
-    [:button.off {:on-click f :key off-text} off-text]))
-
 (defn focus-on-mount
   "Reagent :ref callback that focuses the element once it mounts. Pass it as a stable
    var, never as an inline fn, so React only invokes it once on mount instead of every render."
@@ -129,23 +90,6 @@
       (if on-cond
         [:button.on {:on-click f :key text} text]
         [:button.off {:on-click f :key text} text]))))
-
-(defn notnum->zero
-  "Converts a non-positive-number value to zero.  Returns the value if already a number"
-  [input]
-  (if (pos? (int input)) input 0))
-
-(defn safe-divide
-  "Divide two numbers iff the second number is positive"
-  [num1 num2]
-  (if (pos? num2) (/ (double num1) (double num2)) 0.0))
-
-(defn num->percent
-  "Converts an input number to a percent of the second input number for display"
-  [num1 num2]
-  (if (zero? num2)
-    "0"
-    (gstring/format "%.0f" (* 100 (float (/ num1 num2))))))
 
 (defn set-scroll-top
   "Set the scrollTop parameter of a DOM node"
@@ -174,35 +118,7 @@
       (pos? minutes) (str minutes " minutes, " seconds " seconds")
       :else (str seconds " seconds"))))
 
-(def mdy-formatter
-  (-> (formatter/of-pattern "MMM d YYYY")
-      (formatter/with-locale
-        (some-> (gobject/get js-joda-locale "Locale")
-                (gobject/get "US")))))
-
-(def day-word-with-time-formatter
-  (-> (formatter/of-pattern "EEEE, MMM d, YYYY - HH:mm")
-      (formatter/with-locale
-        (some-> (gobject/get js-joda-locale "Locale")
-                (gobject/get "US")))))
-
-(def ISO-ish-formatter
-  (-> (formatter/of-pattern "YYYY-MM-dd, HH:mm")
-      (formatter/with-locale
-        (some-> (gobject/get js-joda-locale "Locale")
-                (gobject/get "US")))))
-
 (defn format-zoned-date-time
   "Formats a date string with trailing Z"
   [formatter date]
     (formatter/format formatter (zdt/parse date)))
-
-(defn format-date-time
-  "Formats a date time string into a local time string"
-  [formatter date]
-  (try
-    (let [parsed (zdt/parse date)
-          default-zone (zone/system-default)
-          local-time (zdt/with-zone-same-instant parsed default-zone)]
-      (formatter/format formatter local-time))
-    (catch js/Object e "dunno")))
