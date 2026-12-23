@@ -51,7 +51,7 @@ jobs:
        uses: actions/setup-java@v3
        with:
          distribution: 'zulu'
-         java-version: '17'
+         java-version: '25'
 
      - name: Install clojure tools
        uses: DeLaGuardo/setup-clojure@13.0
@@ -97,7 +97,7 @@ jobs:
         uses: actions/setup-java@v3
         with:
           distribution: 'zulu'
-          java-version: '17'
+          java-version: '25'
 
       - name: Install clojure tools
         uses: DeLaGuardo/setup-clojure@13.0
