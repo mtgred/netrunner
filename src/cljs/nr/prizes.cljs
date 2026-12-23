@@ -44,8 +44,8 @@
            :save {:on-click save-user-fn}))})
 
 (defn prizes []
-  (r/with-let [user (r/cursor app-state [:user])]
-    (ws/ws-send! [:admin/fetch-users])
+  (r/with-let [user (r/cursor app-state [:user])
+               _ (ws/ws-send! [:admin/fetch-users])]
     [prizes-page ctx {:user @user
                       :username (:username @prizes-state "")
                       :selected-user @selected-user}]))
