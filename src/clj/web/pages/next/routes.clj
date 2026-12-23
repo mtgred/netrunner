@@ -1,11 +1,15 @@
 (ns web.pages.next.routes
+  "The URLs of the /next pages."
   (:require
+   [cljc.java-time.zone-id :as zone]
    [jinteki.i18n :as i18n]
+   [jinteki.settings :as settings]
    [reitit.ring :as ring]
    [ring.middleware.anti-forgery :refer [wrap-anti-forgery]]
    [views.help :refer [help-page]]
    [views.landing :refer [landing]]
-   [web.auth :as auth]
+   [views.utils :refer [*time-zone*]]
+   [web.auth :refer [wrap-authentication-required wrap-authorization-required]]
    [web.data :as data]
    [web.pages.next.about :as about]
    [web.pages.next.account :as account]
@@ -14,129 +18,98 @@
    [web.pages.next.cards :as cards]
    [web.pages.next.chat :as chat]
    [web.pages.next.deckbuilder :as deckbuilder]
+   [web.pages.next.ds :as ds]
    [web.pages.next.game :as game]
    [web.pages.next.layout :as layout]
    [web.pages.next.lobby :as lobby]
    [web.pages.next.prizes :as prizes]
+   [web.pages.next.replay :as replay]
    [web.pages.next.stats :as stats]
    [web.pages.next.status :as status]
    [web.pages.next.tournament :as tournament]
    [web.pages.next.users :as users]))
 
-(def pages
-  {"/" (fn [_] [landing])
-   "/chat" #'chat/content
-   "/cards" #'cards/content
-   "/deckbuilder" #'deckbuilder/content
-   "/play" #'game/content
-   "/help" (fn [_] (help-page))
-   "/account" #'account/content
-   "/stats" #'stats/content
-   "/about" #'about/content
-   "/tournament" #'tournament/content
-   "/admin" #'admin/content
-   "/users" #'users/content
-   "/prizes" #'prizes/content})
+(defn- time-zone
+  "The browser's time zone, which mpa.js puts in a cookie, else the server's."
+  [{:keys [cookies]}]
+  (try (zone/of (get-in cookies ["time-zone" :value]))
+       (catch Exception _ (zone/system-default))))
 
-(defn- next-path
-  "TODO(spa removal): remove this and the navbar href arg"
-  [route]
-  (if (= "/" route) "/next" (str "/next" route)))
-
-(defn- anonymous-viewer
-  "Who a signed-out visitor watches replays as. No username is this long."
-  []
-  (let [id (str "anonymous-" (random-uuid))]
-    {:_id id :username id :anonymous true :options {}}))
-
-(defn- wrap-replay-viewer
-  "Lets a signed-out visitor who opened a replay use the board: the :replay-viewer kept in their
-  session stands in for a user."
+(defn- wrap-locale
+  "Renders in the user's language and card language, with dates in the browser's time zone. The browser
+  has the language of a visitor, and of a user who never picked one."
   [handler]
-  (fn [{:keys [user session] :as request}]
-    (handler (cond-> request (and (nil? user) (:replay-viewer session)) (assoc :user (:replay-viewer session))))))
+  (fn [{:keys [user headers] :as request}]
+    (let [language (settings/supported-language (re-find #"^[^,;]+" (str (get headers "accept-language"))))
+          request (cond-> request user (update-in [:user :options] #(merge {:language language} %)))]
+      (some->> (get-in user [:options :card-language]) (data/load-localized-cards! (:system/db request)))
+      (binding [*time-zone* (time-zone request)]
+        (i18n/in-language (or (:user request) {:options {:language language}})
+          (handler request))))))
 
-(defn- open-replay
-  "Opens the request's replay, then the game page shows it. Else the game page says why not. A
-  signed-out visitor watches as an anonymous viewer, as the SPA lets them."
-  [{:keys [user session] :as request}]
-  (let [viewer (or user (:replay-viewer session) (anonymous-viewer))
-        request (assoc request :user viewer)]
-    (cond-> (if-let [toast (game/open-replay! request)]
-              (layout/page request "/play" next-path (game/content request) toast)
-              {:status 302 :headers {"Location" "/next/play"}})
-      (:anonymous viewer) (assoc :session (assoc session :replay-viewer viewer)))))
+(defn- wrap-user-or
+  "Runs handler for a signed-in user, and for a visitor who does one of actions, a set. After a login
+  or a logout in another tab, the page is of somebody else: a 403 makes the browser load it again."
+  [handler actions]
+  (let [for-user (wrap-authentication-required handler)]
+    (fn [{:keys [user] :as request}]
+      (cond
+        (not= (:username user) (:username (ds/signals request))) {:status 403}
+        (contains? actions (:action (ds/data request))) (handler request)
+        :else (for-user request)))))
 
-(defn- wrap-device-options
-  "Adds to the user's options the settings the SPA keeps on the device, which /next keeps in a
-  cookie."
-  [handler]
-  (fn [{:keys [user] :as request}]
-    (let [device (when user (account/device-options request))]
-      (handler (cond-> request device (update-in [:user :options] merge device))))))
-
-(defn- wrap-language
-  "Renders in the user's language and card language."
-  [handler]
-  (fn [{:keys [user] :as request}]
-    (some->> (get-in user [:options :card-language]) (data/load-localized-cards! (:system/db request)))
-    (i18n/in-language user (handler request))))
+(defn- page-route
+  "The route of a page: GET shows (page request), and POST runs act-handler, for a signed-in user, and
+  for a visitor who does one of visitor-actions."
+  [route page & [act-handler visitor-actions]]
+  [(layout/path route)
+   (cond-> {:get #(layout/document % route (page %))}
+     act-handler (assoc :post {:handler act-handler :middleware [[wrap-user-or visitor-actions]]}))])
 
 (defn mpa-routes []
   (ring/router
-    (into ["" {:middleware [wrap-device-options wrap-language]}]
-      (conj (vec (for [[route content] pages]
-                   [(next-path route) {:get #(layout/page % route next-path (content %))
-                                       :middleware (cond-> [wrap-anti-forgery] (= "/play" route) (conj wrap-replay-viewer))}]))
-            ["/next/cards/page" {:get #'cards/page-handler}]
-            ["/next/replay/:gameid" {:get open-replay :middleware [wrap-anti-forgery]}]
-            ["/next/bug-report/:bugid" {:get open-replay :middleware [wrap-anti-forgery]}]
-            ["/next/auth" {:middleware [wrap-anti-forgery]}
-             ["/login" {:post #'next-auth/login-handler}]
-             ["/register" {:post #'next-auth/register-handler}]
-             ["/forgot" {:post #'next-auth/forgot-handler}]
-             ["/check" {:post #'next-auth/check-handler}]
-             ["/logout" {:post #'next-auth/logout-handler :middleware [auth/wrap-authentication-required]}]]
-            ;; The streams of a signed-in user.
-            ["" {:middleware [auth/wrap-authentication-required]}
-             ["/next/status/stream" {:get #'status/stream-handler}]
-             ["/next/lobby/stream" {:get #'lobby/stream-handler}]
-             ["/next/chat/stream" {:get #'chat/stream-handler}]]
-            ;; What a signed-in user sends.
-            ["" {:middleware [wrap-anti-forgery auth/wrap-authentication-required]}
-             ["/next/account/act" {:post #'account/act-handler}]
-             ["/next/cards/select-art" {:post #(let [[request toast] (cards/save-art %)]
-                                                 (layout/page-with-toast request "/cards" next-path (cards/content request) toast))}]
-             ["/next/chat"
-              ["/say" {:post #'chat/say-handler}]
-              ["/act" {:post #'chat/act-handler}]
-              ["/zoom" {:post #'chat/zoom-handler}]]
-             ["/next/deckbuilder/act" {:post #'deckbuilder/act-handler}]
-             ["/next/lobby"
-              ["/page" {:post #'lobby/page-handler}]
-              ["/formats" {:post #'lobby/formats-handler}]
-              ["/join" {:post #'lobby/join-handler}]
-              ["/create" {:post #'lobby/create-handler}]
-              ["/replay" {:post #'lobby/replay-handler}]
-              ["/command" {:post #'lobby/command-handler}]
-              ["/mod" {:post #'lobby/mod-handler}]]
-             ["/next/prizes/act" {:post #'prizes/act-handler}]
-             ["/next/stats/act" {:post #'stats/act-handler}]
-             ["/next/tournament/act" {:post #'tournament/act-handler}]
-             ["/next/users/act" {:post #'users/act-handler}]]
-            ["/next/admin/act" {:post #'admin/act-handler
-                                :middleware [wrap-anti-forgery auth/wrap-authorization-required]}]
-            ;; The board. A signed-out visitor can watch a replay.
-            ["/next/game/stream" {:get #'game/stream-handler :middleware [wrap-replay-viewer auth/wrap-authentication-required]}]
-            ["/next/game" {:middleware [wrap-replay-viewer wrap-anti-forgery auth/wrap-authentication-required]}
-             ["/heartbeat" {:post #'game/heartbeat-handler}]
-             ["/say" {:post #'game/say-handler}]
-             ["/action" {:post #'game/action-handler}]
-             ["/card" {:post #'game/card-handler}]
-             ["/menu" {:post #'game/menu-handler}]
-             ["/status" {:post #'game/status-handler}]
-             ["/page" {:post #'game/page-handler}]
-             ["/zoom" {:get #'game/zoom-handler}]
-             ["/replay/act" {:post #'game/replay-act-handler}]
-             ["/replay/new-game" {:post #'game/replay-new-game-handler}]
-             ["/replay/annotations" {:get #'game/replay-annotations-handler}]]))))
+    ["" {:middleware [account/wrap-device-options wrap-locale]}
+     ["" {:middleware [wrap-anti-forgery]}
+      (page-route "/" (fn [_] [landing]))
+      (page-route "/chat" #'chat/page #'chat/act-handler)
+      (page-route "/cards" #'cards/page #'cards/act-handler)
+      (page-route "/deckbuilder" #'deckbuilder/page #'deckbuilder/act-handler deckbuilder/visitor-actions)
+      (page-route "/play" #'game/page)
+      (page-route "/help" (fn [_] (help-page)))
+      (page-route "/account" #'account/page #'account/act-handler)
+      (page-route "/stats" #'stats/page #'stats/act-handler)
+      (page-route "/about" #'about/page)
+      (page-route "/tournament" #'tournament/page #'tournament/act-handler)
+      (page-route "/admin" #'admin/page (wrap-authorization-required #'admin/act-handler))
+      (page-route "/users" #'users/page #'users/act-handler)
+      (page-route "/prizes" #'prizes/page #'prizes/act-handler)
+      ["/next"
+       ["/cards/more" {:get #'cards/more-handler}]
+       ["/replay/:gameid" {:get #'game/open-replay-handler}]
+       ["/bug-report/:bugid" {:get #'game/open-replay-handler}]
+       ["/auth"
+        ["/login" {:post #'next-auth/login-handler}]
+        ["/register" {:post #'next-auth/register-handler}]
+        ["/forgot" {:post #'next-auth/forgot-handler}]
+        ["/check" {:post #'next-auth/check-handler}]
+        ["/logout" {:post #'next-auth/logout-handler}]]
+       ["/chat/zoom" {:post #'chat/zoom-handler :middleware [wrap-authentication-required]}]
+       ["/lobby/act" {:post #'lobby/act-handler :middleware [[wrap-user-or #{:room :reload}]]}]
+       ["/lobby/replay" {:post #'lobby/replay-handler :middleware [wrap-authentication-required]}]
+       ["/game" {:middleware [wrap-authentication-required]}
+        ["/heartbeat" {:post #'game/heartbeat-handler}]
+        ["/page" {:post #'game/page-handler}]
+        ["/card" {:post #'game/card-handler}]
+        ["/say" {:post #'game/say-handler}]
+        ["/status" {:post #'game/status-handler}]
+        ["/zoom" {:post #'game/zoom-handler}]
+        ["/save-options" {:post #'game/save-options-handler}]
+        ["/replay/act" {:post #'game/replay-act-handler}]
+        ["/replay/new-game" {:post #'replay/new-game-handler}]
+        ["/replay/annotations" {:get #'replay/annotations-handler}]]]]
+     ;; The streams. The CSRF check would start a session, whose cookie a stream can't set.
+     ["/next" {:middleware [wrap-authentication-required]}
+      ["/status/stream" {:get #'status/stream-handler}]
+      ["/chat/stream" {:get #'chat/stream-handler}]
+      ["/lobby/stream" {:get #'lobby/stream-handler}]
+      ["/game/stream" {:get #'game/stream-handler}]]]))

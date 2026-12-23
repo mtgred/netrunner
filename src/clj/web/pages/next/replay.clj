@@ -1,31 +1,36 @@
 (ns web.pages.next.replay
-  "Replays on /next, run on the server. A user watches at most one replay. Their session holds
-  game.replay's atoms, as the SPA's replay keeps them: the timeline, the replay-status with the
-  position, autoplay and annotations, and the state shown."
+  "Replays on /next, run on the server: their state, what their elements do, and their requests. The
+  board of /next/play?replay=<id> shows the one with that id in place of the user's game.
+  Its session holds game.replay's atoms: the timeline, the replay-status with the position, autoplay
+  and annotations, and the state shown."
   (:require
    [cheshire.core :as json]
+   [clojure.core.cache.wrapped :as cache]
    [clojure.string :as str]
    [game.replay :as replay]
-   [jinteki.sounds :refer [new-sounds]]
-   [taoensso.timbre :as timbre]
-   [web.stats :as stats]))
+   [jinteki.i18n :refer [tr-span]]
+   [jinteki.sounds :refer [sounds-since]]
+   [web.pages.next.ds :as ds]
+   [web.stats :as stats]
+   [web.ws :as ws]))
 
-(defonce ^:private sessions (atom {}))
+;;; The session
+
+(defonce ^{:private true :doc "By id, the 50 used last. A long one takes some MB."}
+  sessions (cache/lru-cache-factory {} :threshold 50))
 
 (defn session
-  "The user's replay session, if they watch one."
-  [username]
-  (get @sessions username))
-
-(defn end!
-  "Ends the user's replay session, or only session s when given."
-  ([username] (swap! sessions dissoc username))
-  ([username s] (swap! sessions #(cond-> % (identical? s (get % username)) (dissoc username)))))
+  "The session of the replay that the request's page shows, if any. Its id is in the page's URL, and
+  its requests have it in the signal $replay. Only the user who opened it has it."
+  [{:keys [user params] :as request}]
+  (when-let [id (or (:replay params) (:replay (ds/signals request)))]
+    (let [s (get (cache/hit sessions id) id)]
+      (when (= (:username user) (get-in s [:user :username])) s))))
 
 (def ^:private no-annotations {:turns {:corp {} :runner {}} :clicks {}})
 
 (defn- deletable
-  "The SPA's get-remote-annotations: annotations the viewer wrote, or all of them for a player."
+  "annotations, each with :deletable: whether username wrote it, or played in the game."
   [annotations username gs]
   (for [anno annotations]
     (assoc anno :deletable (or (= username (:username anno))
@@ -38,37 +43,32 @@
     (when-let [annotations (stats/annotations-for db user gameid)]
       (swap! replay-status assoc :remote-annotations (vec (deletable annotations (:username user) @game-state))))))
 
-(defn- new-deps []
-  (let [game-state (atom nil)
-        replay-status (atom {:autoplay false :speed 1600})]
-    {:app-state (atom {})
-     :game-state game-state
-     :last-state (atom nil)
-     :replay-status replay-status
-     :replay-timeline (atom [])
-     :replay-side (atom :spectator)
-     ;; the SPA's load-notes also fills the textareas, which views render from the annotations
-     :load-notes #(swap! replay-status assoc :selected-note-type
-                         (get-in @replay-status [:annotations :clicks (keyword (str (:n @replay-status))) :type] :none))
-     :get-remote-annotations (fn [_] nil)}))
+(defn- new-deps
+  "What game.replay's fns work on."
+  []
+  {:app-state (atom {})
+   :game-state (atom nil)
+   :last-state (atom nil)
+   :replay-status (atom {:autoplay false :speed 1600 :loads 0})
+   :replay-timeline (atom [])
+   :replay-side (atom :spectator)
+   :load-notes (fn [] nil)})
 
 (defn start!
-  "Starts the user's replay session on record, a replay's :history and :replay-shared, as gameid,
-  \"local-replay\" for a file. It jumps to jump-to, the SPA's {:n :d} or {:bug}, else the start.
+  "Starts a replay session for user on record, a replay's :history and :replay-shared, as gameid,
+  \"local-replay\" for a file. It jumps to jump-to, {:n step :d diffs} or {:bug n}, else the start.
   origin is the site's, for the links. Returns the session."
   [db user record gameid {:keys [jump-to origin]}]
   (let [deps (new-deps)
         init (replay/replay-init-state-from-history record gameid)
-        s {:deps deps :db db :user user :gameid gameid :origin origin}]
-    (reset! (:game-state deps) (dissoc init :replay-diffs :replay-jump-to))
-    (reset! (:last-state deps) @(:game-state deps))
-    (replay/populate-replay-timeline! deps init)
-    (when (not= "local-replay" gameid)
-      (fetch-remote! s))
-    (if jump-to
-      (replay/replay-jump-to! deps jump-to)
-      (replay/replay-jump! deps 0))
-    (swap! sessions assoc (:username user) s)
+        s {:id (str (random-uuid)) :deps deps :db db :user user :gameid gameid :origin origin}]
+    (reset! (:game-state deps) (dissoc init :replay-diffs))
+    (replay/populate-replay-timeline! (assoc deps :get-remote-annotations (fn [_] (fetch-remote! s))) init)
+    ;; Where it stays when jump-to is past the end.
+    (replay/replay-jump! deps 0)
+    (when jump-to
+      (replay/replay-jump-to! deps jump-to))
+    (cache/miss sessions (:id s) s)
     s))
 
 (defn- notes-at
@@ -77,64 +77,43 @@
   [(keyword (:active-player gs)) (keyword (str (:turn gs))) (keyword (str n))])
 
 (defn- set-notes
-  "The SPA's update-notes, with the :turn or :click notes, or the :type, that changed."
-  [status gs {:keys [turn click type]}]
-  (let [[side t c] (notes-at gs status)
-        annotations (:annotations status)
-        type (or type (:selected-note-type status))
-        click (if (some? click) click (get-in annotations [:clicks c :notes] ""))
-        annotations (cond
-                      (nil? turn) annotations
-                      (str/blank? turn) (update-in annotations [:turns side] dissoc t)
-                      :else (assoc-in annotations [:turns side t] {:notes turn}))
-        annotations (if (and (str/blank? click) (= :none type))
-                      (update annotations :clicks dissoc c)
-                      (assoc-in annotations [:clicks c] {:notes click :type type}))]
-    (assoc status :annotations annotations :selected-note-type type)))
+  "annotations with the :turn notes, the click's :notes or their :type set, at a place from notes-at."
+  [annotations [side t c] {:keys [turn] :as change}]
+  (cond
+    (nil? turn) (let [{:keys [notes type] :as note} (merge {:notes "" :type :none} (get-in annotations [:clicks c]) change)]
+                  (if (and (str/blank? notes) (= :none type))
+                    (update annotations :clicks dissoc c)
+                    (assoc-in annotations [:clicks c] note)))
+    (str/blank? turn) (update-in annotations [:turns side] dissoc t)
+    :else (assoc-in annotations [:turns side t] {:notes turn})))
 
-(defn- set-sfx-new!
-  "Keeps the sounds queued since the state before, for the view, as web.game does for a game:
-  the state shown has the sounds of the change that made it."
-  [{:keys [replay-status game-state]} before]
-  (swap! replay-status assoc :sfx-new (vec (new-sounds (:sfx-current-id before) (:sfx @game-state)))))
+(defn- replace-annotations
+  "status with other annotations. The notes fields are new ones for each of the :loads, see on-fn."
+  [status annotations]
+  (-> status (assoc :annotations annotations) (update :loads inc)))
+
+(defn- position
+  "Where the replay is, as replay-jump-to! takes it: the step :n, and how many of its diffs are done."
+  [status timeline]
+  {:n (:n status) :d (replay/step-diffs status timeline)})
 
 (defn- autoplay-step!
-  "The SPA's autoplay step. Returns the ms to wait before the next one."
+  "Steps past the states with nothing to show, then once more. The next step comes after :speed ms,
+  double when the turn :ended."
   [{:keys [replay-status replay-timeline game-state] :as deps}]
-  (let [before @game-state
-        turn-ended? (:end-turn before)]
+  (let [turn-ended? (:end-turn @game-state)]
     (while (and (replay/ignore-diff? @game-state)
                 (not (replay/replay-reached-end? @replay-status @replay-timeline)))
       (replay/replay-forward! deps))
     (replay/replay-forward! deps)
-    (set-sfx-new! deps before)
-    (cond-> (:speed @replay-status)
-      (and (not turn-ended?) (:end-turn @game-state)) (* 2))))
-
-(defn- autoplay!
-  "Steps the replay while autoplay is token, and calls changed! after each step that changed it."
-  [username {:keys [deps] :as s} token changed!]
-  (future
-    (try
-      (loop []
-        (when (and (identical? s (session username))
-                   (identical? token (:autoplay @(:replay-status deps))))
-          (let [before @(:game-state deps)
-                wait (locking deps (autoplay-step! deps))]
-            (when-not (identical? before @(:game-state deps))
-              (changed!))
-            (Thread/sleep (long wait))
-            (recur))))
-      (catch Exception e
-        (timbre/error e "replay autoplay failed")))))
+    (swap! replay-status assoc :ended (and (not turn-ended?) (:end-turn @game-state)))))
 
 (defn act!
-  "Runs the user's replay :action with its args, as the SPA's replay panel, status bar and notes
-  do. :text is the notes of the :field, or an annotations file. Notes typed :at another step than
-  the one shown are dropped. changed! sends the user the
-  replay again, for autoplay."
-  [username {:keys [deps] :as s} {:keys [action n delta side field at i text] :as args} changed!]
-  (let [{:keys [replay-status game-state replay-side last-state]} deps]
+  "Runs the replay's :action with its args. :text is the notes of the :field, or an annotations file.
+  :at is where the page was: notes go to that step, and autoplay goes on only from there, or it would
+  be twice as fast with the replay in two windows."
+  [{:keys [deps] :as s} {:keys [action n delta side field at i text] :as args}]
+  (let [{:keys [replay-status replay-timeline game-state replay-side last-state]} deps]
     (locking deps
       (let [before @game-state]
         (case action
@@ -146,21 +125,23 @@
           :backward (replay/replay-backward! deps)
           :forward (replay/replay-forward! deps)
           :speed (swap! replay-status update :speed #(min 10000 (max 100 (- % delta))))
-          :play-pause (let [token (when-not (:autoplay @replay-status) (Object.))]
-                        (swap! replay-status assoc :autoplay (or token false))
-                        (when token (autoplay! username s token changed!)))
+          :play-pause (when (:autoplay (swap! replay-status update :autoplay not))
+                        (autoplay-step! deps))
+          :autoplay-step (when (and (:autoplay @replay-status) (= at (position @replay-status @replay-timeline)))
+                           (autoplay-step! deps))
           :side (when (#{:corp :runner :spectator} side)
                   (reset! replay-side side)
                   (swap! game-state assoc :side side)
                   (reset! last-state @game-state))
           :share-timestamp (swap! replay-status update :show-link? not)
-          :notes (when (or (not at) (= at (notes-at @game-state @replay-status)))
-                   (swap! replay-status set-notes @game-state (if (#{:turn :click} field)
-                                                                {field (str text)}
-                                                                (select-keys args [:type]))))
+          :notes (swap! replay-status update :annotations set-notes at
+                        (case field
+                          :turn {:turn (str text)}
+                          :click {:notes (str text)}
+                          (select-keys args [:type])))
           :refresh-annotations (fetch-remote! s)
           :load-annotations (when-let [anno (get (:remote-annotations @replay-status) i)]
-                              (swap! replay-status assoc :annotations anno))
+                              (swap! replay-status replace-annotations anno))
           :delete-annotations (when-let [anno (get (:remote-annotations @replay-status) i)]
                                 (when (= 200 (:status (stats/delete-annotations
                                                         {:system/db (:db s) :user (:user s)
@@ -172,11 +153,11 @@
                                                         :body (assoc (:annotations @replay-status) :date (System/currentTimeMillis))})))
                                  (fetch-remote! s))
           :load-annotations-file (when-let [annotations (try (json/parse-string text true) (catch Exception _ nil))]
-                                   (swap! replay-status assoc :annotations
+                                   (swap! replay-status replace-annotations
                                           (merge no-annotations (select-keys annotations [:turns :clicks]))))
-          :clear-annotations (swap! replay-status assoc :annotations no-annotations)
+          :clear-annotations (swap! replay-status replace-annotations no-annotations)
           nil)
-        (set-sfx-new! deps before)))))
+        (swap! replay-status assoc :sfx-new (sounds-since before @game-state))))))
 
 (defn view
   "What the user's board and replay panel are drawn from: the state :gs, from the :side, the
@@ -194,16 +175,118 @@
      :link (when (and (not= "local-replay" gameid) (:replay-shared gs))
              (str origin "/next/replay/" gameid "?n=" (:n status) "&d=" (replay/step-diffs status timeline)))
      :notes {:turn (get-in status [:annotations :turns side t :notes] "")
-             :click (get-in status [:annotations :clicks c :notes] "")}
+             :click (get-in status [:annotations :clicks c :notes] "")
+             :type (get-in status [:annotations :clicks c :type] :none)}
      :notes-at at}))
 
-(defn annotations-json
-  "The annotations, as the SPA's Save downloads them."
-  [{:keys [deps]}]
-  (json/generate-string (:annotations @(:replay-status deps))))
+;;; What the elements do
 
-(defn timestamp
-  "Where the replay is, for a game started from it."
-  [{:keys [deps]}]
-  (let [status @(:replay-status deps)]
-    {:n (:n status) :d (replay/step-diffs status @(:replay-timeline deps))}))
+(defn- post-act
+  "JS that runs replay action k, with data, see act!."
+  ([k] (post-act k nil))
+  ([k data] (ds/post "/next/game/replay/act" (merge {:action k} data))))
+
+(defn on-fn
+  "Handler attrs for the replay's elements, else on's, the board's."
+  [on {:keys [notes-at] {:keys [n loads]} :status}]
+  (fn [element & [arg :as args]]
+    (let [[side turn click] (map #(some-> % name) notes-at)
+          ;; A notes field is the browser's while its turn or step shows: the next one has its own.
+          ;; On change too, which comes before the click on another step.
+          notes-field (fn [field place]
+                        (let [post-notes (post-act :notes {:at notes-at :field field :text (ds/js "el.value")})]
+                          {:id (str "notes-" (name field) "-" place "-" loads)
+                           :data-ignore-morph ""
+                           :data-on:input__debounce.300ms post-notes
+                           :data-on:change post-notes}))]
+      (case element
+        ;; Its init runs again when n changes, so the step shown stays in view.
+        :timeline {:data-init (str "@timeline(" n ")")}
+        :jump {:data-on:click (post-act :jump {:n arg})}
+        :speed {:data-on:click (post-act :speed {:delta arg})}
+        (:step-backward :log-backward :play-pause :log-forward :step-forward :share-timestamp
+         :refresh-annotations :publish-annotations :clear-annotations)
+        {:data-on:click (post-act element)}
+        :start-new-game {:data-on:click (ds/post "/next/game/replay/new-game")}
+        :notes-turn (notes-field :turn (str side turn))
+        :notes-click (notes-field :click click)
+        :note-type {:data-on:click (post-act :notes {:at notes-at :type arg})}
+        (:load-annotations :delete-annotations) {:data-on:click (post-act element {:i arg})}
+        :annotations-file {:data-on:change "el.files[0]?.text().then(text => $_annotationsFile = text)"}
+        :load-annotations-file {:data-on:click (post-act :load-annotations-file {:text (ds/js "$_annotationsFile")})}
+        :save-annotations-file {:data-on:click "location.href = '/next/game/replay/annotations' + location.search"}
+        (apply on element args)))))
+
+(defn autoplay-timer
+  "While autoplay is on, asks for the next step, until the end. The browser has the timer, so it stops
+  with the page, and waits while the tab is hidden: that one gets no pages, see ds/connect."
+  [{:keys [timeline] {:keys [autoplay speed ended] :as status} :status}]
+  (when (and autoplay (not (replay/replay-reached-end? status timeline)))
+    [:div {(str "data-on-interval__duration." (cond-> speed ended (* 2)) "ms")
+           (str "document.hidden || " (post-act :autoplay-step {:at (position status timeline)}))}]))
+
+(def key-handlers
+  "What the keys do in a replay, see ds/by-key."
+  {" " (post-act :play-pause)
+   "+" (post-act :speed {:delta 200})
+   "-" (post-act :speed {:delta -200})
+   "ArrowLeft" (post-act :log-backward)
+   "ArrowRight" (post-act :log-forward)
+   "Ctrl+ArrowLeft" (post-act :step-backward)
+   "Ctrl+ArrowRight" (post-act :step-forward)
+   "Shift+ArrowLeft" (post-act :backward)
+   "Shift+ArrowRight" (post-act :forward)})
+
+;;; Requests
+
+(defn origin
+  "The site's origin, as the browser has it, for the links to replays."
+  [{:keys [scheme headers]}]
+  (str (get headers "x-forwarded-proto" (name (or scheme :http))) "://" (get headers "host")))
+
+(defn open!
+  "Starts the user's replay of :gameid, at the shared position :n and :d, or of the bug report
+  :bugid, at its bug :b. Returns the session, or the :toast that says why not, as the args of ds/toast."
+  [{db :system/db user :user {:keys [gameid bugid]} :path-params {:strs [n d b]} :query-params :as request}]
+  (let [id (or gameid bugid)
+        record (stats/replay-for db (:username user) id)
+        [n d b] (map #(some-> % parse-long) [n d b])]
+    (if (:error record)
+      {:toast ["error" [tr-span [:lobby_replay-link-error "Replay link invalid."]] {:time-out 0 :close-button true}]}
+      (start! db user record id {:jump-to (cond bugid {:bug (or b 0)}
+                                                (and n d) {:n n :d d})
+                                 :origin (origin request)}))))
+
+(defn annotations-handler
+  "The replay's annotations, as a file to save."
+  [request]
+  (if-let [{:keys [deps]} (session request)]
+    {:status 200
+     :headers {"Content-Type" "application/json"
+               "Content-Disposition" "attachment; filename=\"Annotations.json\""}
+     :body (json/generate-string (:annotations @(:replay-status deps)))}
+    {:status 404}))
+
+(defn new-game-handler
+  "Leaves the replay for a new game that starts where it is."
+  [request]
+  (when-let [{:keys [gameid deps]} (session request)]
+    (let [status @(:replay-status deps)]
+      @(ws/run-event! request :lobby/create
+                      {:allow-spectator true
+                       :api-access false
+                       :format "casual"
+                       :gateway-type "Beginner"
+                       :open-decklists false
+                       :password ""
+                       :precon "worlds-2012-a"
+                       :replay-id gameid
+                       :replay-timestamp (position status @(:replay-timeline deps))
+                       :room "casual"
+                       :save-replay false
+                       :side "Any Side"
+                       :singleton false
+                       :spectatorhands false
+                       :timer nil
+                       :title "Replay game"})))
+  (ds/respond request {:redirect "/next/play"}))

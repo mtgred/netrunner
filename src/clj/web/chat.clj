@@ -9,6 +9,7 @@
    [web.app-state :as app-state]
    [web.lobby :as lobby]
    [web.mongodb :refer [->object-id]]
+   [web.pages.next.ds :as ds]
    [web.user :refer [active-user? visible-to-user]]
    [web.utils :refer [mongo-time-to-utc-string response]]
    [web.ws :as ws]))
@@ -16,15 +17,14 @@
 (def msg-collection "messages")
 (def log-collection "moderator_actions")
 
-(defn- chat-max-length [chat-settings] (:max-length chat-settings 144))
+(defn max-length
+  "The most characters that a message can have."
+  [chat-settings]
+  (:max-length chat-settings 144))
 
 (defn config-handler
   [{chat-settings :system/chat}]
-  (response 200 {:max-length (chat-max-length chat-settings)}))
-
-(defonce ^{:doc "Called with each chat event, [:chat/message msg], [:chat/delete-msg msg] or
-  [:chat/delete-all {:username sender}], and the user who caused it. The /next chat sets it."}
-  on-event (atom (fn [_event _user])))
+  (response 200 {:max-length (max-length chat-settings)}))
 
 (def ^:private recent-ttl-ms
   "How long the messages of a channel are served from memory. Another server on the same database
@@ -71,6 +71,12 @@
   ([] (locking recent (reset! recent {})))
   ([channel] (locking recent (swap! recent dissoc channel))))
 
+(defn- push-pages!
+  "Sends the open /next chats their page again. In a future, since the websocket's events are handled
+  one at a time."
+  []
+  (future (ds/push! :chat)))
+
 (defn- visible-messages
   "The messages of recent, see load-recent, whose senders user may see."
   [{:keys [messages senders]} user]
@@ -107,7 +113,7 @@
   [db chat-settings user channel msg]
   (when (and (active-user? user)
              (not (s/blank? msg)))
-    (let [len-valid (<= (count msg) (chat-max-length chat-settings))
+    (let [len-valid (<= (count msg) (max-length chat-settings))
           rate-valid (within-rate-limit db chat-settings (:username user))]
       (if (and len-valid rate-valid)
         (let [message {:emailhash (:emailhash user)
@@ -125,7 +131,7 @@
                   :when (or (= (:username user) uid)
                             (visible-to-user user {:username uid} connected-users))]
             (ws/broadcast-to! [uid] :chat/message inserted))
-          (@on-event [:chat/message inserted] user)
+          (push-pages!)
           nil)
         {:reason (if len-valid :rate-exceeded :length-exceeded)}))))
 
@@ -143,9 +149,13 @@
       (ws/broadcast-to! [uid] :chat/blocked blocked)))
   (lobby/log-delay! timestamp id))
 
-(defn delete-msg!
-  "Deletes msg, when user is a moderator."
-  [db {:keys [username] :as user} msg]
+(defmethod ws/-msg-handler :chat/delete-msg
+  chat--delete-msg
+  [{{db :system/db
+     {:keys [username] :as user} :user} :ring-req
+    {:keys [msg]} :?data
+    id :id
+    timestamp :timestamp}]
   (when-let [id (:_id msg)]
     (when (superuser? user)
       (timbre/info {:type :mod-action} (str username "deleted message" msg "\n"))
@@ -158,20 +168,16 @@
                   :msg msg})
       (doseq [uid (ws/connected-uids)]
         (ws/broadcast-to! [uid] :chat/delete-msg msg))
-      (@on-event [:chat/delete-msg msg] user))))
-
-(defmethod ws/-msg-handler :chat/delete-msg
-  chat--delete-msg
-  [{{db :system/db user :user} :ring-req
-    {:keys [msg]} :?data
-    id :id
-    timestamp :timestamp}]
-  (delete-msg! db user msg)
+      (push-pages!)))
   (lobby/log-delay! timestamp id))
 
-(defn delete-all!
-  "Deletes all the messages of sender, when user is a moderator."
-  [db {:keys [username] :as user} sender]
+(defmethod ws/-msg-handler :chat/delete-all
+  chat--delete-all
+  [{{db :system/db
+     {:keys [username] :as user} :user} :ring-req
+    {:keys [sender]} :?data
+    id :id
+    timestamp :timestamp}]
   (when (and sender (superuser? user))
     (timbre/info {:type :mod-action} (str username "deleted all messages from user" sender "\n"))
     (mc/remove db msg-collection {:username sender})
@@ -183,13 +189,5 @@
                 :sender sender})
     (doseq [uid (ws/connected-uids)]
       (ws/broadcast-to! [uid] :chat/delete-all {:username sender}))
-    (@on-event [:chat/delete-all {:username sender}] user)))
-
-(defmethod ws/-msg-handler :chat/delete-all
-  chat--delete-all
-  [{{db :system/db user :user} :ring-req
-    {:keys [sender]} :?data
-    id :id
-    timestamp :timestamp}]
-  (delete-all! db user sender)
+    (push-pages!))
   (lobby/log-delay! timestamp id))

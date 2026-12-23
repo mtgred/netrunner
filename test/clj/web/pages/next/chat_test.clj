@@ -1,12 +1,12 @@
 (ns web.pages.next.chat-test
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [game.test-framework]
+   [web.auth :as auth]
    [web.chat :as chat]
    [web.pages.next.chat :as next-chat]
+   [web.pages.next.ds :as ds]
    [web.pages.next.html :as html]
-   [web.pages.next.prizes :as prizes]
-   [web.pages.next.test-helpers :refer [answer one-at-a-time recording-sse unhandled-throws with-news]]))
+   [web.pages.next.test-helpers :refer [answer on-page one-at-a-time unhandled-throws with-news with-sent]]))
 
 (use-fixtures :each one-at-a-time unhandled-throws)
 
@@ -23,7 +23,7 @@
 (defn- render [viewer]
   (with-redefs [chat/messages (fn [_ _ _] messages)]
     (with-news [{:date "2026-01-01T00:00:00Z" :item "News [credit]"}]
-      #(html/html (#'next-chat/page {:user viewer :system/chat {}})))))
+      #(html/html (next-chat/page {:user viewer :system/chat {}})))))
 
 (deftest every-viewer-renders
   (doseq [[k viewer] viewers]
@@ -41,49 +41,51 @@
     (is (re-find #"Friday, Jan 2, 2026" (:user html)))))
 
 (deftest handlers-answer-on-the-stream
-  (let [sent (atom [])
-        request {:user (:user viewers) :system/chat {}}
-        streams @#'next-chat/streams
+  (let [request (on-page {:user (:user viewers) :system/chat {}})
         act #(answer next-chat/act-handler request %)
-        check (fn []
+        check (fn [sent]
+                (is (re-find #"msg-m1" (peek @sent)) "the page, when it opens")
                 (testing "a channel change sends the page"
-                  (is (= {:status 204} (act {:action :channel :channel :america})))
-                  (is (re-find #"id=\"chat-page\"" (peek @sent)))
+                  (is (= 204 (:status (act {:action :channel :channel :america}))))
+                  (is (re-find #"message-list" (peek @sent)))
                   (is (not (re-find #"msg-m1" (peek @sent)))))
                 (testing "a blocked message sends a toast"
-                  (is (= {:status 204} (answer next-chat/say-handler request {:msg "hi"})))
+                  (is (= {:status 204} (act {:action :say :msg "hi"})))
                   (is (re-find #"toast-warning" (peek @sent))))
                 (testing "a blocked user sends a toast"
                   (is (= {:status 204} (act {:action :block :username "other"})))
                   (is (re-find #"Blocked user other" (peek @sent))))
-                (is (= 3 (count @sent))))]
-    (swap! streams assoc-in ["viewer" (recording-sse sent)] {:request request})
-    (try
-      (with-redefs-fn {#'chat/messages (fn [_ _ channel] (if (= "general" channel) messages []))
-                       #'chat/say! (fn [& _] {:reason :rate-exceeded})
-                       #'next-chat/block! (fn [_ _ username] ["success" (str "Blocked user " username)])}
-        #(with-news [] check))
-      (finally
-        (swap! streams dissoc "viewer")
-        (swap! @#'next-chat/pages dissoc "viewer")))))
+                (is (= 4 (count @sent))))]
+    (with-redefs-fn {#'chat/messages (fn [_ _ channel] (if (= "general" channel) messages []))
+                     #'chat/say! (fn [& _] {:reason :rate-exceeded})
+                     #'next-chat/block! (fn [_ _ username] ["success" (str "Blocked user " username)])}
+      #(with-news [] (fn [] (with-sent next-chat/stream-handler request check))))))
 
-(deftest prizes-renders
-  (is (re-find #"Tournament Prizes" (html/html (#'prizes/page {:username "mod" :ismoderator true})))))
+(deftest the-chat-opens-in-the-channel-picked-last
+  (let [active (fn [cookies]
+                 (with-redefs [chat/messages (constantly [])]
+                   (with-news [] #(second (re-find #"block-link active\"[^>]*>([^<]*)"
+                                                   (html/html (next-chat/page (on-page {:user (:user viewers) :system/chat {} :cookies cookies}))))))))
+        pick #(:cookies (answer next-chat/act-handler (on-page {:user (:user viewers)}) {:action :channel :channel %}))]
+    (is (= "#general" (active nil)))
+    (is (= "#français" (active (pick :français))))
+    (is (nil? (pick :no-such-channel)))
+    (is (= "#general" (active {"chat-channel" {:value "no-such-channel"}})))))
 
-(deftest chat-events-send-the-page
-  (let [sent (atom [])
-        streams @#'next-chat/streams
-        event! (fn [event]
-                 (with-redefs [chat/messages (fn [_ _ _] messages)]
-                   (with-news [] #(@chat/on-event event {:username "other"}))))]
-    (swap! streams assoc-in ["viewer" (recording-sse sent)] {:request {:user (:user viewers) :system/chat {}}})
-    (try
-      (event! [:chat/message {:channel "america" :msg "elsewhere" :username "other"}])
-      (is (empty? @sent) "not to a viewer of another channel")
-      (doseq [event [[:chat/message {:channel "general" :msg "hi" :username "other"}]
-                     [:chat/delete-msg {:_id "m1" :channel "general"}]
-                     [:chat/delete-all {:username "other"}]]]
-        (event! event))
-      (is (= 3 (count @sent)))
-      (is (every? #(re-find #"id=\"chat-page\"" %) @sent))
-      (finally (swap! streams dissoc "viewer")))))
+(deftest a-block-hides-the-user-in-the-open-chat
+  (let [request (on-page {:user (:user viewers) :system/chat {}})]
+    (with-redefs [auth/save-options! (constantly true)
+                  chat/messages (fn [_ {:keys [options]} _]
+                                  (remove #(some #{(:username %)} (:blocked-users options)) messages))]
+      (with-news []
+        (fn []
+          (with-sent next-chat/stream-handler request
+            (fn [sent]
+              (answer next-chat/act-handler request {:action :block :username "other"})
+              (is (re-find #"Blocked user other" (peek @sent)))
+              (answer next-chat/act-handler (assoc-in request [:user :options :blocked-users] ["other"])
+                      {:action :block :username "other"})
+              (is (= 2 (count @sent)) "a second block does nothing")
+              (ds/push! :chat)
+              (is (not (re-find #"msg-m1" (peek @sent))) "at the next message")
+              (is (re-find #"msg-m2" (peek @sent))))))))))

@@ -2,10 +2,9 @@
   "The tournament manager, for tournament organizers. The round settings and the table edits are
   browser signals until declared or committed; the round and the tables are the server's."
   (:require
-   [cheshire.core :as json]
    [cljc.java-time.instant :as inst]
    [views.tournament :as view]
-   [web.pages.next.ds :as ds]
+   [web.pages.next.ds :as ds :refer [act]]
    [web.tournament :as tournament]))
 
 (def ^:private setting-keyseqs
@@ -13,17 +12,25 @@
         k (keys settings)]
     [group k]))
 
-(defn- act
-  "JS that POSTs action k, with data, to act-handler."
-  ([k] (act k nil))
-  ([k data] (ds/post "/next/tournament/act" (merge {:action k} data))))
+(defn- table-signal
+  "The signal with the edited k, :excluded? or :time-extension, of a table."
+  [k {:keys [gameid]}]
+  (str (case k :excluded? "_tExcluded" :time-extension "_tExt") gameid))
+
+(defn- table-signals
+  "What can be edited of tables, as the server has it."
+  [tables]
+  (into {} (mapcat (fn [{:keys [excluded? time-extension] :as table}]
+                     {(table-signal :excluded? table) (boolean excluded?)
+                      (table-signal :time-extension table) (or time-extension 0)}))
+        tables))
 
 (defn- countdown
-  "Counts down in the browser, like the SPA's countdown."
+  "The time left until round-end, counting down in the browser."
   [round-end]
   (let [[minutes :as remaining] (view/time-until round-end)]
     [:span {:style (when (<= minutes 0) {:color "red"})
-            :data-init (str "@countdown(" (inst/to-epoch-milli round-end) ")")}
+            :data-on-interval (str "@countdown(" (inst/to-epoch-milli round-end) ")")}
      (view/countdown-text remaining)]))
 
 (defn- ctx [{:keys [active-round tables]}]
@@ -40,52 +47,55 @@
                                             (act :conclude))})
            :refresh {:data-on:click (act :refresh)}
            :commit {:data-on:click (act :commit
-                                        {:tables (vec (map-indexed (fn [i {:keys [gameid]}]
-                                                                     {:gameid gameid
-                                                                      :excluded? (ds/js (str "$_tExcluded" i))
-                                                                      :time-extension (ds/js (str "$_tExt" i))})
-                                                                   tables))})}
-           :excluded {:data-bind (str "_tExcluded" arg)}
-           :time-extension {:data-bind (str "_tExt" arg)}
+                                        {:tables (vec (for [table tables]
+                                                        (into (select-keys table [:gameid])
+                                                              (for [k [:excluded? :time-extension]]
+                                                                [k (ds/js (str "$" (table-signal k table)))]))))})}
+           :excluded {:data-bind (table-signal :excluded? (nth tables arg))}
+           :time-extension {:data-bind (table-signal :time-extension (nth tables arg))}
            :announce-input {:data-bind "_tAnnounce"}
            :announce {:data-class:disabled "!$_tAnnounce.trim()"
                       :data-on:click (ds/submit-text "_tAnnounce" (fn [text] (act :announce {:msg text})))}
            (ds/unhandled :tournament element)))})
 
-(defn- page [user]
+(defonce ^{:private true
+           :doc "By username, the settings of the last round that they declared."}
+  last-settings (atom {}))
+
+(defn page [{user :user}]
   (let [{:keys [competitive-lobbies tournament-state]} (tournament/tables)
         tables (view/split-players competitive-lobbies)
+        settings (get @last-settings (:username user) view/default-settings)
         state {:user user
                :active-round tournament-state
                :tables tables
                :committed tables
-               :settings view/default-settings}]
-    [:div#tournament-page {:style {:display "contents"}
-                           :data-signals (json/generate-string
-                                           (assoc (into {} (for [keyseq setting-keyseqs]
-                                                             [(apply ds/signal :t keyseq) (get-in view/default-settings keyseq)]))
-                                                  "_tAnnounce" ""))}
-     [:div {:data-signals (json/generate-string
-                            (into {} (mapcat (fn [i {:keys [excluded? time-extension]}]
-                                               [[(str "_tExcluded" i) (boolean excluded?)]
-                                                [(str "_tExt" i) (or time-extension 0)]])
-                                             (range) tables)))}]
+               :settings settings}]
+    [:<>
+     [:div {:data-signals (into {} (for [keyseq setting-keyseqs]
+                                     [(apply ds/signal :t keyseq) (get-in settings keyseq)]))}]
+     ;; A table that comes later gets its own. The edits of the others stay.
+     [:div {:data-signals__ifmissing (table-signals tables)}]
      (view/tournament-page (ctx state) state)]))
-
-(defn content [{user :user}]
-  (page user))
 
 (defn act-handler
   [{{:keys [username] :as user} :user :as request}]
   (let [{:keys [action settings tables msg]} (ds/data request)
-        toast (when (:tournament-organizer user)
-                (case action
-                  :declare (if-let [{:keys [error]} (tournament/declare-round! username settings)]
-                             ["error" error]
-                             ["info" "Round declared"])
-                  :conclude (do (tournament/conclude-round!) ["info" "Round concluded"])
-                  :commit (do (tournament/update-tables! tables) ["info" "Changes locked in"])
-                  :announce (do (tournament/announce! msg) ["info" "Announced"])
-                  :refresh ["info" "tables refreshed!"]
-                  nil))]
-    (ds/respond request {:patch (page user) :toast toast})))
+        as-saved (fn [text]
+                   {:signals (table-signals (:competitive-lobbies (tournament/tables)))
+                    :toast ["info" text]})
+        effect (when (:tournament-organizer user)
+                 (case action
+                   :declare (do (swap! last-settings assoc username settings)
+                                (if-let [{:keys [error]} (tournament/declare-round! username settings)]
+                                  {:toast ["error" error]}
+                                  {:toast ["info" "Round declared"]}))
+                   :conclude (do (tournament/conclude-round!)
+                                 {:toast ["info" "Round concluded"]})
+                   :commit (do (tournament/update-tables! tables)
+                               (as-saved "Changes locked in"))
+                   :announce (do (tournament/announce! msg)
+                                 {:toast ["info" "Announced"]})
+                   :refresh (as-saved "tables refreshed!")
+                   nil))]
+    (ds/respond request {:page (page request)} effect)))

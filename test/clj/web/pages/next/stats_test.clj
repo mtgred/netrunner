@@ -1,10 +1,9 @@
 (ns web.pages.next.stats-test
   (:require
    [clojure.test :refer [deftest is use-fixtures]]
-   [game.test-framework]
    [web.pages.next.html :as html]
    [web.pages.next.stats :as next-stats]
-   [web.pages.next.test-helpers :refer [one-at-a-time unhandled-throws]]
+   [web.pages.next.test-helpers :refer [on-page one-at-a-time unhandled-throws]]
    [web.stats :as stats]))
 
 (use-fixtures :each one-at-a-time unhandled-throws)
@@ -16,15 +15,13 @@
    :runner {:player {:username "other"} :identity "The Professor: Keeper of Knowledge"}})
 
 (defn- render [page]
-  (swap! @#'next-stats/pages assoc "viewer" page)
-  (try
-    (with-redefs [stats/history (fn [_] {:status 200 :body [game]})]
-      (html/html (#'next-stats/page {:user {:username "viewer" :stats {:games-started 2 :wins 1 :loses 1}}
-                                     :scheme :https :headers {"host" "example.test"}})))
-    (finally (swap! @#'next-stats/pages dissoc "viewer"))))
+  (with-redefs [stats/history (fn [_] {:status 200 :body [game]})]
+    (html/html (next-stats/page (on-page {:user {:username "viewer" :stats {:games-started 2 :wins 1 :loses 1}}
+                                            :scheme :https :headers {"host" "example.test"}}
+                                           :stats page)))))
 
 (deftest what-the-user-sees
-  (let [list (render nil)
+  (let [list (render {})
         details (render {:view-game {:gameid "g1" :log [{:user "__system__" :text "viewer plays Hedge Fund"}]}})]
     (is (re-find #"My corp" list) "the user's deck name")
     (is (re-find #"Winner: Corp \(You\)" list))

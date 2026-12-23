@@ -1,39 +1,19 @@
 (ns web.pages.next.account
-  "The account settings. The options as edited are page state, kept here until Update Profile saves
-  them. Typed text is also in browser signals, sent as it changes."
+  "The account settings. The options as edited are page state until Update Profile saves them. The
+  typed ones stay in the browser until then."
   (:require
    [cheshire.core :as json]
-   [clojure.string :as str]
    [jinteki.cards :as cards]
    [jinteki.i18n :refer [tr]]
    [jinteki.settings :as settings]
    [jinteki.sounds :refer [bespoke-sounds]]
-   [monger.collection :as mc]
    [views.account :as view]
    [views.utils :as utils]
    [web.api-keys :as api-keys]
    [web.auth :as auth]
-   [web.pages.next.ds :as ds]
+   [web.data :as data]
+   [web.pages.next.ds :as ds :refer [act]]
    [web.pages.next.layout :as layout]))
-
-(defonce ^:private pages (atom {}))
-
-(def ^:private option-keys
-  [:pronouns :bespoke-sounds :language :card-language :sounds :default-format
-   :card-unplayable-fade-out :card-hover-movement
-   :lobby-sounds :sounds-volume :background :custom-bg-url :card-zoom
-   :pin-zoom :show-alt-art :card-resolution :pass-on-rez
-   :auto-select-default-deck-casual :auto-select-default-deck-tournament
-   :default-game-description :default-save-replay
-   :default-password :default-password-protect-casual
-   :player-stats-icons :stacked-cards :ghost-trojans
-   :corp-card-sleeve :runner-card-sleeve :prizes
-   :display-encounter-info :sides-overlap :log-timestamps
-   :runner-board-order :log-width :log-top :log-player-highlight
-   :blocked-users :alt-arts :gamestats :deckstats :disable-websockets
-   :archives-sorted :heap-sorted :card-back-display
-   :card-colors :card-custom-colors :labeled-cards :labeled-unrezzed-cards
-   :chat-messages :zoom-last-played-or-rezzed])
 
 (def ^:private device-keys
   "The settings the SPA keeps on the device, which the /next pages keep in a cookie. Not :zoom,
@@ -49,52 +29,66 @@
   (try (some-> (get-in request [:cookies "device-options" :value]) (json/parse-string true) valid-device-options not-empty)
        (catch Exception _ nil)))
 
+(defn wrap-device-options
+  "Adds to the user's options the settings the SPA keeps on the device, which /next keeps in a
+  cookie."
+  [handler]
+  (fn [{:keys [user] :as request}]
+    (let [device (when user (device-options request))]
+      (handler (cond-> request device (update-in [:user :options] merge device))))))
+
 (defn device-cookie
   "The cookies that keep the device settings in options on this device, over request's."
   [request options]
   {"device-options" {:value (json/generate-string (merge (device-options request) (valid-device-options options)))
                      :path "/" :max-age (* 400 24 60 60) :same-site :lax :http-only true}})
 
-(defn- initial-page [user]
-  {:s (-> (merge (settings/defaults) (:options user))
-          (select-keys option-keys)
-          (assoc :flash-message "" :all-art-select "wc2015"))})
+(defn- page-state [{user :user :as request}]
+  (ds/page-state request :account {:s (assoc (settings/with-defaults (:options user)) :all-art-select "wc2015")}))
 
-(defn- act
-  "JS that POSTs action k, with data, to act-handler."
-  ([k] (act k nil))
-  ([k data] (ds/post "/next/account/act" (merge {:action k} data))))
+(defn- typed-text [& keyseq]
+  (ds/js (str "$" (apply ds/signal :acct keyseq))))
 
-(defn- typed
-  "Handlers of an input whose text is in a signal, sent as it's typed."
-  [keyseq]
-  (ds/typed (apply ds/signal :acct keyseq)
-            (fn [text] (act :set {:k keyseq :value text}))))
+(def ^:private typed-settings
+  "The settings that are typed, which Update Profile sends."
+  {:default-password (typed-text :default-password)
+   :custom-bg-url (typed-text :custom-bg-url)
+   :chat-messages (mapv #(typed-text :chat-messages %) (range (count settings/default-chat-messages)))})
+
+(def ^:private block-typed
+  (ds/submit-text "_acctBlock" (fn [text] (act :block {:username text}))))
 
 (def ^:private ctx
   {:on (fn [element & [arg from]]
          (case element
            :content nil
-           :set {:data-on:change (act :set {:k arg
-                                            :value (case from
-                                                     :checked (ds/js "el.checked")
-                                                     :value (ds/js "el.value")
-                                                     :high-res (ds/js "el.checked ? 'high' : 'default'"))})}
-           :type (typed arg)
+           :set (let [[k color] arg]
+                  (cond-> {:data-on:change (act :set {:k arg
+                                                      :value (case from
+                                                               :checked (ds/js "el.checked")
+                                                               :value (ds/js "el.value")
+                                                               :high-res (ds/js "el.checked ? 'high' : 'default'"))})}
+                    ;; The preview follows the color picker while it's open.
+                    (= :card-custom-colors k)
+                    (assoc :data-on:input (str "el.closest('.gameboard').style.setProperty('--card-" (name color) "', el.value)"))))
+           :type {:data-bind (apply ds/signal :acct arg)}
            :bespoke {:data-on:change (act :bespoke {:grouping arg :value (ds/js "el.checked")})}
-           :volume {:data-on:change (act :set {:k [:sounds-volume] :value (ds/js "el.valueAsNumber")})
-                    :data-on:mouseup (act :preview-volume {:value (ds/js "el.value")})}
-           :update-profile {:data-on:submit__prevent (act :update-profile)}
+           :volume {:data-on:change__debounce.300ms (act :set {:k [:sounds-volume] :value (ds/js "el.valueAsNumber")})
+                    :data-on:mouseup (act :preview-volume {:value (ds/js "el.valueAsNumber")})}
+           ;; Or the browser puts back what was typed, when it loads the page again for its Back button.
+           :update-profile {:autocomplete "off"
+                            :data-on:submit__prevent (act :update-profile {:typed typed-settings})}
            :change-email {:data-on:click__prevent (act :change-email)}
-           :email-form {:data-on:submit__prevent (act :email-submit)}
-           :email-input (assoc (typed [:email-input])
-                               :data-on:blur (act :email-blur))
-           :email-update nil
+           :email-form {:data-on:submit__prevent (act :email-submit {:email (ds/js "$_acctEmail")})}
+           :email-input {:data-bind "_acctEmail"
+                         :data-on:blur (act :email-blur {:email (ds/js "$_acctEmail")})}
+           ;; Roughly utils/valid-email?, which the server checks.
+           :email-update (let [invalid "!/^[^@ ]+@[^@ ]+[.][^@ ]+$/.test($_acctEmail)"]
+                           {:data-attr:disabled invalid :data-class:disabled invalid})
            :email-cancel {:data-on:click__prevent (act :email-cancel)}
-           :block-input (assoc (typed [:block-user-input])
-                               :data-on:keydown (str "evt.key === 'Enter' && (evt.preventDefault(), "
-                                                     (act :block {:username (ds/js "$_acctBlockUserInput")}) ")"))
-           :block-add {:data-on:click (act :block {:username (ds/js "$_acctBlockUserInput")})}
+           :block-input {:data-bind "_acctBlock"
+                         :data-on:keydown (ds/by-key {"Enter" (str "evt.preventDefault(); " block-typed)})}
+           :block-add {:data-on:click block-typed}
            :unblock {:data-on:click (act :unblock {:username arg})}
            :set-all-art {:data-on:click (act :set-all-art)}
            :reset-art {:data-on:click (act :reset-art)}
@@ -102,97 +96,83 @@
            :create-api-key {:data-on:click__prevent (act :create-api-key)}
            (ds/unhandled :account element)))})
 
-(defn- alt-info [db]
-  (mc/find-maps db "altarts" {} {:_id 0}))
-
-(defn- render [{db :system/db user :user :as request}]
-  (let [{:keys [s email-modal]} (get @pages (:username user))
+(defn- settings-page [{db :system/db user :user :as request}]
+  (let [{:keys [s email-modal]} @(page-state request)
         email (get-in (auth/email-handler request) [:body :email])]
-    [:div#account-page {:style {:display "contents"}}
+    [:<>
      (view/account-page ctx {:user user
                              :s (assoc s
                                        :email email
                                        :api-keys (map #(update % :_id str) (:body (api-keys/api-keys-handler request))))
-                             :alt-info (alt-info db)
+                             :alt-info (data/alt-info db)
                              :all-cards @cards/all-cards})
      (when email-modal
        (layout/modal (act :email-cancel)
-                     (view/change-email ctx email (assoc email-modal :email (:email-input s)))))]))
+                     (view/change-email ctx email email-modal)))]))
 
-(defn content [{user :user :as request}]
-  (swap! pages assoc (:username user) (initial-page user))
-  (render request))
+(defn page [request]
+  (if (:user request)
+    (settings-page request)
+    [:div {:data-init "@login()"}]))
 
-(defn- options-to-save
-  "The settings in s, as the SPA's handle-post sends them."
-  [s]
-  (let [options (reduce (fn [m {:keys [key]}]
-                          (let [value (get s key)]
-                            (if (some? value) (assoc m key value) m)))
-                        {}
-                        settings/all-settings)]
-    (assoc options :lang (:language s))))
+(defn- sample-sound
+  "The effect that plays one of sounds."
+  [sounds volume]
+  {:script (ds/play-sounds [(rand-nth sounds)] volume)})
 
-(defn- run-action
-  "The page after action, and what to send the browser: [page {:toast :script :signals :cookies}]."
-  [{user :user :as request} page {:keys [action k value grouping id] blocked-name :username}]
-  (let [username (:username user)
-        s (:s page)]
-    (case action
-      :set [(assoc-in page (into [:s] k) value) nil]
-      :bespoke [(assoc-in page [:s :bespoke-sounds grouping] value)
-                (when value
-                  {:script (ds/play-sounds [(rand-nth (vec (for [[sound {g :grouping}] bespoke-sounds
-                                                               :when (= (name g) (name grouping))]
-                                                           (name sound))))]
-                                           (/ (double (or (parse-long (str (:sounds-volume s))) 50)) 100))})]
-      :preview-volume [page {:script (ds/play-sounds [(rand-nth ["click-card" "click-credit" "install-runner" "rez-ice" "agenda-score" "play-instant"])]
-                                                     (/ (double (or (parse-long (str value)) 50)) 100))}]
-      :update-profile (let [{:keys [status]} (auth/update-profile-handler (assoc request :body (options-to-save s)))]
-                        [page (assoc (case status
-                                       401 {:toast ["error" (tr [:settings_invalid-password "Invalid login or password"])]}
-                                       404 {:toast ["error" (tr [:settings_invalid-email "No account with that email address exists"])]}
-                                       (if (not= (:language s) (get-in user [:options :language] "en"))
-                                         {:script "location.reload()"}
-                                         {:toast ["success" (tr [:settings_updated "Profile updated - Please refresh your browser"])]}))
-                                     :cookies (device-cookie request s))])
-      :change-email [(assoc page :email-modal {:flash-message ""}) {:signals {:_acctEmailInput ""}}]
-      :email-cancel [(dissoc page :email-modal) nil]
-      :email-blur [(assoc-in page [:email-modal :flash-message]
-                             (if (utils/valid-email? (:email-input s)) "" (tr [:settings_enter-valid "Please enter a valid email address"])))
-                   nil]
-      :email-submit (let [email (:email-input s)]
-                      (if (utils/valid-email? email)
-                        (let [{:keys [status body]} (auth/change-email-handler (assoc request :body {:email email}))]
-                          (if (= 200 status)
-                            [page {:script "location.reload()"}]
-                            [(assoc-in page [:email-modal :flash-message] (:message body)) nil]))
-                        [page nil]))
-      :block [(let [blocked (vec (:blocked-users s))]
-                (cond-> (assoc-in page [:s :block-user-input] "")
-                  (and (not (str/blank? blocked-name))
-                       (not= username blocked-name)
-                       (not-any? #{blocked-name} blocked))
-                  (assoc-in [:s :blocked-users] (conj blocked blocked-name))))
-              {:signals {:_acctBlockUserInput ""}}]
-      :unblock [(update-in page [:s :blocked-users] #(vec (remove #{blocked-name} %))) nil]
-      :set-all-art [(update-in page [:s :alt-arts] view/set-all-art (vals @cards/all-cards) (:all-art-select s)
-                               (keyword (get-in user [:options :card-language] "en"))
-                               (keyword (get-in user [:options :card-resolution] "default")))
-                    nil]
-      :reset-art [(assoc-in page [:s :alt-arts] {}) nil]
-      :create-api-key [page {:toast (if (#{200 201} (:status (api-keys/api-keys-create-handler request)))
-                                      ["success" (tr [:settings_api-keys-updated "Updated API keys"])]
-                                      ["error" (tr [:settings_api-keys-not-updated "Failed to update API keys"])])}]
-      :delete-api-key [page {:toast (if (#{200 201} (:status (api-keys/api-keys-delete-handler (assoc request :path-params {:id id}))))
-                                      ["success" (tr [:settings_api-keys-updated "Updated API keys"])]
-                                      ["error" (tr [:settings_api-keys-not-updated "Failed to update API keys"])])}]
-      [page nil])))
+(defn- api-keys-toast [{:keys [status]}]
+  {:toast (if (#{200 201} status)
+            ["success" (tr [:settings_api-keys-updated "Updated API keys"])]
+            ["error" (tr [:settings_api-keys-not-updated "Failed to update API keys"])])})
 
 (defn act-handler
-  [{{:keys [username] :as user} :user :as request}]
-  (let [data (ds/data request)
-        page (or (get @pages username) (initial-page user))
-        [page effect] (run-action request page data)]
-    (swap! pages assoc username page)
-    (ds/respond request (assoc effect :patch (render request)))))
+  [{{:keys [username options] :as user} :user :as request}]
+  (let [{:keys [action k value grouping id typed email] blocked-name :username} (ds/data request)
+        page-state (page-state request)
+        {:keys [s]} @page-state
+        page! #(do (apply swap! page-state %&) nil)
+        ;; Not after Cancel: a click on it also sends the input's blur, which may come later.
+        email-modal! (fn [changes] (page! #(cond-> % (:email-modal %) (update :email-modal merge changes))))
+        effect (case action
+                 :set (page! assoc-in (into [:s] k) value)
+                 :bespoke (do (page! assoc-in [:s :bespoke-sounds grouping] value)
+                              (when value
+                                (sample-sound (for [[sound {g :grouping}] bespoke-sounds
+                                                    :when (= (name g) (name grouping))]
+                                                (name sound))
+                                              (:sounds-volume s))))
+                 :preview-volume (sample-sound ["click-card" "click-credit" "install-runner" "rez-ice" "agenda-score" "play-instant"]
+                                               value)
+                 :update-profile (let [;; Other pages change the default decks and the prizes.
+                                       s (merge s (select-keys typed (keys typed-settings)) (select-keys options [:default-decks :prizes]))
+                                       {:keys [status]} (auth/update-profile-handler (assoc request :body s))]
+                                   (page! assoc :s s)
+                                   (assoc (case status
+                                            401 {:toast ["error" (tr [:settings_invalid-password "Invalid login or password"])]}
+                                            404 {:toast ["error" (tr [:settings_invalid-email "No account with that email address exists"])]}
+                                            (if (not= (:language s) (:language options "en"))
+                                              {:script "location.reload()"}
+                                              {:toast ["success" (tr [:settings_updated "Profile updated - Please refresh your browser"])]}))
+                                          :cookies (device-cookie request s)))
+                 :change-email (do (page! assoc :email-modal {})
+                                   {:signals {:_acctEmail ""}})
+                 :email-cancel (page! dissoc :email-modal)
+                 :email-blur (email-modal! {:email email
+                                            :flash-message (when-not (utils/valid-email? email)
+                                                             (tr [:settings_enter-valid "Please enter a valid email address"]))})
+                 :email-submit (when (utils/valid-email? email)
+                                 (let [{:keys [status body]} (auth/change-email-handler (assoc request :body {:email email}))]
+                                   (if (= 200 status)
+                                     {:script "location.reload()"}
+                                     (email-modal! {:email email :flash-message (:message body)}))))
+                 :block (when-not (= username blocked-name)
+                          (page! update-in [:s :blocked-users] #(vec (distinct (conj (vec %) blocked-name)))))
+                 :unblock (page! update-in [:s :blocked-users] #(vec (remove #{blocked-name} %)))
+                 :set-all-art (page! update-in [:s :alt-arts] view/set-all-art (vals @cards/all-cards) (:all-art-select s)
+                                     (keyword (:card-language options "en"))
+                                     (keyword (:card-resolution options "default")))
+                 :reset-art (page! assoc-in [:s :alt-arts] {})
+                 :create-api-key (api-keys-toast (api-keys/api-keys-create-handler request))
+                 :delete-api-key (api-keys-toast (api-keys/api-keys-delete-handler (assoc request :path-params {:id id})))
+                 nil)]
+    (ds/respond request {:page (page request)} effect)))

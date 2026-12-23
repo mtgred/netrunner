@@ -105,6 +105,7 @@ For more information refer to the [development guide](https://github.com/mtgred/
 - [Development Tips and Tricks](https://github.com/mtgred/netrunner/wiki/Development-Tips-and-Tricks)
 - [Writing Tests](https://github.com/mtgred/netrunner/wiki/Tests)
 - "Profiling Database Queries" in `DEVELOPMENT.md`
+- [Server pages under /next](src/clj/web/pages/next/README.md): how to add a button, a board key or a page
 
 ## License
 

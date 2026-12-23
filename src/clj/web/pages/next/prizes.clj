@@ -1,50 +1,43 @@
 (ns web.pages.next.prizes
-  "Assigning tournament prizes. The loaded user and their ticked prizes are page state, kept here
-  until saved."
+  "Assigning tournament prizes. The loaded user and their ticked prizes are page state until saved."
   (:require
    [views.prizes :refer [prizes-page]]
-   [web.pages.next.ds :as ds]
+   [web.pages.next.ds :as ds :refer [act]]
    [web.prizes :as prizes]))
 
-(defonce ^:private pages (atom {}))
-
-(defn- act
-  "JS that POSTs action k, with data, to act-handler."
-  ([k] (act k nil))
-  ([k data] (ds/post "/next/prizes/act" (merge {:action k} data))))
+(defn- page-state [request]
+  (ds/page-state request :prizes {}))
 
 (def ^:private ctx
   {:on (fn [element & [k]]
          (case element
-           :load-form {:data-on:submit__prevent (act :load {:username (ds/js "$_prizeUser")})}
+           :load-form {:data-on:submit__prevent (str "$_prizeUser.trim() && " (act :load {:username (ds/js "$_prizeUser")}))}
            :load-input {:data-bind "_prizeUser"}
            :card-back {:data-on:change (act :card-back {:k k :value (ds/js "el.checked")})}
-           :save {:data-on:click (act :save)}
+           :save {:data-on:click__throttle.1s (act :save)}
            (ds/unhandled :prizes element)))})
 
-(defn- page [{:keys [username] :as user}]
-  [:div#prizes {:style {:display "contents"}}
-   (prizes-page ctx {:user user :selected-user (get @pages username)})])
-
-(defn content [{user :user}]
-  (page user))
+(defn page [{user :user :as request}]
+  (prizes-page ctx (assoc @(page-state request) :user user)))
 
 (defn act-handler
-  "Loads a user, ticks a prize, or saves the loaded user's prizes."
-  [{db :system/db {:keys [username] :as user} :user :as request}]
-  (let [{:keys [action k value] :as data} (ds/data request)
-        {:keys [success error]} (case action
-                                  :load (prizes/load-user db user (:username data))
-                                  :save (let [{:keys [username prizes]} (get @pages username)]
-                                          (prizes/update-user! db user username
-                                                               {:card-backs (into {} (filter second (:card-backs prizes)))}))
-                                  nil)]
-    (case action
-      :load (when success (swap! pages assoc username (select-keys success [:username :prizes])))
-      :card-back (swap! pages update username #(when % (assoc-in % [:prizes :card-backs k] (true? value))))
-      :save (when success (swap! pages dissoc username))
-      nil)
-    (ds/respond request {:patch (page user)
-                         :toast (cond error ["error" error]
-                                      (= :load action) ["info" (str "loaded user: " (:username success))]
-                                      success ["info" success])})))
+  [{db :system/db user :user :as request}]
+  (let [{:keys [action username k value]} (ds/data request)
+        page-state (page-state request)
+        page! #(do (apply swap! page-state %&) nil)
+        effect (case action
+                 :load (let [{:keys [success error]} (prizes/load-user db user username)]
+                         (if error
+                           {:toast ["error" error]}
+                           (do (page! assoc :selected-user (select-keys success [:username :prizes]))
+                               {:toast ["info" (str "loaded user: " (:username success))]})))
+                 :card-back (page! assoc-in [:selected-user :prizes :card-backs k] (true? value))
+                 :save (let [{:keys [username prizes]} (:selected-user @page-state)
+                             won (into {} (filter second (:card-backs prizes)))
+                             {:keys [success error]} (prizes/update-user! db user username {:card-backs won})]
+                         (if error
+                           {:toast ["error" error]}
+                           (do (page! dissoc :selected-user)
+                               {:toast ["info" success]})))
+                 nil)]
+    (ds/respond request {:page (page request)} effect)))

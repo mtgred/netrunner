@@ -7,22 +7,20 @@
    [web.auth :as auth]
    [web.pages.next.ds :as ds]))
 
-(defn- flash [form message]
-  (ds/fragment [:p.flash-message message] {:selector (str "#" (name form) "-form .flash-message")}))
+(defn- flash [request form message]
+  (ds/respond request {:patch [:p.flash-message message] :selector (str "#" (name form) "-form .flash-message")}))
 
 (defn- reload
-  "response, with its cookies for the whole site, as a script that reloads the page. A cookie without
-  a path would only go to /next/auth."
-  [response]
-  (-> response
-      (update :cookies update-vals #(assoc % :path "/"))
-      (merge {:status 200 :headers {"Content-Type" "text/javascript"} :body "location.reload()"})))
+  "Reloads the page, with the cookies of a handler's response set for the whole site: without a path
+  they would only go to /next/auth."
+  [request {:keys [cookies]}]
+  (ds/respond request {:script "location.reload()" :cookies (update-vals cookies #(assoc % :path "/"))}))
 
 (defn- post [form handler request]
   (let [{:keys [status body] :as response} (handler request)]
     (if-let [message (post-message form status body)]
-      (flash form message)
-      (reload response))))
+      (flash request form message)
+      (reload request response))))
 
 (defn login-handler [request] (post :login auth/login-handler request))
 
@@ -30,11 +28,11 @@
 
 (defn register-handler [request]
   (if-let [message (register-error (:params request))]
-    (flash :register message)
+    (flash request :register message)
     (post :register auth/register-handler request)))
 
 (defn logout-handler [request]
-  (reload (auth/logout-handler request)))
+  (reload request (auth/logout-handler request)))
 
 (defn check-handler
   "The flash message for a sign up or reset field the user left."
@@ -42,9 +40,9 @@
   (let [{:keys [form field value]} (ds/data request)
         check #(check-message field (:status (% (assoc request :path-params {field value}))))]
     (case [form field]
-      [:register :username] (flash :register (check auth/check-username-handler))
-      [:register :email] (flash :register (check auth/check-email-handler))
+      [:register :username] (flash request :register (check auth/check-username-handler))
+      [:register :email] (flash request :register (check auth/check-email-handler))
       [:forgot :email] (if (valid-email? value)
                          {:status 204}
-                         (flash :forgot "Please enter a valid email address"))
+                         (flash request :forgot "Please enter a valid email address"))
       {:status 204})))

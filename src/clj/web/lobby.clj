@@ -18,6 +18,7 @@
     [time-literals.read-write :as read-write]
     [web.app-state :as app-state]
     [web.mongodb :as mongodb]
+    [web.pages.next.ds :as ds]
     [web.stats :as stats]
     [web.ws :as ws]
     [taoensso.encore :as enc]
@@ -330,9 +331,6 @@
   []
   (filter #(app-state/receive-lobby-updates? %) (ws/connected-uids)))
 
-(defonce ^{:doc "Fns called after every lobby list broadcast, by name. The /next pages add theirs."}
-  on-broadcast (atom {}))
-
 (defn broadcast-lobby-list!
   "Sends the lobby list to all users or a given list of users.
   Filters the list per each users block list."
@@ -346,8 +344,7 @@
    (let [lobbies (app-state/get-lobbies)]
      (doseq [[uid ev] (prepare-lobby-list lobbies users)]
        (when uid
-         (ws/chsk-send! uid ev)))
-     (doseq [f (vals @on-broadcast)] (f)))))
+         (ws/chsk-send! uid ev))))))
 
 (defn lobby->participant-uids [{:keys [players spectators] :as lobby}]
   (vec (set (concat (map :uid players) (map :uid spectators)))))
@@ -371,7 +368,8 @@
       (<! (timeout (min 150 (+ 25 (int (/ 2 (inc (count (:lobbies @app-state/app-state)))))))))
       (when @lobby-updates-pending?
         (broadcast-lobby-list!)
-        (reset! lobby-updates-pending? nil))))
+        (reset! lobby-updates-pending? nil)
+        (ds/push! :lobby))))
 
 (defn prepare-lobby-state [lobby]
   (let [lobby-state (lobby-summary lobby true)]

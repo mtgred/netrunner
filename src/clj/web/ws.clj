@@ -4,6 +4,7 @@
    [clojure.core.async :refer [<! >! chan close! go timeout]]
    [jinteki.msgpack-ext]
    [web.app-state :refer [register-user! deregister-user!]]
+   [web.pages.next.ds :as ds]
    [web.user :refer [active-user?]]
    [taoensso.sente :as sente]
    [taoensso.sente.packers.msgpack :as msgpack]
@@ -63,15 +64,12 @@
 (defn ch-chsk []
   (:ch-recv @server_))
 
-(defonce ^{:doc "Fns called with each uid and event sent, by name. The /next pages add theirs, for
-  the users they stream to."}
-  on-send (atom {}))
-
-(defonce ^{:doc "Fns that return the uids of users on /next pages, which have no websocket, by name."}
-  stream-uids (atom {}))
+(defonce ^{:doc "Called with each uid and event sent. web.pages.next.status sets it, for the users on
+  /next pages."}
+  on-send (atom (fn [_uid _ev])))
 
 (defn chsk-send! [uid ev]
-  (doseq [f (vals @on-send)] (f uid ev))
+  (@on-send uid ev)
   (when-let [{:keys [send-fn]} @server_]
     (send-fn uid ev)))
 
@@ -88,7 +86,7 @@
 (defn all-uids
   "The uids of users with a websocket or a /next page open."
   []
-  (into (set (connected-uids)) (mapcat #(%) (vals @stream-uids))))
+  (into (ds/viewers :status) (connected-uids)))
 
 (defn buffer-stats []
   (when-let [{:keys [buffer buffer-size]} @server_]
@@ -139,3 +137,17 @@
     (-msg-handler (assoc event :timestamp (inst/now)))
     (catch Exception e
       (timbre/error e "Caught an error in the message handler"))))
+
+(defn run-event!
+  "Runs the handler of event id with data as the request's user, as if their websocket sent it.
+  Deref what it returns to wait for the handler. That gives its reply, if any."
+  [{:keys [user] :as request} id data]
+  (let [reply (promise)
+        done (event-msg-handler {:id id
+                                 :uid (:username user)
+                                 :ring-req (select-keys request [:user :system/db])
+                                 :?data data
+                                 :?reply-fn #(deliver reply %)})]
+    (delay
+      (when (future? done) @done)
+      (deref reply 0 nil))))

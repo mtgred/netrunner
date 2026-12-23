@@ -1,120 +1,45 @@
 (ns web.pages.next.ds
-  "Datastar for the /next pages: this is the only namespace that knows its attributes' JS, its SDK
-  and its wire. Browser behaviour is in resources/public/lib/js/mpa.js.
-
-  A page is hiccup. An element's data-* attributes say what the browser does, as JS that Datastar
-  runs: (post path data) is the JS that sends Clojure data, and (data request) is that data in the
-  handler. The handler answers with (respond request effects): hiccup that Datastar morphs into
-  the page, signals, a toast. A page that changes by itself has a (connect path) element, which
-  opens a (stream ...) that the server keeps and calls send! on.
-
-  Data: a value that only the browser has is (js \"el.value\"), a JS expression. Data that an
-  element's handlers share goes on the element once, as (edn data) in a data-* attribute, for an
-  mpa.js action to send.
-
-  Signals: state the browser keeps, as $name in an attribute's JS. Datastar sends a page's signals
-  with every request, and (signals request) reads them. A signal that only the browser uses has a
-  name that starts with _, which Datastar doesn't send: :data-signals:_chat-hi is $_chatHi. In JS
-  write $x - 1 with the spaces: a - right after a signal's name is read as part of the name."
+  "Datastar for the /next pages, in the order of a click: what a page writes, what its handler reads
+  and answers, and what the server sends by itself. README.md shows them at work. What the browser
+  does is in resources/public/lib/js/mpa.js."
   (:require
    [cheshire.core :as json]
+   [clojure.core.cache.wrapped :as cache]
    [clojure.edn :as edn]
    [clojure.string :as str]
+   [clojure.walk :as walk]
    [ring.middleware.cookies :as cookies]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [starfederation.datastar.clojure.api :as d*]
    [starfederation.datastar.clojure.brotli :as brotli]
    [taoensso.timbre :as timbre]
-   [web.pages.next.html :refer [html]]
-   [web.utils :refer [html-response]]))
+   [web.pages.next.html :refer [html]]))
 
 ;;; What a page writes
 
-(defn- browser-value
-  "Prints as code between NUL characters. It's a symbol with a :type and not a deftype, whose
-  instances in another namespace's defs stop matching when this file is loaded again."
-  [code]
-  (with-meta 'browser-value {:type ::browser-value :code code}))
-
-(defmethod print-method ::browser-value [x ^java.io.Writer w]
-  (.write w (str "\u0000" (:code (meta x)) "\u0000")))
-
 (defn js
-  "A value the browser fills in: what the JS expression gives, a string, number or boolean. The
-  expression can't hold { } or `, which would end its place in the request's template."
+  "A value the browser fills in when it sends the data: what the JS expression gives, a string,
+  number or boolean. In a request's data only, see post."
   [expr]
-  (browser-value (str "JSON.stringify(" expr ")")))
-
-(defn- requote
-  "EDN text with the strings that are in from quotes in to quotes. Strings in skip quotes stay."
-  [^String text from to skip]
-  (let [n (count text)
-        sb (StringBuilder.)]
-    (loop [i 0
-           in nil]
-      (if (= i n)
-        (str sb)
-        (let [c (.charAt text i)]
-          (cond
-            (and in (= c \\) (< (inc i) n))
-            (let [escaped (.charAt text (inc i))]
-              (when-not (= in from escaped) (.append sb c))
-              (.append sb escaped)
-              (recur (+ i 2) in))
-
-            (= c in)
-            (do (.append sb (if (= in from) to c))
-                (recur (inc i) nil))
-
-            in
-            (do (when (and (= in from) (= c to)) (.append sb \\))
-                (.append sb c)
-                (recur (inc i) in))
-
-            (= c from)
-            (do (.append sb to)
-                (recur (inc i) c))
-
-            :else
-            (do (.append sb c)
-                (recur (inc i) (when (= c skip) c)))))))))
-
-(defn- single-quoted [text] (requote text \" \' nil))
-
-(defn- double-quoted [text] (requote text \' \" \"))
-
-(defn- page-text
-  "EDN text as the page has it, see edn."
-  [text]
-  (let [quoted (single-quoted text)]
-    (when-not (= text (double-quoted quoted))
-      (throw (ex-info "Data with a ' outside its strings can't go to the page" {:data text})))
-    quoted))
+  (when (re-find #"[{}`]" expr)
+    (throw (ex-info "A browser value can't hold { } or `, which would end its place in the data" {:js expr})))
+  (tagged-literal 'js expr))
 
 (defn edn
-  "x as EDN text for the page, which data reads. Its strings are in single quotes, which read as
-  they are in the browser's inspector and in a Clojure string: a double quote there is &quot; and
-  \\\"."
+  "x as EDN text for a data-* attribute, which an mpa.js action sends in a request's data. Its
+  strings are in single quotes, which read as they are in the browser's inspector: a double quote
+  there is &quot;."
   [x]
-  (page-text (pr-str x)))
+  (str/replace (pr-str x) #"\\.|['\"]" #(case % "\"" "'" ("'" "\\'") "\\u0027" %)))
 
 (defn template
-  "A JS template of data as EDN text, see edn, with the browser's values as its ${}. An mpa.js
-  action sends it, and data reads it."
+  "data as EDN text, see edn, in a JS template that the browser fills in with the values of js."
   [data]
-  (let [parts (str/split (pr-str data) #"\u0000" -1)
-        holes (filter #(= ::browser-value (type %)) (tree-seq coll? seq data))]
-    (when-not (= (count parts) (inc (* 2 (count holes))))
-      (throw (ex-info "Request data can't hold the NUL character" {:data data})))
-    (when-let [code (some #(re-find #".*[{}`].*" (:code (meta %))) holes)]
-      (throw (ex-info "A browser value can't hold { } or `" {:code code})))
-    (str "`"
-         (str/join (map-indexed (fn [i part]
-                                  (if (even? i)
-                                    (str/replace (page-text part) #"[\\`$]" #(str "\\" %))
-                                    (str "${" part "}")))
-                                parts))
-         "`")))
+  (let [text #(if (tagged-literal? %)
+                (str "${@edn(" (:form %) ")}")
+                (str/replace (edn %) #"[\\`$]" (fn [c] (str "\\" c))))]
+    ;; pr-str writes a symbol as it is.
+    (str "`" (pr-str (walk/postwalk #(if (coll? %) % (symbol (text %))) data)) "`")))
 
 (defn post
   "JS that POSTs data to path, see template, with the CSRF header, by mpa.js's @send."
@@ -122,25 +47,33 @@
   ([path data]
    (str "@send('" path "'" (when (some? data) (str ", " (template data))) ")")))
 
+(defn act
+  "JS that POSTs action k, with data, to the page's own URL, by mpa.js's @act. The page's
+  act-handler reads it as {:action k ...}."
+  ([k] (act k nil))
+  ([k data] (str "@act(" (template (merge {:action k} data)) ")")))
+
 (defn post-form
   "JS that POSTs the fields of the element's form to path, with the CSRF header, by mpa.js's
   @sendForm. The handler reads them in :params."
   [path]
   (str "@sendForm('" path "')"))
 
-(defn callbacks
-  "A JS object of functions, for an mpa.js action to call: m is name to JS, which is a request most
-  of the time. Each function has one argument, x, for a value that the action has: (js \"x\") in a
-  request's data. A name whose JS is nil is left out."
-  [m]
-  (str "{" (str/join ", " (for [[k code] m :when code] (str (name k) ": x => (" code ")"))) "}"))
+(defn by-key
+  "JS for a key event: runs what keys has for the key, by mpa.js's @byKey. keys is a map of JS by the
+  key's name: \"Enter\", \"+\", or \"Ctrl+ArrowLeft\" and \"Shift+ArrowLeft\" with one held. A key whose
+  JS is nil does nothing."
+  [keys]
+  (str "@byKey({" (str/join ", " (for [[k js] keys :when js] (str "'" k "': () => { " js " }"))) "})"))
 
 (defn connect
   "The element that opens the stream at path when the page shows, and again whenever it drops. A
-  stream closes while its tab is hidden: what a user can see is up to date, and a hidden tab holds
-  no connection."
+  stream closes when its tab is hidden, and opens again when it shows: what a user can see is up to
+  date. The id keeps the element, and so its stream, when the page is sent again."
   [path]
-  [:div {:data-init (str "@get('" path "', {retry: 'always', retryMaxCount: Infinity})")}])
+  [:div {:id path
+         :data-init (str "const open = () => @get('" path "', {retry: 'always', retryMaxCount: Infinity}); "
+                         "document.hidden ? document.addEventListener('visibilitychange', open, {once: true}) : open()")}])
 
 (defn signal
   "The name of a signal that only the browser uses, from keys: (signal :admin :news-msg) is
@@ -153,17 +86,20 @@
                      (str k))))))
 
 (defn typed
-  "Attrs of an input whose text is in signal, sent after the user stops typing for 300 ms.
-  (request text) is the JS that sends it."
+  "Attrs of an input whose text is in signal, and changes the page as it's typed. (request text) is
+  the JS that sends it, 300 ms after the last key. The user may click before that, so an action that
+  needs the text sends it too. The answer leaves the input as it is, since the user may have typed
+  more by then: change its text by the signal."
   [signal request]
   {:data-bind signal
+   :data-ignore-morph ""
    :data-on:input__debounce.300ms (request (js (str "$" signal)))})
 
 (defn submit-text
   "JS that sends the text in signal, unless it's blank, then clears it. (request text) is the JS
   that sends it."
   [signal request]
-  (str "$" signal ".trim() && (" (request (js (str "$" signal))) ", $" signal " = '')"))
+  (str "if ($" signal ".trim()) { " (request (js (str "$" signal))) "; $" signal " = '' }"))
 
 (defn disabled-while-blank
   "Attrs of a button that is disabled while the text in signal is blank."
@@ -173,18 +109,17 @@
 
 (defn follow
   "Attrs of a list that stays at its end while content is added, unless the user scrolled up, by
-  mpa.js's @follow. pinned names the signal that says whether it's at its end. unseen, if given,
-  names the one that counts the items added while it's not. @toEnd('selector') puts the list at
-  its end."
+  mpa.js's @follow. pinned names the signal that says whether it's at its end: set it to true to go
+  there. unseen, if given, names the one that counts the items added while it's not."
   ([pinned] (follow pinned nil))
   ([pinned unseen]
-   {:data-signals (str "{" pinned ": true" (when unseen (str ", " unseen ": 0")) "}")
-    :data-init (str "@follow('" pinned "'" (when unseen (str ", '" unseen "'")) ")")}))
+   {:data-init (str "@follow('" pinned "'" (when unseen (str ", '" unseen "'")) ")")
+    :data-effect (str "if ($" pinned ") { el.scrollTop = el.scrollHeight" (when unseen (str "; $" unseen " = 0")) " }")}))
 
 (defn play-sounds
-  "JS that plays the sounds named, at volume, 0 to 1, by mpa.js's nr.sounds.play."
+  "JS that plays the sounds named, at volume, 0 to 100."
   [names volume]
-  (str "nr.sounds.play(" (json/generate-string names) ", " volume ")"))
+  (str "nr.playSounds(" (json/generate-string names) ", " (/ volume 100.0) ")"))
 
 (def ^:dynamic *unhandled*
   "Called with a page and the element of its views that it has no handlers for. Logs it, once. Tests
@@ -200,17 +135,30 @@
 ;;; What a handler reads
 
 (defn data
-  "The data a request sent, see template. mpa.js sends it as a: in the JSON body of a POST, next to
-  the signals, and in the URL of a GET."
-  [{:keys [body params]}]
-  (some-> (or (when (map? body) (:a body)) (:a params)) double-quoted edn/read-string))
+  "The data that the request was sent with, see post."
+  [{:keys [body]}]
+  (some-> (when (map? body) (:data body)) (str/replace "'" "\"") edn/read-string))
 
 (defn signals
   "The signals a request came with, by keyword."
   [{{:keys [datastar]} :params body :body}]
   (cond
     datastar (json/parse-string datastar true)
-    (map? body) (dissoc body :a)))
+    (map? body) (dissoc body :data)))
+
+;;; What the server knows of a page
+
+(defonce ^{:private true :doc "The atoms of page-state: the 20000 used last, of 500 bytes when empty."}
+  page-states (cache/lru-cache-factory {} :threshold 20000))
+
+(defn page-state
+  "The atom k of the request's page, which starts as init. It's for the page what an r/atom is for a
+  component of the SPA: another tab has its own, and it's gone when the page loads again. The page's
+  requests have its id, in the signal $pageId. The one that loads it has none, and gets a new atom."
+  [{:keys [user] :as request} k init]
+  (if-let [page-id (:pageId (signals request))]
+    (cache/lookup-or-miss page-states [(:username user) page-id k] (fn [_] (atom init)))
+    (atom init)))
 
 ;;; What a handler answers
 
@@ -229,35 +177,24 @@
       [:button.toast-close-button {:type "button" :role "button"} "×"])
     [:div.toast-message content]]))
 
-(defn send!
-  "Sends effects to the browser of sse, a stream. An effect is a map. What it has is done in this
-  order:
+(defn- events
+  "The SDK's calls that send an effect, see respond, each as its fn and args. Renders the hiccup."
+  [{:keys [page patch selector mode signals script redirect] toast-args :toast}]
+  (cond-> []
+    page (conj [d*/patch-elements! (html page) {d*/selector "#page" d*/patch-mode d*/pm-inner}])
+    patch (conj [d*/patch-elements! (html patch) (cond-> {}
+                                                   selector (assoc d*/selector selector)
+                                                   mode (assoc d*/patch-mode (name mode)))])
+    signals (conj [d*/patch-signals! (json/generate-string signals)])
+    toast-args (conj [d*/patch-elements! (html (apply toast toast-args))
+                      {d*/selector "#toast-container" d*/patch-mode d*/pm-append}])
+    script (conj [d*/execute-script! script])
+    redirect (conj [d*/redirect! redirect])))
 
-  :patch     hiccup. Datastar morphs each of its top elements into the page's element of the same
-             id. With :selector, the hiccup goes to the element found by it instead, as :mode says:
-             :inner, :append, :replace, :after and so on.
-  :remove    a selector. Its elements leave the page.
-  :signals   a map of signals to set, by name.
-  :toast     a toast to show, as the args of toast: [type content].
-  :script    JS to run.
-  :redirect  a path for the browser to go to."
-  [sse & effects]
-  (doseq [{:keys [patch selector mode remove signals script redirect] toast-args :toast} effects]
-    (when patch
-      (d*/patch-elements! sse (html patch) (cond-> {}
-                                             selector (assoc d*/selector selector)
-                                             mode (assoc d*/patch-mode (name mode)))))
-    (when remove
-      (d*/remove-element! sse remove))
-    (when signals
-      (d*/patch-signals! sse (json/generate-string signals)))
-    (when toast-args
-      (d*/patch-elements! sse (html (apply toast toast-args))
-                          {d*/selector "#toast-container" d*/patch-mode d*/pm-append}))
-    (when script
-      (d*/execute-script! sse script))
-    (when redirect
-      (d*/redirect! sse redirect))))
+(defn- send!
+  "Sends events. Returns false when the browser is gone."
+  [sse events]
+  (reduce (fn [_ [f & args]] (apply f sse args)) true events))
 
 (defn- sse-response
   "hk-gen/->sse-response, brotli compressed when the browser accepts it."
@@ -265,38 +202,85 @@
   (hk-gen/->sse-response
     request
     (assoc opts hk-gen/write-profile (if (re-find #"\bbr\b" (get-in request [:headers "accept-encoding"] ""))
-                                       (brotli/->brotli-profile)
+                                       ;; An open stream keeps its window, 1 MB. A page must fit
+                                       ;; in it, for a push to be as small as what changed.
+                                       (brotli/->brotli-profile :window-size 20)
                                        hk-gen/basic-profile))))
 
 (defn respond
-  "The answer to a request: sends effects, see send!, and closes. The :cookies of an effect are set
-  too."
+  "The answer to a request: what the browser does with effects, in order. An effect is a map, or nil
+  for nothing. What it has is done in this order:
+
+  :page      hiccup. The new page, morphed into the one shown.
+  :patch     hiccup of a part of the page. Each of its top elements is morphed into the page's
+             element of the same id. With :selector, it goes to the element found by it, as :mode
+             says: :inner, :append, :replace, :after and so on.
+  :signals   a map of signals to set, by name.
+  :toast     a toast to show, as the args of toast: [type content].
+  :script    JS to run.
+  :redirect  a path for the browser to go to.
+  :cookies   cookies to set, as ring's :cookies."
   [request & effects]
-  (let [cookies (apply merge (keep :cookies effects))]
-    (sse-response request (cond-> {hk-gen/on-open (fn [sse] (d*/with-open-sse sse (apply send! sse effects)))}
+  (let [events (into [] (mapcat events) effects)
+        cookies (apply merge (keep :cookies effects))]
+    (sse-response request (cond-> {hk-gen/on-open (fn [sse] (d*/with-open-sse sse (send! sse events)))}
                             cookies (assoc :headers (:headers (cookies/cookies-response {:cookies cookies})))))))
 
-(defn stream
-  "A response that stays open, for the server to send! on, see connect. While it's open, streams,
-  an atom, has info at [username sse], so that a push finds the streams of a user. on-open and
-  on-close get the sse, after it's added and removed."
-  [{{:keys [username]} :user :as request} streams info {:keys [on-open on-close]}]
-  (sse-response
-    request
-    {hk-gen/on-open (fn [sse]
-                      (swap! streams assoc-in [username sse] info)
-                      (when on-open (on-open sse)))
-     hk-gen/on-close (fn [sse _]
-                       (swap! streams (fn [s]
-                                        (let [s (update s username dissoc sse)]
-                                          (cond-> s (empty? (get s username)) (dissoc username)))))
-                       (when on-close (on-close sse)))}))
+;;; What the server sends by itself
 
-(defn fragment
-  "An HTML answer of content alone, for Datastar to patch into the page: at selector, with mode,
-  when given."
-  ([content] (fragment content nil))
-  ([content {:keys [selector mode]}]
-   (cond-> (html-response 200 (html content))
-     selector (assoc-in [:headers "datastar-selector"] selector)
-     mode (assoc-in [:headers "datastar-mode"] (name mode)))))
+(defonce ^{:private true
+           :doc "The open streams: each sse with its :page, the :request that opened it, that
+  request's thread :bindings, which have the language and the time zone, and its :effect, see stream."}
+  streams (atom {}))
+
+(defn- username-of [{:keys [request]}]
+  (get-in request [:user :username]))
+
+(defn- send-effect!
+  "Sends sse, a stream, what (effect request) gives. Locked from the render on, so that an older page
+  never comes after a newer one. The stream ends with a :redirect, which would start again, and when
+  the browser is gone: one that left while the stream opened had its on-close before."
+  [sse {:keys [request bindings]} effect]
+  (try
+    (locking sse
+      (when (contains? @streams sse)
+        (with-bindings bindings
+          (let [{:keys [redirect] :as sent} (effect request)]
+            (when (or (false? (send! sse (events sent))) redirect)
+              (swap! streams dissoc sse))))))
+    (catch Exception e
+      (timbre/error e "next push failed"))))
+
+(defn stream
+  "The answer to connect: a response that stays open. When it opens, and at every push! of page, a
+  key, it sends (effect request): an effect, see respond, or nil for nothing."
+  [request page effect]
+  (let [stream {:page page :request request :bindings (get-thread-bindings) :effect effect}]
+    (sse-response
+      request
+      {hk-gen/on-open (fn [sse]
+                        (swap! streams assoc sse stream)
+                        (send-effect! sse stream effect))
+       hk-gen/on-close (fn [sse _]
+                         (swap! streams dissoc sse))})))
+
+(defn viewers
+  "The usernames of the users who have page open."
+  [page]
+  (set (keep #(when (= page (:page %)) (username-of %)) (vals @streams))))
+
+(defn push!
+  "Sends page, see stream, again to those of usernames who have it open, or to every signed-in user
+  who does. With effect, sends what that gives instead."
+  ([page] (push! page (viewers page)))
+  ([page usernames] (push! page usernames nil))
+  ([page usernames effect]
+   (let [to? (set usernames)]
+     (doseq [[sse stream] @streams
+             :when (and (= page (:page stream)) (to? (username-of stream)))]
+       (send-effect! sse stream (or effect (:effect stream)))))))
+
+(defn set-option!
+  "Sets option k of the user in their open streams: each has the user as of when it opened."
+  [username k v]
+  (swap! streams update-vals #(cond-> % (= username (username-of %)) (assoc-in [:request :user :options k] v))))

@@ -177,6 +177,17 @@
     (response 404 {:message "Account not found"})))
 
 
+(defn save-options!
+  "Sets options on the user's account, and in app-state while they are connected. Their other
+  options stay. Returns whether it worked."
+  [db username options]
+  (when (acknowledged? (mc/update db "users"
+                                  {:username username}
+                                  {"$set" (update-keys options #(str "options." (name %)))}))
+    (when (get-in @app-state/app-state [:users username])
+      (swap! app-state/app-state update-in [:users username :options] merge options))
+    true))
+
 (defn update-profile-handler
   [{db :system/db
     {username :username :as user} :user

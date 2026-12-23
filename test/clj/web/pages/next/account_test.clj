@@ -2,33 +2,66 @@
   (:require
    [clojure.string :as str]
    [clojure.test :refer [deftest is use-fixtures]]
-   [game.test-framework]
    [ring.middleware.cookies]
    [views.account]
    [web.api-keys :as api-keys]
    [web.auth :as auth]
+   [web.data :as data]
    [web.pages.next.account :as next-account]
    [web.pages.next.html :as html]
-   [web.pages.next.routes :as routes]
-   [web.pages.next.test-helpers :refer [one-at-a-time unhandled-throws]]))
+   [web.pages.next.test-helpers :refer [answer on-page one-at-a-time unhandled-throws]]))
 
 (use-fixtures :each one-at-a-time unhandled-throws)
 
-(defn- render [user]
+(defn- with-account [f]
   (with-redefs [auth/email-handler (fn [_] {:status 200 :body {:email "me@example.com"}})
                 api-keys/api-keys-handler (fn [_] {:status 200 :body [{:_id "k1" :api-key "key-1" :date "2026-01-02T10:00:00Z"}]})
-                next-account/alt-info (fn [_] [])]
-    (html/html (next-account/content {:user user}))))
+                data/alt-info (fn [_] [])]
+    (f)))
+
+(defn- render [user]
+  (with-account #(html/html (next-account/page (on-page {:user user})))))
 
 (deftest the-user-sees-their-settings
   (let [page (render {:username "viewer" :options {:pronouns "they" :corp-card-sleeve "ffg-card-back"
                                                    :blocked-users ["pest"] :card-colors "colorblind"}})]
-    (is (re-find #"selected=\"\" value=\"they\"" page) "pronouns")
-    (is (re-find #"selected=\"\" value=\"ffg-card-back\"" page) "card backs")
+    (is (re-find #"selected=\"selected\" value=\"they\"" page) "pronouns")
+    (is (re-find #"selected=\"selected\" value=\"ffg-card-back\"" page) "card backs")
+    (is (re-find #"style=\"max-width: 200px;\"" page) "their previews: the view has :maxWidth, as React takes it")
     (is (re-find #"pest" page) "blocked users")
     (is (re-find #"card-colors-colorblind" page) "the card colors preview")
     (is (re-find #"key-1" page) "API keys")
     (is (re-find #"data-bind=\"_acctDefaultPassword\"" page) "typed text is a signal")))
+
+(deftest cancel-closes-the-email-dialog
+  (let [request (on-page {:user {:username "viewer" :options {}}})
+        dialog? (fn [data]
+                  (let [[{:keys [page]}] (answer next-account/act-handler request data)]
+                    (some? (re-find #"_acctEmail" (html/html page)))))]
+    (with-account
+      (fn []
+        (is (dialog? {:action :change-email}))
+        (is (dialog? {:action :email-blur :email "me@"}))
+        (is (not (dialog? {:action :email-cancel})))
+        (is (not (dialog? {:action :email-blur :email "me@"})) "the click on Cancel also sends the blur")))))
+
+(deftest update-profile-saves-what-the-page-edits
+  (let [saved (atom nil)
+        request (on-page {:user {:username "saver" :options {:blocked-users ["pest"] :default-decks {:Corp {:standard "deck"}}}}})]
+    (with-account
+      (fn []
+        (with-redefs [auth/update-profile-handler (fn [{options :body}] (reset! saved options) {:status 200})]
+          (answer next-account/act-handler request
+                  {:action :update-profile :typed {:custom-bg-url "https://example.com/bg.png"}}))
+        (is (= "https://example.com/bg.png" (:custom-bg-url @saved)))
+        (is (= ["pest"] (:blocked-users @saved)) "also when they signed in from another tab, which didn't open the page")
+        (with-redefs [auth/update-profile-handler (fn [{options :body}] (reset! saved options) {:status 200})]
+          (answer next-account/act-handler (assoc-in request [:user :options :default-decks :Corp :standard] "newer")
+                  {:action :update-profile :typed {}}))
+        (is (= {:Corp {:standard "newer"}} (:default-decks @saved)) "the account's, which the deck builder may have changed since")))))
+
+(deftest a-signed-out-user-is-asked-to-log-in
+  (is (= [:div {:data-init "@login()"}] (next-account/page {}))))
 
 (deftest set-all-art-sets-what-each-card-has
   (let [cards [{:code "01001" :images {:en {:default {:stock "a" :wc2015 "b"}}}}
@@ -45,7 +78,7 @@
 
 (deftest device-settings-stay-on-the-device
   (let [cookies (next-account/device-cookie {} {:sounds false :sounds-volume 20 :pronouns "they"})
-        wrap #((#'routes/wrap-device-options identity) %)]
+        wrap (next-account/wrap-device-options identity)]
     (is (= "/" (get-in cookies ["device-options" :path])) "for every page")
     (is (= {:sounds false :sounds-volume 20} (next-account/device-options (sent-back cookies)))
         "only the device settings")

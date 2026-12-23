@@ -114,7 +114,7 @@
 
 (defn import-deck!
   "Imports the public NetrunnerDB decklist input names, an id or URL, for username. Returns
-  [:decks/import-success message] or [:decks/import-failure message]."
+  {:success text} or {:error text}."
   [db username input]
   (try
     (let [deck (nrdb/download-public-decklist db input)]
@@ -127,11 +127,11 @@
               status (calculate-deck-status updated-deck)
               deck (prepare-deck-for-db db-deck username status)]
           (mc/insert db "decks" deck)
-          [:decks/import-success "Imported"])
-        [:decks/import-failure "Failed to parse imported deck."]))
+          {:success "Imported"})
+        {:error "Failed to parse imported deck."}))
     (catch Exception e
       (timbre/info e "failed to import decklist")
-      [:decks/import-failure "Failed to import deck."])))
+      {:error "Failed to import deck."})))
 
 (defmethod ws/-msg-handler :decks/import
   decks--import
@@ -141,8 +141,10 @@
     {:keys [input]} :?data
     id :id
     timestamp :timestamp}]
-  (let [[event message] (import-deck! db username input)]
-    (ws/broadcast-to! [uid] event message))
+  (let [{:keys [success error]} (import-deck! db username input)]
+    (if error
+      (ws/broadcast-to! [uid] :decks/import-failure error)
+      (ws/broadcast-to! [uid] :decks/import-success success)))
   (lobby/log-delay! timestamp id))
 
 (defn decks-bulk-delete-handler

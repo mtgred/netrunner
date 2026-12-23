@@ -3,12 +3,12 @@
    [cljc.java-time.instant :as inst]
    [game.utils :refer [server-card]]
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [game.test-framework]
-   [web.app-state :as app-state]
    [web.pages.next.html :as html]
    [views.new-game]
+   [web.auth :as auth]
    [web.pages.next.lobby :as lobby]
-   [web.pages.next.test-helpers :refer [one-at-a-time unhandled-throws]]))
+   [web.pages.next.test-helpers :refer [answer on-page one-at-a-time unhandled-throws with-lobbies]]
+   [web.ws :as ws]))
 
 (use-fixtures :each one-at-a-time unhandled-throws)
 
@@ -50,22 +50,19 @@
    :spectator [(user "spectator") nil]
    :filtered [(user "filtered" :options {:visible-formats ["casual"]}) nil]
    :tournament-room [(user "first-t") {:room "competitive"}]
-   :password [(user "outsider") {:password-game {:gameid "locked" :action "join"}
-                                 :password-error [:lobby_invalid-password "Invalid password"]}]
-   :new-game [(user "outsider") {:editing true
-                                 :form (assoc (views.new-game/new-game-defaults (user "outsider") "competitive")
+   :password [(user "outsider") {:password-game {:gameid "locked" :how :join
+                                                 :error [:lobby_invalid-password "Invalid password"]}}]
+   :new-game [(user "outsider") {:form (assoc (views.new-game/new-game-defaults (user "outsider") "competitive")
                                               :protected true :timed true :timer 35 :format "preconstructed"
                                               :flash-message "Please fill a game title.")}]
-   :replay [(user "outsider") {:replay true :replay-flash true}]
+   :replay [(user "outsider") {:replay {:invalid? true}}]
    :mod [(user "mod" :isadmin true) {:mod-menus #{"pending" "started"}}]
    :to [(user "to" :tournament-organizer true) {:mod-menus #{"tournament"} :room "competitive"}]})
 
-(defn- render [viewer page]
-  (with-redefs [app-state/app-state (atom {:lobbies lobbies})]
-    (swap! @#'lobby/pages assoc (:username viewer) page)
-    (try
-      (html/html (#'lobby/page viewer))
-      (finally (swap! @#'lobby/pages dissoc (:username viewer))))))
+(defn- render [viewer {:keys [decks] :as page}]
+  (with-lobbies lobbies
+    (fn []
+      (html/html (#'lobby/render (on-page {:user viewer :decks decks} :lobby (merge {:room "casual"} page)))))))
 
 (deftest every-viewer-renders
   (doseq [[k [viewer page]] viewers]
@@ -79,10 +76,10 @@
     (is (re-find #"hello" (:creator html)) "with the lobby chat")
     (is (re-find #"My deck" (:deck-modal html)))
     (is (re-find #"Jan 2 2026" (:deck-modal html)))
-    (is (re-find #"lobby/join" (:outsider html)) "an outsider can join")
+    (is (re-find #":action :join" (:outsider html)) "an outsider can join")
     (is (re-find #"Password for locked title" (:password html)))
     (is (re-find #"Invalid password" (:password html)))
-    (is (re-find #"lobby/create" (:new-game html)))
+    (is (re-find #":action :create, :title \$\{@edn\(\$_formTitle\)\}" (:new-game html)) "Create sends what is typed")
     (is (re-find #"Please fill a game title" (:new-game html)))
     (is (re-find #"Timer length" (:new-game html)) "the timer shows outside the casual room")
     (is (re-find #"startReplay" (:replay html)) "a replay file starts a replay")
@@ -94,6 +91,51 @@
     (is (re-find #"first-t" (:tournament-room html)))
     (is (not (re-find #"lobby/stream" (:logged-out html))) "no stream without a user")
     (is (re-find #"@login\(\)" (:logged-out html)) "asks to log in, as the SPA does")))
+
+(deftest saved-choices-show-in-the-new-game-form
+  (let [html (render (user "chooser") {:form (views.new-game/new-game-defaults
+                                              (user "chooser" :options {:default-game-description "new-game_casual"}) "casual")})]
+    (is (re-find #"selected=\"selected\"[^>]*value=\"new-game_casual\"|value=\"new-game_casual\"[^>]*selected=\"selected\"" html))))
+
+(defn- after
+  "The page state of a viewer with page after they do action, and the data of the game event that it
+  runs, if any. The event does nothing."
+  [page action]
+  (let [sent (atom nil)
+        request (on-page {:user (user "actor")} :lobby page)]
+    (with-redefs [ws/run-event! (fn [_ _ data] (reset! sent data) (delay nil))]
+      (with-lobbies lobbies #(answer lobby/act-handler request action)))
+    [@(#'lobby/page-state request) @sent]))
+
+(deftest a-new-game-takes-what-is-typed
+  (let [timer (fn [timed typed]
+                (:timer (second (after {:form {:timed timed :timer (when timed 35)}} {:action :create :title "Mine" :timer typed}))))]
+    (is (= [40 35 nil] [(timer true "40") (timer true "") (timer false "")]))))
+
+(deftest a-format-is-shown-as-its-box-says
+  (let [shown (atom #{"standard" "startup"})
+        tick! (fn [fmt shown?]
+                (with-redefs [auth/save-options! (fn [_ _ options] (reset! shown (set (:visible-formats options))))]
+                  (answer lobby/act-handler {:user (user "actor" :options {:visible-formats @shown})}
+                          {:action :format :format fmt :shown? shown?}))
+                @shown)]
+    (is (= #{"standard"} (tick! "startup" false)))
+    (is (= #{"standard"} (tick! "startup" false)) "from another tab, which still shows it ticked")
+    (is (= #{"standard" "eternal"} (tick! "eternal" true)))))
+
+(deftest what-is-open-closes-with-its-game
+  (is (= {} (first (after {:form {} :deck-modal true} {:action :join :gameid "pending" :how :join}))))
+  (is (= [:lobby_invalid-password "Invalid password"]
+         (get-in (after {:password-game {:gameid "locked" :how :rejoin}} {:action :password :password "wrong"})
+                 [0 :password-game :error]))
+      "a rejoin that didn't work has no reply"))
+
+(deftest a-visitor-can-look-at-the-rooms
+  (let [request (on-page {})
+        lobby #(with-lobbies lobbies (fn [] (answer lobby/act-handler request %)))
+        html (fn [[{:keys [page]}]] (html/html page))]
+    (is (re-find #"first-t" (html (lobby {:action :room :room "competitive"}))) "the answer has the lobby, since they have no stream")
+    (is (not (re-find #"first-t" (html (lobby {:action :room :room "casual"})))))))
 
 (defn- gzipped [^String text]
   (let [out (java.io.ByteArrayOutputStream.)]

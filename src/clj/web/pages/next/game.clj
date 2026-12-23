@@ -1,745 +1,93 @@
 (ns web.pages.next.game
-  "The game board. Each viewer's board is rendered from their side's public state, and an SSE stream
-  morphs it after every game update, log included.
-  Commands go to the websocket's handlers through POSTs. Each viewer's page state, like their open
-  card menu, is kept here.
-  The page's heartbeats keep the user in the game, as the websocket does: they leave after
-  leave-after-ms without one. The stream is no sign of life, since it closes while its tab is
-  hidden."
+  "The /play page of a started game or a replay: which one it shows, the stream that sends the user
+  their board after every update, and what its requests do. What the board shows is in
+  web.pages.next.board, and a replay's own state and requests are in web.pages.next.replay.
+  Commands go to the websocket's handlers. The heartbeats of the top bar, on every page, keep the
+  user in the game, as the websocket does: they leave after leave-after-ms without one. The stream is
+  no sign of life, since it closes while its tab is hidden."
   (:require
-   [cheshire.core :as json]
    [clojure.core.async :as async]
-   [clojure.string :as str]
-   [game.core.card :refer [get-card identity?]]
-   [game.core.diffs :as diffs]
-   [game.core.initializing :refer [card-implemented]]
-   [hiccup2.core :as h]
-   [jinteki.cards :as cards]
-   [jinteki.i18n :as i18n :refer [in-language tr tr-element tr-span]]
-   [jinteki.settings :as settings]
-   [jinteki.sounds :refer [pick-sound]]
-   [taoensso.timbre :as timbre]
-   [views.gameboard.board :refer [board]]
-   [views.gameboard.boxes :refer [decks-box start-box win-box]]
-   [views.gameboard.button-pane :refer [button-pane]]
-   [views.gameboard.diagrams :refer [run-timing-pane turn-timing-pane]]
-   [views.gameboard.settings :refer [settings-pane]]
-   [views.gameboard.zoom :refer [card-implementation card-zoom-display]]
    [views.gameboard.card-menus :as card-menus]
-   [views.gameboard.replay :refer [notes-pane notes-shared-pane replay-panel]]
-   [views.gameboard.log :refer [autosend? command-completions command-menu-button completions find-matches indicate-action input-completions
-                                log-messages message-completions message-menu-button show-decklists]]
-   [views.utils :as utils]
    [web.app-state :as app-state]
    [web.auth :as auth]
-   [web.ws :as ws]
    [web.lobby :as lobby]
    [web.pages.next.account :as account]
+   [web.pages.next.board :as board]
    [web.pages.next.ds :as ds]
-   [web.pages.next.html :as html]
+   [web.pages.next.layout :as layout]
    [web.pages.next.lobby :as next-lobby]
    [web.pages.next.replay :as replay]
-   [web.stats :as stats]))
+   [web.ws :as ws]))
+
+;;; The user's game
+
+(defn- seat
+  "Where the user sits: the key of the public state they see, their :side, the side at the bottom of
+  the board, :me-side, and the :pane-side, whose prompts are in their button pane. A spectator has
+  that pane when they watch from a side whose hand they see."
+  [username {:keys [corp-spectators runner-spectators spectatorhands] :as lobby}]
+  (let [in? (fn [spectators] (some #(= username (:uid %)) spectators))]
+    (case (:side (lobby/player? username lobby))
+      "Corp" {:state-key :corp-state :side :corp :me-side :corp :pane-side :corp}
+      "Runner" {:state-key :runner-state :side :runner :me-side :runner :pane-side :runner}
+      (cond
+        (in? corp-spectators) {:state-key :corp-spect-state :side :spectator :me-side :corp :pane-side (when spectatorhands :corp)}
+        (in? runner-spectators) {:state-key :runner-spect-state :side :spectator :me-side :runner :pane-side (when spectatorhands :runner)}
+        :else {:state-key :spect-state :side :spectator :me-side :corp}))))
 
 (defn- user-game
-  "The started game the user is in, and the public state they see. Or the :replay they watch,
-  which the user sees instead."
-  [{:keys [username]}]
-  (if-let [session (replay/session username)]
-    {:replay session}
-    (when-let [{:keys [started state] :as lobby} (app-state/uid->lobby username)]
-      (when (and started state)
-        {:lobby lobby
-         :state-key (let [in? (fn [k] (some #(= username (get-in % [:user :username])) (k lobby)))]
-                      (cond
-                        (lobby/player? username lobby) (if (= "Corp" (:side (lobby/player? username lobby)))
-                                                          :corp-state
-                                                          :runner-state)
-                        (in? :corp-spectators) :corp-spect-state
-                        (in? :runner-spectators) :runner-spect-state
-                        :else :spect-state))}))))
-
-(def ^:private card-patterns
-  "One instance per card set and card language, since render-fragment's cache compares patterns."
-  (memoize (fn [all-cards _card-language] (utils/card-patterns (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
-
-(defn- log-time
-  "The browser formats the time, in its time zone, as the SPA does. A replay has it as text."
-  [timestamp]
-  (when timestamp
-    [:span {:data-text (str "@logTime(" (inst-ms (cond-> timestamp (string? timestamp) java.time.Instant/parse)) ")")}]))
-
-(defonce ^:private page-states (atom {}))
-
-(defn- page-state
-  "The user's page state in the game: :menu, their open card menu, :popups, the ids of their open
-  popups, the boxes' :start-shown, :op-quote?, :display-decklists and :win-shown, as in
-  views.gameboard.boxes, the right pane's selected :tab, the :stats-tab, the :hand-ordering by
-  side, the hovered :icon-hovered and :button-card, :options they changed and may not have saved,
-  the chat's :completions and the card title prompt's :title-completions."
-  [states username gameid]
-  (let [state (get states username)]
-    (if (= gameid (:gameid state)) state {:gameid gameid :menu {}})))
-
-(defn- update-page-state! [username gameid f & args]
-  (swap! page-states (fn [states] (assoc states username (apply f (page-state states username gameid) args)))))
-
-(defn- menu-of [username gameid] (:menu (page-state @page-states username gameid)))
-
-(defn- set-menu! [username gameid menu] (update-page-state! username gameid assoc :menu menu))
-
-(defn- command-card
-  "The keys the server finds a card by, as the SPA's send-command sends them."
-  [card]
-  (cond-> (select-keys card [:cid :zone :side :host :type])
-    (:host card) (update :host command-card)))
-
-(defn- command-args [args]
-  (cond-> args (map? (:card args)) (update :card command-card)))
-
-(defn- post-action
-  "JS that sends a game command, like the SPA's send-command."
-  ([command] (post-action command nil))
-  ([command args]
-   (ds/post "/next/game/action" {:command command :args (command-args args)})))
-
-(def ^:private shift-key (ds/js "evt.shiftKey"))
-
-(defn- post-menu
-  "JS that changes the open card menu, then sends command, if any. The menu closes, unless keep,
-  the condition that keeps it open, or toggle, a menu source to open or close."
-  [change]
-  (ds/post "/next/game/menu" (cond-> change (:args change) (update :args command-args))))
-
-(defn- post-page
-  "JS that changes the viewer's page state, then sends command, if any. change has the box keys to
-  set, and popups to :open, :close and :toggle."
-  [change]
-  (ds/post "/next/game/page" change))
-
-(defn- close-popup
-  "The SPA's close-popup: the command that goes with closing it."
-  [id msg shuffle? deck?]
-  (merge {:close [id]}
-         (cond
-           shuffle? {:command "shuffle" :args {:close "true"}}
-           deck? {:command "close-deck"}
-           msg {:command "system-msg" :args {:msg msg}})))
-
-(def ^:private zoom-clear "@zoomClear()")
-
-(defn- card-data
-  "Attrs with the keys the server finds the card by, for the element's handlers to send."
-  [card]
-  {:data-card (ds/edn (card-menus/card-for-click card))})
-
-(defn- zoom-data
-  "Attrs with what the server finds the card to zoom by, for @zoomCard()."
-  [card]
-  (assoc (card-data card) :data-title (or (:title card) (:printed-title card) "")))
-
-(defn- card-zoom-attrs
-  "Hover zoom attrs, as the SPA's put-game-card-in-channel on enter and a false zoom on leave."
-  [card zoom? pin-zoom?]
-  (merge (when zoom? (assoc (zoom-data card) :data-on:mouseenter "@zoomCard()"))
-         (when-not pin-zoom? {:data-on:mouseleave zoom-clear})))
-
-(defn- pane-action
-  "JS of the mpa.js action name, which takes the right pane's default size."
-  [action]
-  (let [{:keys [log-width log-top]} (settings/defaults)]
-    (str "@" action "(" log-width ", " log-top ")")))
-
-(defn- resize-handle
-  "The SPA's right pane resize handle for dir, :w, :n or :nw. Dragging shows the runner-id card in
-  the zoom, and a double press resets the size."
-  [dir runner-id]
-  [:div (merge {:class ["resize-handle" (str "resize-handle-" (name dir))]
-                :data-on:pointerdown (pane-action "paneDown")
-                :data-on:pointermove (str "@paneMove('" (name dir) "')")
-                :data-on:pointerup "@paneUp()"
-                :data-on:pointercancel "@paneCancel()"}
-               (when runner-id (zoom-data runner-id)))])
-
-(defn- title-zoom-attrs
-  "Hover zoom attrs for the card titles in an element, as the SPA's card-preview-mouse-over and out."
-  [pin-zoom?]
-  (merge {:data-on:mouseover "@zoomTitle()"}
-         (when-not pin-zoom? {:data-on:mouseout "@zoomTitleOut()"})))
-
-(def ^:private say
-  "JS that sends the chat input's text."
-  (str "$_logPinned = true, " (ds/post "/next/game/say" {:msg (ds/js "$_chat")}) ", $_chat = ''"))
-
-(def ^:private completion-callbacks
-  "What mpa.js's completion actions send."
-  (ds/callbacks {:say say
-                 :sayMessage (ds/post "/next/game/say" {:msg (ds/js "x")})
-                 :clear (post-page {:clear-completions true})}))
-
-(defn- activate
-  "Handler attrs for an element that clicks, Enter and Space activate."
-  [js]
-  {:data-on:click js
-   :data-on:keydown "@keyClick()"
-   :data-on:keyup "@keyClick()"})
-
-(defn- on-fn
-  "Handler attrs for the elements of the shared views. Only players get commands. page is the
-  viewer's page state, pin-zoom? their :pin-zoom option."
-  [gs {:keys [popups display-decklists]} pin-zoom?]
-  (let [player? (and (not (:replay gs)) (not= :spectator (:side gs)))
-        eid (get-in gs [(:side gs) :prompt-state :eid])]
-    (fn [element & args]
-      (case element
-        :log-messages (merge {:id "log-messages"}
-                             (ds/follow "_logPinned")
-                             (title-zoom-attrs pin-zoom?))
-        :button-pane (title-zoom-attrs pin-zoom?)
-        :card (let [[card {:keys [disable-click draggable? zoom?]}] args
-                    click? (and player? (not disable-click))
-                    drag? (and player? draggable?)]
-                (merge (when (or click? drag?) (card-data card))
-                       (card-zoom-attrs card zoom? pin-zoom?)
-                       (when click? (activate "@cardClick()"))
-                       (when drag?
-                         {:draggable true
-                          :data-on:dragstart (if (identity? card) "@cardDragStart(false)" "@cardDragStart()")
-                          :data-on:dragend "@cardDragEnd()"})))
-        :drop-area {:data-on:drop "@dropCard()"
-                    :data-on:dragenter "@dropEnter()"
-                    :data-on:dragleave "@dropLeave()"
-                    :data-on:dragover "@dropOver()"}
-        :card-zoom (let [[card] args]
-                     (card-zoom-attrs card true pin-zoom?))
-        :decklist-card (title-zoom-attrs pin-zoom?)
-        :command-menu {:data-on:click (str "$_chatHi = -1, " (post-page {:completion-menu :commands}))}
-        :message-menu {:data-on:click (str "$_chatHi = -1, " (post-page {:completion-menu :chat-messages}))}
-        :completions {:data-on:mouseleave "$_chatHi = -1"}
-        :completion-match (let [[i {:keys [completion-text message]}] args]
-                            {:data-class:highlight (str "$_chatHi === " i)
-                             :data-completion completion-text
-                             :data-message message
-                             :data-autosend (when (autosend? completion-text) "")})
-        :completion (let [[i] args]
-                      {:data-on:mouseover (str "$_chatHi = " i)
-                       :data-on:click (str "@completionPick(" completion-callbacks ")")})
-        :set-option (let [[k from] args]
-                      {:data-on:change (post-page {:options {k (case from
-                                                                 :checked (ds/js "el.checked")
-                                                                 :value (ds/js "el.value")
-                                                                 :high-res (ds/js "el.checked ? 'high' : 'default'"))}})})
-        :save-options {:data-on:click (post-page {:save-options true})}
-        :reset-pane-size {:data-on:click (pane-action "paneReset")}
-        :show-decklists {:data-on:click (post-page {:display-decklists (not display-decklists)})}
-        :start-ident (let [[op?] args]
-                       {:data-on:click (post-page {:op-quote? op?})})
-        :start-card-flip nil
-        :close-start-box {:data-on:click (post-page {:start-shown true})}
-        :close-win-box {:data-on:click (post-page {:win-shown true})}
-        :popup (let [[id] args]
-                 (when (contains? popups id)
-                   {:style {:display "block"}}))
-        :popup-toggle (let [[id] args]
-                        {:data-on:click (post-page {:toggle id})})
-        :popup-close (let [[id msg shuffle? deck?] args]
-                       {:data-on:click__stop (post-page (close-popup id msg shuffle? deck?))})
-        :card-img {:data-preserve-attr "style"
-                   :data-init "@cardImg()"}
-        :card-icon (let [[source-cid] args]
-                     {:data-on:mouseenter (post-page {:icon-hovered source-cid})
-                      :data-on:mouseleave (post-page {:icon-hovered nil})})
-        :card-highlight (let [[card] args]
-                          (when (:cid card)
-                            {:data-on:mouseenter (post-page {:button-card (select-keys card [:cid])})
-                             :data-on:mouseleave (post-page {:button-card nil})}))
-        :hand-sort (let [[side] args]
-                     {:data-on:click (post-page {:hand-sort side})})
-        :stats-tab (let [[tab] args]
-                     {:data-on:click (post-page {:stats-tab tab})})
-        (when player?
-          (case element
-            :command (let [[command command-args] args]
-                       {:data-on:click (post-action command command-args)})
-            :menu-command (let [[command command-args keep-menu-open] args]
-                            (activate (post-menu {:command command :args command-args :keep keep-menu-open})))
-            :menu-close {:data-on:click (post-menu nil)}
-            :end-turn {:data-on:click (post-menu {:command "end-turn"})}
-            :start-turn {:data-on:click (post-action "start-turn")}
-            :indicate-action {:data-on:click (post-action "indicate-action")}
-            :deck (let [[side] args]
-                    {:data-on:click (post-page (if (contains? popups [:deck side])
-                                                 (close-popup [:deck side] "stops looking at their deck" false true)
-                                                 {:toggle [:deck-menu side]}))})
-            :deck-shuffle (let [[side] args]
-                            {:data-on:click (post-page {:close [[:deck-menu side]] :command "shuffle"})})
-            :deck-show (let [[side] args]
-                         {:data-on:click (post-page {:open [[:deck side]] :close [[:deck-menu side]] :command "view-deck"})})
-            :stat-change (let [[k delta] args]
-                           {:data-on:click (post-action "change" {:key k :delta delta})})
-            :gameplay-option (let [[k] args]
-                               {:data-on:change (post-action "set-property" {:key k :value (ds/js "el.checked")})})
-            :start-choice (let [[eid uuid] args]
-                            {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
-            :say (let [[message] args]
-                   {:data-on:click (ds/post "/next/game/say" {:msg message})})
-            :run-menu {:data-on:click (post-menu {:command "generate-runnable-zones" :toggle :run-button})}
-            :run (let [[server] args]
-                   (activate (post-menu {:command "run" :args {:server server}})))
-            :fire-subroutine (let [[ice i] args]
-                               (when (= :corp (:side gs))
-                                 (activate (post-menu {:command "subroutine" :args {:card ice :subroutine i}}))))
-            :choice (let [[uuid] args]
-                      {:data-on:click (post-action "choice" {:eid eid :choice {:uuid uuid}})})
-            :submit-number {:data-on:click (post-action "choice" {:eid eid :choice (ds/js "parseInt(document.getElementById('credit').value, 10)")})}
-            :submit-on-enter (let [[selector] args]
-                               {:data-on:keyup (str "if (evt.key === 'Enter') document.querySelector('" selector "').click()")})
-            :select-card (let [[card] args]
-                           {:data-on:click (post-action "select" {:card card :eid eid :shift-key-held shift-key})})
-            :bad-pub {:data-on:click (post-action "bad-pub-choice" {:eid eid :shift-key-held shift-key})}
-            :trace-beat (let [[n] args]
-                          {:data-on:click (str "document.getElementById('credit').value = '" n "'")})
-            (ds/unhandled :game element)))))))
-
-(defn- card-title-prompt
-  "The SPA's card title prompt. The completions are page state, for the prompt's eid, and the
-  highlighted one is the $_titleHi signal."
-  [gs page]
-  (let [eid (get-in gs [(:side gs) :prompt-state :eid])
-        player? (not= :spectator (:side gs))
-        {completions-eid :eid items :completions} (:title-completions page)
-        submit (post-action "choice" {:eid eid :choice (ds/js "document.getElementById('card-title').value")})
-        callbacks (ds/callbacks {:clear (post-page {:title-complete nil})
-                                 :submit (when player? submit)})
-        ctx {:on (fn [element & [i]]
-                   (case element
-                     :completions {:data-on:mouseleave "$_titleHi = -1"}
-                     :completion-match {:data-class:highlight (str "$_titleHi === " i)
-                                        :data-completion (:display-text (nth items i))}
-                     :completion {:data-on:mouseover (str "$_titleHi = " i)
-                                  :data-on:click (str "@titlePick(" callbacks ")")}
-                     (ds/unhandled :game element)))}]
-    (fn [_choices]
-      [:div {:data-signals:_title-hi "-1"}
-       [:div.card-title-select
-        [:input#card-title {:placeholder "Enter a card title"
-                            :autocomplete "off"
-                            :data-init "el.focus()"
-                            :data-on:input (str "$_titleHi = -1, " (post-page {:title-complete (ds/js "el.value")}))
-                            :data-on:keydown (str "@titleKeys(" callbacks ")")}]
-        (completions ctx (when (= completions-eid (:eid eid)) items) nil)]
-       [:button#card-submit (when player? {:data-on:click submit})
-        [tr-span [:game_ok "OK"]]]])))
-
-(defn- viewer-options
-  "The viewer's options, with the changes in their page state that aren't saved."
-  [viewer page]
-  (merge (settings/defaults) (settings/filter-valid-settings (:options viewer)) (:options page)))
-
-(defn- board-ctx
-  "What the SPA's board-ctx and log read from its game-state and app-state. menu is the viewer's
-  open card menu, close-menu! closes it."
-  [viewer gs {:keys [menu] :as page} close-menu!]
-  (let [spectator? (= :spectator (:side gs))
-        options (viewer-options viewer page)]
-    {:side (:side gs)
-     :not-spectator? (not spectator?)
-     :spectator-view-hidden? (boolean (and (get-in gs [:options :spectatorhands]) spectator?))
-     :prompt-states {:corp (get-in gs [:corp :prompt-state]) :runner (get-in gs [:runner :prompt-state])}
-     :encounter-ice (get-in gs [:encounters :ice])
-     :button-card (:button-card page)
-     :icon-hovered (:icon-hovered page)
-     :options options
-     :users {:corp (get-in gs [:corp :user]) :runner (get-in gs [:runner :user])}
-     :on (on-fn gs page (:pin-zoom options))
-     :card-menus (fn [ctx card]
-                   (when (= (:cid card) (:source menu))
-                     (if (card-menus/menu-expired? gs menu card)
-                       (do (close-menu!) nil)
-                       [card-menus/card-menu ctx gs menu card])))
-     :menu-source (:source menu)
-     :card-title-prompt (card-title-prompt gs page)
-     :card-patterns (card-patterns @cards/all-cards i18n/*card-language*)
-     :log-time log-time
-     :replay? false
-     :replay-side :spectator
-     :local-replay? false
-     :hand-ordering (:hand-ordering page {})
-     :stats-tab (:stats-tab page :stats)
-     :viewer-id (:_id viewer)}))
-
-(def ^:private complete-input
-  "The SPA's log-input-change-handler: completions for the input, or none."
-  (str "$_chatHi = -1; "
-       "(el.value.startsWith('/') || document.querySelector('.log-text-input .command-matches-container')) && "
-       (post-page {:complete (ds/js "el.value")})))
-
-(defn- chat-input
-  "The SPA's log-input. The completions are page state, the highlighted one the $_chatHi signal."
-  [{:keys [not-spectator?] :as ctx} lobby page]
-  [:div.log-text-input {:data-signals:_chat-hi "-1"}
-   [:div.form-container
-    [:form {:data-on:submit__prevent say}
-     [:input#log-text-input {:autocomplete "off"
-                             :data-i18n-key :chat_placeholder
-                             :placeholder (tr [:chat_placeholder "Say something..."])
-                             :type "text"
-                             :data-bind:_chat ""
-                             :data-on:keydown (str "@completionKeys(" completion-callbacks ")")
-                             :data-on:input complete-input}]]]
-   [:div.log-actions
-    (command-menu-button ctx not-spectator?)
-    (message-menu-button ctx not-spectator?)
-    (indicate-action ctx not-spectator?)]
-   (show-decklists ctx (:open-decklists lobby))
-   (completions ctx (get-in page [:completions :completions]) nil)])
-
-(def ^:private tabs
-  [[:log [:log_game-log "Game Log"]]
-   [:settings [:log_settings "Settings"]]
-   [:run-timing [:log_run-timing "Run Timing"]]
-   [:turn-timing [:log_turn-timing "Turn Timing"]]])
-
-(def ^:private replay-tabs
-  [[:log [:log_game-log "Game Log"]]
-   [:settings [:log_settings "Settings"]]
-   [:notes [:log_annotating "Annotating"]]
-   [:notes-shared [:log_shared "Shared Annotations"]]])
-
-(defn- tab-root
-  "A tab's root element, hidden unless it's the selected tab."
-  [[tag & body] tab selected]
-  (into [tag (when (not= tab selected) {:style {:display "none"}})] body))
-
-(defn- right-pane
-  "The SPA's right pane, sized as nr.gameboard.pane-size does. runner-id is the card the resize
-  handles show. Every tab is in the page, so the log keeps its place, and the one selected in the
-  viewer's page state shows. replay is the replay's view, in one."
-  [{:keys [options not-spectator?] :as ctx} lobby log page runner-id replay]
-  (let [{:keys [log-width log-top]} options
-        selected-tab (:tab page :log)
-        max-width (- log-width 5)
-        max-height (- log-top 10)
-        ratio (/ 418 300)
-        [zoom-width zoom-height] (if (> (/ max-height max-width) ratio)
-                                   [max-width (int (* max-width ratio))]
-                                   [(int (/ max-height ratio)) max-height])]
-    [:div.right-pane {:style {:width log-width}}
-     [:div.card-zoom {:style {:width zoom-width :height zoom-height} :data-ignore-morph ""}]
-     [:div.content-pane {:style {:left 0 :top log-top :height "auto" :width log-width}}
-      (for [dir [:w :n :nw]]
-        (resize-handle dir runner-id))
-      [:div.panel.panel-top.blue-shade.selector
-       (for [[tab label] (if replay replay-tabs tabs)]
-         [:a {:data-on:click (post-page {:tab tab})} [tr-span label]])]
-      [:div.panel.blue-shade.panel-bottom.content
-       (tab-root
-        [:div.log
-         [:div.log-scroll-to-bottom-wrapper
-          (log-messages ctx log)
-          [:button.log-scroll-to-bottom {:style {:display "none"}
-                                         :data-show "!$_logPinned"
-                                         :data-on:click "@toEnd('#log-messages')"
-                                         :title "Scroll to bottom"
-                                         :aria-label "Scroll to bottom"}
-           "↓"]]
-         (when (or not-spectator? (not (:mutespectators lobby)))
-           (chat-input ctx lobby page))]
-        :log selected-tab)
-       (tab-root (settings-pane ctx) :settings selected-tab)
-       (if replay
-         [:<>
-          (tab-root (notes-pane ctx (get-in replay [:status :selected-note-type])) :notes selected-tab)
-          (tab-root (notes-shared-pane ctx (= "local-replay" (get-in replay [:gs :gameid])) (get-in replay [:status :remote-annotations]))
-                    :notes-shared selected-tab)]
-         [:<>
-          (tab-root ((run-timing-pane)) :run-timing selected-tab)
-          (tab-root ((turn-timing-pane)) :turn-timing selected-tab)])]]
-     (when (:menu-source ctx)
-       [:div {:data-on:click__window (str "evt.target.closest('.menu-container') || " (post-menu nil))}])]))
-
-(defn- space-command
-  "What the SPA's space key sends, as handle-key-up decides it."
-  [gs]
-  (let [side (:side gs)
-        {:keys [click prompt-state]} (get gs side)
-        {:keys [run encounters active-player end-turn]} gs
-        phase-12 (or (:runner-phase-12 gs) (:corp-phase-12 gs))]
-    (when (and (not= :spectator side) (not (:replay gs)))
-      (cond
-        (or run encounters) (when (and (or (not prompt-state) (= :run (:prompt-type prompt-state)))
-                                       (not= side (or (:no-action run) (:no-action encounters))))
-                              (post-action "continue"))
-        prompt-state nil
-        (pos? click) (post-action "credit")
-        (and (= active-player side) (not phase-12) (zero? click) (not end-turn)) (post-menu {:command "end-turn"})
-        (and (= active-player side) phase-12) (post-action "end-phase-12" nil)
-        (and (not= active-player side) end-turn) (post-action "start-turn")))))
-
-(defn- key-handlers
-  "The SPA's handle-key-down and handle-key-up. menu? is whether a card menu is open, so number
-  keys pick its items instead of the button pane's."
-  [gs menu?]
-  (let [on-key (str "@boardKeys("
-                    (ds/callbacks {:closeMenu (when menu? (post-menu nil))
-                                   :space (space-command gs)})
-                    ")")]
-    [:div {:data-on:keydown__window on-key
-           :data-on:keyup__window on-key}]))
-
-(defn- post-replay
-  "JS that runs a replay action, see replay/act!."
-  [args]
-  (ds/post "/next/game/replay/act" args))
-
-(def ^:private replay-keys
-  "The SPA's replay handle-keydown."
-  (let [act #(post-replay {:action %})]
-    [:div {:data-on:keydown__window
-           (str "document.activeElement.type !== 'textarea' && ("
-                "evt.key === ' ' ? " (act :play-pause)
-                " : evt.key === '+' ? " (post-replay {:action :speed :delta 200})
-                " : evt.key === '-' ? " (post-replay {:action :speed :delta -200})
-                " : evt.key === 'ArrowLeft' ? (evt.ctrlKey ? " (act :step-backward) " : evt.shiftKey ? " (act :backward) " : " (act :log-backward) ")"
-                " : evt.key === 'ArrowRight' ? (evt.ctrlKey ? " (act :step-forward) " : evt.shiftKey ? " (act :forward) " : " (act :log-forward) ")"
-                " : null)")}]))
-
-(defn- replay-on
-  "Handler attrs for the replay's elements, else the board's on. A signed-out viewer is asked to
-  log in to start a game, as the SPA's authenticated does."
-  [on {:keys [notes-at] {:keys [n]} :status} viewer]
-  (fn [element & args]
-    (let [[arg] args
-          ;; A step's notes field is the browser's while the step shows: the next step has its own.
-          notes-field (fn [field]
-                        {:id (str "notes-" (name field) "-" n)
-                         :data-ignore-morph ""
-                         :data-on:input__debounce.300ms (post-replay {:action :notes :at notes-at :field field :text (ds/js "el.value")})})]
-      (case (if (and (:anonymous viewer) (= :start-new-game element)) :login element)
-        :login {:data-on:click "@login()"}
-        :timeline {:data-init "@timeline()"}
-        :jump {:data-on:click (post-replay {:action :jump :n arg})}
-        :speed {:data-on:click (post-replay {:action :speed :delta arg})}
-        (:step-backward :log-backward :play-pause :log-forward :step-forward :share-timestamp
-         :refresh-annotations :publish-annotations :clear-annotations)
-        {:data-on:click (post-replay {:action element})}
-        :start-new-game {:data-on:click (ds/post "/next/game/replay/new-game")}
-        :notes-turn (notes-field :turn)
-        :notes-click (notes-field :click)
-        :note-type {:data-on:click (post-replay {:action :notes :type arg})}
-        (:load-annotations :delete-annotations) {:data-on:click (post-replay {:action element :i arg})}
-        :annotations-file {:data-on:change "el.files[0]?.text().then(text => $_annotationsFile = text)"}
-        :load-annotations-file {:data-on:click (post-replay {:action :load-annotations-file :text (ds/js "$_annotationsFile")})}
-        :save-annotations-file {:data-on:click "location.href = '/next/game/replay/annotations'"}
-        (apply on element args)))))
-
-(defn- local-time
-  "A translated span with the instant t as its :timestamp, shown as the browser's local time."
-  [resource t]
-  (update (tr-element :span.float-center resource {:timestamp (str t)}) 1 assoc
-          :data-ignore-morph ""
-          :data-init "@localTime()"))
-
-(defn- game-timer
-  "The SPA's time-remaining when there's a timer of minutes, else its match-duration, ticking in the
-  browser."
-  [start-date minutes]
-  (let [start-ms (inst-ms start-date)
-        tick (str "@timerTick("
-                  (json/generate-string
-                    (if minutes
-                      {:end (+ start-ms (* minutes 60000))
-                       :minutes (html/html [tr-span [:game_minutes "m:"]])
-                       :seconds (html/html [tr-span [:game_seconds-remaining "s remaining"]])}
-                      {:start start-ms
-                       :minutes (html/html [tr-span [:game_minutes "m:"]])
-                       :seconds (html/html [tr-span [:game_seconds "s"]])}))
-                  ")")
-        toggle "@timerToggle()"]
-    [:<>
-     [:span.pm {:data-on:click toggle :data-ignore-morph ""} "-"]
-     [:span {:data-on:click toggle :data-ignore-morph "" :data-on-interval tick}
-      (when-not minutes
-        [:span.float-center.timer [tr-span [:game_minutes "m:"]] [tr-span [:game_seconds "s"]]])]]))
-
-(defn- timestamp
-  "The SPA's starting-timestamp: the round end in a tournament round, else the game start and timer."
-  [gs lobby]
-  (let [round-end (when (and (lobby/maybe-round-end-time lobby) (not (:excluded? lobby)))
-                    (java.time.Instant/ofEpochMilli (+ (inst-ms (lobby/maybe-round-end-time lobby))
-                                                       (* 60000 (or (:time-extension lobby) 0)))))
-        extension (or (:time-extension lobby) 0)]
-    (if round-end
-      [:div.panel.blue-shade.timestamp
-       (assoc-in (local-time [:game_round-end "Round end"] round-end) [1 :id] (str "round-end-" (inst-ms round-end)))
-       (when (pos? extension)
-         [tr-element :span.float-center
-          [:game_round-extension (str "(includes " extension "m time extension)")]
-          {:extension extension}])]
-      [:div.panel.blue-shade.timestamp
-       (local-time [:game_game-start "Game start"] (:start-date gs))
-       (game-timer (:start-date gs) (get-in gs [:options :timer]))])))
-
-(defn- viewer-gs
-  "The game state the viewer sees, with their :side, as the SPA's game-state."
-  [viewer {:keys [state-key]} states]
-  (let [gs (get states state-key)]
-    (assoc gs :side (cond
-                      (= (:_id viewer) (get-in gs [:runner :user :_id])) :runner
-                      (= (:_id viewer) (get-in gs [:corp :user :_id])) :corp
-                      :else :spectator))))
-
-(defn- replay-game-view
-  "What the viewer's board is drawn from in a replay, as the SPA's board does it."
-  [{:keys [username] :as viewer} session]
-  (let [{:keys [gs side] :as replay} (replay/view session)
-        gameid (:gameid gs)
-        page (assoc (page-state @page-states username gameid) :start-shown true)
-        ctx (board-ctx viewer gs page #(set-menu! username gameid (card-menus/close-menu (menu-of username gameid))))]
-    {:ctx (assoc ctx
-                 :on (replay-on (:on ctx) replay viewer)
-                 :notes (:notes replay)
-                 :local-date (fn [ms] [:span {:data-text (str "new Date(" ms ").toLocaleDateString()")}])
-                 :replay? true
-                 :replay-side side
-                 :local-replay? true
-                 :viewer-id (get-in gs [side :user :_id]))
-     :page page
-     :gs gs
-     :me-side (if (= :spectator side) :corp side)
-     :spectate-side? false
-     :replay replay}))
-
-(defn- live-game-view
-  "What the viewer's board is drawn from in their game."
-  [{:keys [username] :as viewer} {:keys [lobby state-key] :as game} states]
-  (let [gs (viewer-gs viewer game states)
-        gameid (:gameid lobby)
-        page (page-state @page-states username gameid)]
-    {:ctx (board-ctx viewer gs page #(set-menu! username gameid (card-menus/close-menu (menu-of username gameid))))
-     :page page
-     :gs gs
-     :lobby lobby
-     :me-side (case state-key
-                :runner-state :runner
-                :runner-spect-state :runner
-                :corp)
-     :spectate-side? (contains? #{:corp-spect-state :runner-spect-state} state-key)}))
-
-(defn- game-view
-  "What the viewer's board is drawn from."
-  [viewer {:keys [replay] :as game} states]
-  (if replay
-    (replay-game-view viewer replay)
-    (live-game-view viewer game states)))
-
-(def ^:private report-url
-  "The SPA's link to report a game error. The stack trace it holds is always empty there."
-  (str "https://github.com/mtgred/netrunner/issues/new?body="
-       (str/replace (java.net.URLEncoder/encode "Please describe the circumstances of your error here.\n\n\nStack Trace:\n```clojure\n\n```" "UTF-8")
-                    "+" "%20")))
-
-(defn- game-toast
-  "A toast of the game state, as the SPA's toast shows it: the args of ds/toast."
-  [{:keys [msg type options]}]
-  (let [msg (if (vector? msg) [tr-span msg] (h/raw msg))]
-    (if (= "exception" type)
-      ["error" [:div msg [:br]
-                [:a.button {:type "button" :href report-url :target "_blank" :class "reportbtn"
-                            :style {:margin-top "5px"}}
-                 [tr-span [:game_report-on-github "Report on Github"]]]]
-       options]
-      [type msg options])))
-
-(defn- game-toasts
-  "The toasts the game has for the viewer. One shows when it comes into the page, by mpa.js's
-  @toastFrom, and tells the game, which then drops it, as the SPA's ack-toast does."
-  [gs]
-  (for [{:keys [id] :as t} (get-in gs [(:side gs) :toast])]
-    [:template {:id (str "game-toast-" id) :data-init (str "@toastFrom(); " (post-action "toast" {:id id}))}
-     (apply ds/toast (game-toast t))]))
-
-(defn- game-sounds
-  "Plays the sounds of the update that made the state, when it comes into the page. An update with
-  sounds gives it a new id. As the SPA's play-sfx, a sound that the viewer's options have none for
-  stops the ones after it."
-  [{:keys [sounds sounds-volume] :as options} {:keys [sfx-new sfx-current-id]}]
-  (when-let [picked (and sounds (seq (take-while some? (map #(pick-sound options % nil) sfx-new))))]
-    [:div {:id (str "sfx-" sfx-current-id) :data-init (ds/play-sounds picked (/ (double sounds-volume) 100))}]))
-
-(defn- render
-  "The viewer's board."
-  [{:keys [ctx gs lobby me-side spectate-side? page replay]}]
-  (board ctx gs me-side {:overlays [:<>
-                                    [start-box (merge ctx (select-keys page [:start-shown :op-quote?]) {:flip-start-cards? true})
-                                     gs me-side]
-                                    [decks-box (merge ctx (select-keys page [:display-decklists])) gs (:precon lobby)]
-                                    [win-box (merge ctx (select-keys page [:win-shown])) gs]
-                                    (key-handlers gs (boolean (:menu-source ctx)))
-                                    (when replay replay-keys)
-                                    (game-toasts gs)
-                                    (game-sounds (:options ctx) gs)]
-                         :right-pane (right-pane ctx lobby (:log gs) page (get-in gs [:runner :identity]) replay)
-                         :timestamp (when-not replay (timestamp gs lobby))
-                         :button-pane (when (or (:not-spectator? ctx)
-                                                (and (:spectator-view-hidden? ctx) spectate-side?))
-                                        [button-pane ctx gs me-side])
-                         :bottom (when replay
-                                   [:div.bottompane
-                                    (replay-panel ctx (:timeline replay) (:status replay)
-                                                  {:link (:link replay) :show-link? (get-in replay [:status :show-link?])})])}))
-
-(defonce ^:private streams (atom {}))
-
-(defn- send-board!
-  "Morphs the viewer's board."
-  [sse viewer game states]
-  (locking sse
-    (in-language viewer
-      (ds/send! sse {:patch (render (game-view viewer game states)) :selector "#main .gameview"}))))
+  "What the request's page shows on the board: the :replay that it's for, else the user's started
+  game, as its :lobby, and their seat in it."
+  [{{:keys [username]} :user :as request}]
+  (if-let [session (replay/session request)]
+    {:replay session :gameid (:id session)}
+    (when-let [{:keys [started state gameid] :as lobby} (app-state/uid->lobby username)]
+      (when (and started state @state)
+        (assoc (seat username lobby) :lobby lobby :gameid gameid)))))
 
 (defn- live-game
-  "The user's game, not a replay."
-  [user]
-  (let [game (user-game user)]
+  "The user's game. nil on the page of a replay, which they can open during a game."
+  [request]
+  (let [game (user-game request)]
     (when (:lobby game) game)))
 
-(defn- action!
-  "Runs a game command through the websocket's handler, which only takes it from a player."
-  [{:keys [username] :as user} command args]
-  (when-let [{:keys [lobby]} (live-game user)]
-    (ws/event-msg-handler {:id :game/action :uid username :ring-req {:user user}
-                           :?data {:gameid (:gameid lobby) :command command :args args}})))
+(defn- run-event!
+  "Runs the websocket's handler of event id with data, in the user's game."
+  [request {:keys [gameid]} id data]
+  (ws/run-event! request id (assoc data :gameid gameid)))
+
+;;; The page
+
+(defn- board-page [request game]
+  [:<>
+   (board/render (board/board-data request game))
+   (ds/connect "/next/game/stream")])
+
+(defn page
+  "The /play page: the replay of its URL, else the user's game, else the lobby."
+  [request]
+  (if-let [game (user-game request)]
+    (board-page request game)
+    (next-lobby/page request)))
+
+(defn stream-handler
+  "Sends the board, or the way to the lobby once the page has no game."
+  [request]
+  (ds/stream request :game
+             (fn [request]
+               (if-let [game (user-game request)]
+                 {:page (board-page request game)}
+                 {:redirect "/next/play"}))))
 
 (defn- push-user!
-  "Sends the user's streams their replay's board."
-  [username]
-  (doseq [[sse {:keys [viewer]}] (get @streams username)
-          :let [game (user-game viewer)]
-          :when (:replay game)]
-    (send-board! sse viewer game nil)))
+  "Sends the user their board after a change to the page only. A game's comes from its thread, so that
+  it doesn't show a command half done."
+  [{{:keys [username]} :user} {:keys [lobby]}]
+  (if lobby
+    (lobby/game-thread lobby (ds/push! :game [username]))
+    (ds/push! :game [username])))
 
-(defn- push-to!
-  "Sends the lobby's MPA viewers in uids their new board."
-  [{:keys [state]} uids]
-  (try
-    (let [subscribed (select-keys @streams uids)]
-      (when (and (seq subscribed) state @state)
-        (let [states (diffs/public-states state)]
-          (doseq [sses (vals subscribed)
-                  [sse {:keys [viewer]}] sses
-                  :let [game (user-game viewer)]
-                  :when game]
-            (send-board! sse viewer game states)))))
-    (catch Exception e
-      (timbre/error e "next game push failed"))))
-
-(defn push!
-  "Sends every MPA viewer in the lobby their new board. Called after each game update."
-  [{:keys [players spectators] :as lobby}]
-  (push-to! lobby (keep :uid (concat players spectators))))
-
-(def ^:private heartbeat-s 30)
+;;; Presence
 
 (def ^:private leave-after-ms
   "Above a minute, which is how far apart a browser can space the timers of a hidden tab."
@@ -748,14 +96,14 @@
 (defonce ^:private heartbeats (atom {}))
 
 (defn present?
-  "Whether the user has the board open in a /next page: it sent a heartbeat within leave-after-ms."
+  "Whether a user with a started game has a /next page open: one sent a heartbeat within
+  leave-after-ms. The pages of other users send none."
   [username]
   (contains? @heartbeats username))
 
 (defn heartbeat-handler
-  "The board page's sign of life, every heartbeat-s, also from a hidden tab. After leave-after-ms
-  without one the user's replay ends, and they leave their game as the websocket's close does,
-  unless they have the websocket."
+  "A page's sign of life, every 30 seconds, also from a hidden tab. After leave-after-ms without one
+  the user leaves their game as the websocket's close does, unless they have the websocket."
   [{{:keys [username]} :user :as request}]
   (let [beat (Object.)
         last? #(identical? beat (get % username))]
@@ -763,280 +111,102 @@
     (async/go
       (async/<! (async/timeout leave-after-ms))
       (let [[before] (swap-vals! heartbeats #(cond-> % (last? %) (dissoc username)))]
-        (when (last? before)
-          (replay/end! username)
-          (when-not (contains? (set (ws/connected-uids)) username)
-            (ws/event-msg-handler {:id :chsk/uidport-close :uid username
-                                   :ring-req (select-keys request [:user :system/db])}))))))
+        (when (and (last? before) (not (contains? (set (ws/connected-uids)) username)))
+          (ws/run-event! request :chsk/uidport-close nil)))))
   {:status 204})
 
-(defn stream-handler
-  "A long-lived SSE stream of the user's board."
-  [{viewer :user :as request}]
-  (ds/stream
-    request streams {:viewer viewer}
-    {:on-open (fn [sse]
-                (when-let [{:keys [lobby] :as game} (user-game viewer)]
-                  (let [send #(try
-                                (send-board! sse viewer game (some-> (:state lobby) diffs/public-states))
-                                (catch Exception e
-                                  (timbre/error e "next game stream open failed")))]
-                    (if lobby
-                      (lobby/game-thread lobby (send))
-                      (send)))))}))
+;;; Requests
 
-(defn action-handler
-  "A game command, as EDN in a, see post-action."
-  [{{:keys [username] :as user} :user :as request}]
-  (let [{:keys [command args]} (ds/data request)]
-    (when-let [{:keys [lobby]} (and (= "start-turn" command) (live-game user))]
-      (update-page-state! username (:gameid lobby) assoc :start-shown true))
-    (when (string? command)
-      (action! user command args)))
-  {:status 204})
-
-(defn- push-later!
-  "Sends username their new board after a change to their page only. From the game thread, so it
-  lands after the pushes of commands already sent."
-  [lobby username]
-  (lobby/game-thread lobby (push-to! lobby [username])))
-
-(defn- find-card
-  "The card in the game state gs from its keys, see card-for-click."
-  [gs clicked]
-  (some-> (get-card (atom gs) clicked)
-          (merge (select-keys clicked [:ghost :flashback-fake-in-hand]))))
+(defn page-handler
+  "A change to the page's state, and a game :command with its :args, if any, see
+  web.pages.next.board/post-page. A command changes the game, which then sends the board, and the
+  answer comes after that. The size of the right pane is the device's at once, the other options when
+  they are saved."
+  [request]
+  (let [{:keys [command args options] :as change} (ds/data request)]
+    (when-let [{:keys [lobby] :as game} (user-game request)]
+      (board/change-page! request game change)
+      (if (and lobby (string? command))
+        @(run-event! request game :game/action {:command command :args args})
+        (push-user! request game)))
+    (cond-> {:status 204}
+      (:log-width options) (assoc :cookies (account/device-cookie request options)))))
 
 (defn card-handler
-  "A click on a card, as its keys from card-for-click. It's found in the game the user sees, and
-  card-menus/card-click decides what it does, as in the SPA."
-  [{user :user :as request}]
-  (when-let [{:keys [lobby] :as game} (live-game user)]
+  "A click on a :card, as its keys from card-for-click. It's found in the game that the user sees,
+  and card-menus/card-click decides what it does."
+  [request]
+  (when-let [game (live-game request)]
     (let [{:keys [card shift]} (ds/data request)
-          gs (viewer-gs user game (diffs/public-states (:state lobby)))
-          card (find-card gs card)]
-      (when (and card (not= :spectator (:side gs)))
-        (let [{:keys [username]} user
-              gameid (:gameid lobby)
-              {:keys [menu commands]} (card-menus/card-click gs (menu-of username gameid) card (true? shift))]
-          (set-menu! username gameid menu)
+          {:keys [gs page]} (board/board-data request game)
+          card (board/find-card gs card)]
+      (when (and card (board/player? gs))
+        (let [{:keys [menu commands]} (card-menus/card-click gs (:menu page) card (true? shift))]
+          (board/change-page! request game {:menu menu})
           (if (seq commands)
             (doseq [[command args] commands]
-              (action! user command args))
-            (push-later! lobby username))))))
+              @(run-event! request game :game/action {:command command :args args}))
+            (push-user! request game))))))
   {:status 204})
 
-(defn menu-handler
-  "A change to the open card menu, and a command to send, see post-menu."
-  [{{:keys [username] :as user} :user :as request}]
-  (when-let [{:keys [lobby]} (live-game user)]
-    (when (lobby/player? username lobby)
-      (let [{:keys [command args keep toggle]} (ds/data request)
-            gameid (:gameid lobby)
-            menu (menu-of username gameid)]
-        (set-menu! username gameid (cond
-                                     (and toggle (= toggle (:source menu))) (card-menus/close-menu menu)
-                                     toggle (card-menus/open-menu menu toggle nil)
-                                     keep (assoc menu :keep-menu-open keep)
-                                     :else (card-menus/close-menu menu)))
-        (if (string? command)
-          (action! user command args)
-          (push-later! lobby username)))))
+(defn say-handler
+  "Says :msg in the game's chat, and closes the chat completions."
+  [request]
+  (when-let [game (live-game request)]
+    (board/change-page! request game {:completing nil})
+    (if-let [message (not-empty (:msg (ds/data request)))]
+      (run-event! request game :game/say {:msg message})
+      (push-user! request game)))
   {:status 204})
 
 (def ^:private status-events
   {:concede :game/concede :leave-game :game/leave :mute-spectators :game/mute-spectators})
 
 (defn status-handler
-  "A top bar button's :event, through the websocket's handler. Leaving then goes to /next/play.
-  Leaving a replay ends it."
-  [{{:keys [username] :as user} :user :as request}]
+  "A top bar button's :event. Without its game, the board goes to the lobby. The page of a replay has
+  only the one that leaves it."
+  [{{:keys [username]} :user :as request}]
   (let [id (status-events (:event (ds/data request)))
-        {:keys [lobby replay]} (user-game user)]
-    (when (and replay (= :game/leave id))
-      (replay/end! username))
+        {:keys [lobby replay] :as game} (user-game request)]
     (when (and id lobby)
-      (let [ret (ws/event-msg-handler {:id id :uid username :ring-req (select-keys request [:user :system/db])
-                                       :?data {:gameid (:gameid lobby)}})]
-        (when (future? ret) @ret)))
-    (if (= :game/leave id)
+      @(run-event! request game id nil))
+    (when (= :game/leave id)
+      (ds/push! :status [username])
+      (ds/push! :game [username]))
+    (if replay
       (ds/respond request {:redirect "/next/play"})
       {:status 204})))
 
-(defn- completions-after
-  "The viewer's chat completions after the page change, as the SPA's log-input sets them."
-  [{:keys [completions]} {:keys [complete completion-menu clear-completions]} side chat-messages]
-  (cond
-    clear-completions nil
-    (string? complete) (try (input-completions complete @cards/all-cards side)
-                            ;; a spectator's card completions throw, as in the SPA, which then shows none
-                            (catch IllegalArgumentException _ nil))
-    completion-menu (when-not (= completion-menu (:source completions))
-                      {:source completion-menu
-                       :completions (case completion-menu
-                                      :commands (command-completions "/")
-                                      :chat-messages (message-completions chat-messages))})
-    :else completions))
-
-(defn page-handler
-  "A change to the user's page state, and a command to send, see post-page. :save-options saves the
-  options the viewer sees as theirs, as the SPA's settings tab does."
-  [{{:keys [username] :as user} :user :as request}]
-  (if-let [{:keys [lobby state-key replay]} (user-game user)]
-    (let [{:keys [open close toggle command args] :as change} (ds/data request)
-          toggle-in (fn [ids id] (if (contains? ids id) (disj ids id) (conj ids id)))
-          side (case state-key :corp-state :corp :runner-state :runner :spectator)
-          gameid (if replay (:gameid replay) (:gameid lobby))
-          states (update-page-state! username gameid
-                                   (fn [state]
-                                     (-> state
-                                         (assoc :completions (completions-after state change side
-                                                                                (:chat-messages (viewer-options user state))))
-                                         (cond-> (and lobby (contains? change :title-complete))
-                                           (assoc :title-completions
-                                                  (let [{:keys [eid choices]} (get-in @(:state lobby) [side :prompt-state])
-                                                        value (:title-complete change)]
-                                                    {:eid (:eid eid)
-                                                     :completions (when-not (str/blank? value)
-                                                                    (mapv #(hash-map :display-text %)
-                                                                          (find-matches (:autocomplete choices) value)))})))
-                                         (merge (select-keys change [:start-shown :op-quote? :win-shown :display-decklists :tab :stats-tab :icon-hovered :button-card]))
-                                         (cond-> (:hand-sort change)
-                                           (update-in [:hand-ordering (:hand-sort change)] #(case % :title :type :type :natural :title)))
-                                         (update :options merge (settings/filter-valid-settings (:options change)))
-                                         (update :popups #(cond-> (into (apply disj (set %) close) open)
-                                                            toggle (toggle-in toggle))))))]
-      (cond
-        replay (push-user! username)
-        (string? command) (action! user command args)
-        :else (push-later! lobby username))
-      (cond-> {:status 204}
-        (:save-options change)
-        (assoc :cookies (let [options (viewer-options user (page-state states username gameid))]
-                          (auth/update-profile-handler (assoc (select-keys request [:user :system/db]) :body options))
-                          (account/device-cookie request options)))))
-    {:status 204}))
-
-(def ^:private cards-and-flips
-  "The SPA's :all-cards-and-flips: the cards as /data/cards sends them, and their flip sides."
-  (memoize (fn [all-cards]
-             (let [all-cards (update-vals all-cards #(assoc % :implementation (card-implemented %)))]
-               (merge all-cards (cards/generate-flip-cards (vals all-cards)))))))
-
 (defn zoom-handler
-  "The zoomed card, as the SPA's zoom-channel gets it: the card with keys :card in the game the user
-  sees, merged into the card titled :title, or only that card. An :img-side of false shows it as
-  the other one of image and text than the :card-zoom option."
-  [{user :user :as request}]
-  (if-let [{:keys [lobby] :as game} (user-game user)]
-    (let [{:keys [ctx gs]} (game-view user game (some-> (:state lobby) diffs/public-states))
-          all-cards (cards-and-flips @cards/all-cards)
-          {:keys [title img-side] :as data} (ds/data request)
-          card (some->> (:card data) (find-card gs))
-          card (if card
-                 (merge (get all-cards (or (:title card) (:printed-title card))) card)
-                 (get all-cards title))
-          img-side? (not (false? img-side))
-          {:keys [options]} ctx
-          zoom-ctx (assoc ctx
-                          :all-cards @cards/all-cards
-                          :on (fn [element & _]
-                                (case element
-                                  :zoom-flip {:data-on:click (str "@zoom(" (ds/template (assoc (select-keys data [:card :title]) :img-side (not img-side?))) ")")}
-                                  :zoom-unpin {:data-on:click zoom-clear}
-                                  :zoom-img nil
-                                  (ds/unhandled :game element))))]
-      (ds/respond
-        request
-        {:patch (when card
-                  [:<> (card-zoom-display zoom-ctx card {:img-side? img-side?
-                                                         :zoom-type (:card-zoom options)
-                                                         :pin? (:pin-zoom options)})])
-         :selector ".card-zoom"
-         :mode :inner}
-        {:patch (when card (card-implementation card (:log-width options)))
-         :selector ".card-zoom"
-         :mode :after}))
+  "The card zoom, see web.pages.next.board/zoomed-card."
+  [request]
+  (if-let [game (user-game request)]
+    (ds/respond request {:patch (board/zoomed-card (board/board-data request game) (ds/data request))
+                         :selector ".card-zoom"
+                         :mode :inner})
     {:status 204}))
 
-(defn say-handler
-  "Chat, through the websocket's handler. Closes the chat completions, as the SPA's send does."
-  [{{:keys [username] :as user} :user :as request}]
-  (when-let [{:keys [lobby]} (live-game user)]
-    (update-page-state! username (:gameid lobby) assoc :completions nil)
-    (if-let [message (not-empty (:msg (ds/data request)))]
-      (ws/event-msg-handler {:id :game/say :uid username :ring-req {:user user}
-                             :?data {:gameid (:gameid lobby) :msg message}})
-      (push-later! lobby username)))
-  {:status 204})
-
-(defn open-replay!
-  "Starts the user's replay of :gameid, at the shared position :n and :d, or of the bug report
-  :bugid, at its bug :b, as the SPA's load-replay-from-params does. Returns the toast that says why
-  not, as the args of ds/toast, else nil."
-  [{db :system/db user :user {:keys [gameid bugid]} :path-params {:strs [n d b]} :query-params
-    :keys [scheme headers]}]
-  (let [id (or gameid bugid)
-        record (stats/replay-for db (:username user) id)
-        [n d b] (map #(some-> % parse-long) [n d b])]
-    (if (:error record)
-      ["error" [tr-span [:lobby_replay-link-error "Replay link invalid."]]]
-      (do (replay/start! db user record id {:jump-to (cond bugid {:bug (or b 0)}
-                                                           (and n d) {:n n :d d})
-                                            :origin (str (name scheme) "://" (get headers "host"))})
-          nil))))
+(defn save-options-handler
+  "Saves the options that the user sees as theirs."
+  [{user :user :as request}]
+  (if-let [game (user-game request)]
+    (let [options (board/viewer-options user @(board/page-state request game))]
+      (auth/update-profile-handler (assoc request :body options))
+      {:status 204 :cookies (account/device-cookie request options)})
+    {:status 204}))
 
 (defn replay-act-handler
   "A replay :action, see replay/act!."
   [{{:keys [username]} :user :as request}]
-  (when-let [session (replay/session username)]
-    (replay/act! username session (ds/data request) #(push-user! username))
-    (push-user! username))
+  (some-> (replay/session request) (replay/act! (ds/data request)))
+  (ds/push! :game [username])
   {:status 204})
 
-(defn replay-annotations-handler
-  "The replay's annotations, as a file to save."
-  [{{:keys [username]} :user}]
-  (if-let [session (replay/session username)]
-    {:status 200
-     :headers {"Content-Type" "application/json"
-               "Content-Disposition" "attachment; filename=\"Annotations.json\""}
-     :body (replay/annotations-json session)}
-    {:status 404}))
-
-(defn replay-new-game-handler
-  "Leaves the replay for a new game that starts where it is, as the SPA's start-replay-game does."
-  [{{:keys [username anonymous]} :user :as request}]
-  (when-let [session (and (not anonymous) (replay/session username))]
-    (replay/end! username session)
-    (let [ret (ws/event-msg-handler {:id :lobby/create :uid username :ring-req (select-keys request [:user :system/db])
-                                     :?data {:allow-spectator true
-                                             :api-access false
-                                             :format "casual"
-                                             :gateway-type "Beginner"
-                                             :open-decklists false
-                                             :password ""
-                                             :precon "worlds-2012-a"
-                                             :replay-id (:gameid session)
-                                             :replay-timestamp (replay/timestamp session)
-                                             :room "casual"
-                                             :save-replay false
-                                             :side "Any Side"
-                                             :singleton false
-                                             :spectatorhands false
-                                             :timer nil
-                                             :title "Replay game"}})]
-      (when (future? ret) @ret)))
-  (ds/respond request {:redirect "/next/play"}))
-
-(defn content
-  "The /play page: the user's game, which then follows the game over SSE, else the lobby."
-  [{viewer :user :as request}]
-  (if-let [game (user-game viewer)]
-    [:<>
-     (let [states (some-> (get-in game [:lobby :state]) diffs/public-states)
-           view (game-view viewer game states)]
-       (render view))
-     (ds/connect "/next/game/stream")
-     [:div {(keyword (str "data-on-interval__duration." heartbeat-s "s.leading")) (ds/post "/next/game/heartbeat")}]]
-    (next-lobby/content (cond-> request (:anonymous viewer) (dissoc :user)))))
+(defn open-replay-handler
+  "Opens the request's replay, then goes to the page that shows it. Else the lobby says why not, or
+  asks a signed-out visitor to log in."
+  [{:keys [user] :as request}]
+  (let [{:keys [id toast]} (when user (replay/open! request))]
+    (if id
+      {:status 302 :headers {"Location" (str "/next/play?replay=" id)}}
+      (layout/document request "/play" (page request) toast))))

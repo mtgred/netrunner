@@ -2,19 +2,26 @@
   "Reagent hiccup, as the shared views write it, to HTML.
   TODO(spa removal): write the views as plain hiccup, and render them with hiccup alone."
   (:require
+   [cheshire.core :as json]
    [clojure.string :as str]
+   [hiccup.util :refer [as-str]]
    [hiccup2.core :as h]))
 
 (def ^:private unitless-css
-  #{:animation-iteration-count :column-count :flex :flex-grow :flex-shrink :font-weight :line-height
-    :opacity :order :orphans :widows :z-index :zoom})
+  #{"animation-iteration-count" "column-count" "flex" "flex-grow" "flex-shrink" "font-weight"
+    "line-height" "opacity" "order" "orphans" "widows" "z-index" "zoom"})
 
-(defn- css-value [k v]
-  (if (number? v)
-    (let [d (double v)
-          n (if (== d (Math/rint d)) (str (long d)) (str d))]
-      (if (or (zero? d) (unitless-css k) (str/starts-with? (name k) "--")) n (str n "px")))
-    (name v)))
+(defn- css
+  "A CSS declaration. React takes names like :marginTop too."
+  [k v]
+  (let [k (str/replace (name k) #"[A-Z]" #(str "-" (str/lower-case %)))]
+    (str k ": "
+         (if (number? v)
+           (let [d (double v)
+                 n (if (== d (Math/rint d)) (str (long d)) (str d))]
+             (if (or (zero? d) (unitless-css k) (str/starts-with? k "--")) n (str n "px")))
+           (name v))
+         ";")))
 
 (defn- class-value [v]
   (cond
@@ -29,15 +36,15 @@
    :max-length :maxlength :spell-check :spellcheck :html-for :for})
 
 (defn- attr
-  "The value React would render for the attribute, nil to drop it.
+  "The value React would render for the attribute, nil to drop it. A map of signals is JSON.
   TODO(spa removal): update existing attr values to plain hiccup and remove this."
   [k v]
   (cond
     (fn? v) nil
     (#{:key :ref} k) nil
     (= :class k) (class-value v)
-    (and (= :style k) (map? v)) (not-empty (str/join " " (for [[sk sv] v :when (some? sv)]
-                                                           (str (name sk) ": " (css-value sk sv) ";"))))
+    (and (= :style k) (map? v)) (not-empty (str/join " " (for [[sk sv] v :when (some? sv)] (css sk sv))))
+    (and (map? v) (str/starts-with? (name k) "data-signals")) (json/generate-string v)
     (and (boolean? v) (or (#{:value :draggable} k) (re-find #"^(data|aria)-" (name k)))) (str v)
     :else v))
 
@@ -45,19 +52,33 @@
   (and (keyword? head) (re-find (re-pattern (str "^" tag "(?:[#.]|$)")) (name head))))
 
 (defn- select-option
-  "Marks the option with value v as selected, as React does for a select's value."
+  "Marks the option with value v as selected."
   [v x]
   (cond
     (and (vector? x) (tag? "option" (first x)))
     (let [[head & args] x
           [attrs children] (if (map? (first args)) [(first args) (rest args)] [{} args])]
-      (if (= (str v) (str (:value attrs)))
-        (into [head (assoc attrs :selected "")] children)
+      (if (= (as-str v) (as-str (:value attrs)))
+        (into [head (assoc attrs :selected true)] children)
         x))
     (seq? x) (map #(select-option v %) x)
     :else x))
 
-(defn expand
+(defn- form-value
+  "Puts the value of a select or a textarea where HTML has it: in the selected option, or in the
+  text. What is picked or ticked gets autocomplete off, or the browser puts back what it was when its
+  Back button loads the page again. Returns the attributes and children."
+  [head attrs children]
+  (let [value (or (:value attrs) (:default-value attrs))
+        without-value (dissoc attrs :value :default-value)]
+    (cond
+      (contains? attrs :checked) [(assoc attrs :autocomplete "off") children]
+      (nil? value) [attrs children]
+      (tag? "select" head) [(assoc without-value :autocomplete "off") (map #(select-option value %) children)]
+      (tag? "textarea" head) [without-value (cons value children)]
+      :else [attrs children])))
+
+(defn- expand
   "Turns reagent hiccup into plain hiccup: calls fn components, splices :<> fragments, and renders
   attributes as React would.
   TODO(spa removal): either update views so we don't need this, or use a hiccup lib that doesn't need it."
@@ -74,13 +95,11 @@
         (keyword? head) (let [[attrs children] (if (map? (first args))
                                                  [(first args) (rest args)]
                                                  [nil args])
-                              value (when (tag? "select" head) (or (:value attrs) (:default-value attrs)))
-                              attrs (cond-> attrs (tag? "select" head) (dissoc :value :default-value))]
+                              [attrs children] (form-value head attrs (map expand children))]
                           (into (if attrs
                                   [head (into {} (keep (fn [[k v]] (some->> (attr k v) (vector (attr-names k k))))) attrs)]
                                   [head])
-                                (cond->> (map expand children)
-                                  (some? value) (map #(select-option value %)))))
+                                children))
         :else (mapv expand x)))
     (seq? x) (map expand x)
     :else x))

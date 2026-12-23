@@ -1,268 +1,254 @@
 (ns web.pages.next.lobby
-  "The lobby, at /play when the user has no started game. An SSE stream sends the viewer the whole
-  lobby again after every change to the lobby list or to their lobby, and moves them to the board
-  when their game starts. Commands go to the websocket's handlers through POSTs. Each viewer's page
-  state, like their room tab, is kept here, with their decks."
+  "The lobby, at /play when the user has no started game. After a change to the lobby list or to
+  their lobby, its stream sends the viewer the whole lobby again, or moves them to the board when
+  their game started. A visitor has no stream: the lobby is the answer to what they do."
   (:require
    [cheshire.core :as json]
-   [jinteki.i18n :refer [in-language]]
    [jinteki.settings :as settings]
    [jinteki.utils :refer [slug->format superuser? to?]]
-   [monger.collection :as mc]
-   [taoensso.timbre :as timbre]
    [views.lobby :refer [button-bar game-list password-prompt start-replay]]
    [views.new-game :refer [form-error new-game-defaults new-game-form new-game-keys]]
    [views.pending-game :refer [pending-game select-deck-modal]]
    [web.app-state :as app-state]
+   [web.auth :as auth]
    [web.decks :as decks]
    [web.lobby :as lobby]
    [web.pages.next.ds :as ds]
    [web.pages.next.layout :as layout]
    [web.pages.next.replay :as replay]
-   [web.pages.next.status :as status :refer [visible-formats]]
+   [web.pages.next.status :refer [visible-formats]]
    [web.ws :as ws]))
 
-(defonce ^:private pages (atom {}))
+(defn- page-state [request]
+  (ds/page-state request :lobby {:room "casual"}))
 
-(defonce ^:private streams (atom {}))
+(defn- act
+  "JS that POSTs action k, with data, to act-handler. It has its own path, since the lobby also shows
+  at the URL of a replay that can't be opened."
+  ([k] (act k nil))
+  ([k data] (ds/post "/next/lobby/act" (merge {:action k} data))))
 
-(defn- post-page
-  "JS that changes the viewer's page state, see page-handler."
-  [change]
-  (ds/post "/next/lobby/page" change))
-
-(defn- join
-  "JS that joins game as action, with the password typed in the prompt when password? is true."
-  [{:keys [gameid]} action request-side password?]
-  (ds/post "/next/lobby/join" (cond-> {:gameid gameid :action action :request-side request-side}
-                                password? (assoc :password (ds/js "$_password")))))
-
-(defn- join-or-ask-password
-  "JS that joins game as action, or asks for the password first."
-  [{:keys [gameid password] :as game} action request-side]
-  (if password
-    (post-page {:password-game {:gameid gameid :action action :request-side request-side}})
-    (join game action request-side false)))
-
-(defn- command
-  "JS that runs command, a key of commands, with data, in the user's lobby."
-  ([k] (command k nil))
-  ([k data]
-   (ds/post "/next/lobby/command" (assoc data :command k))))
+(def ^:private submit-password
+  (act :password {:password (ds/js "$_password")}))
 
 (defn- on-field
-  "Handlers of the new game form's field k, which send its value as the browser has it."
-  [k kind]
-  (let [send #(post-page {:field [k (ds/js %)]})]
-    (case kind
-      :text {:data-on:input__debounce.300ms (send "el.value")}
-      :number {:data-on:change (send "el.value")}
-      :checkbox {:data-on:change (send "el.checked")}
-      (:select :radio) {:data-on:change (send "el.value")})))
-
-(def ^:private signed-in-elements
-  "Elements that ask a signed-out user to log in, as the lobby keeps its state by username."
-  #{:format-toggle :room :reload :new-game :load-replay :watch :join :rejoin})
+  "Handlers of the new game form's field k, which send its value as the browser has it. What is typed
+  is in signals until the form is sent."
+  [form k kind]
+  (case kind
+    (:text :number) (let [signal (ds/signal :form k)]
+                      {:data-bind signal :data-signals {signal (str (k form))}})
+    :checkbox {:data-on:change (act :field {:k k :value (ds/js "el.checked")})}
+    (:select :radio) {:data-on:change (act :field {:k k :value (ds/js "el.value")})}))
 
 (defn- on-fn
-  "Handlers for views.lobby's elements. nil for the ones not done yet, which show disabled."
-  [user]
-  (fn [element & [game & args]]
-    (case (if (or user (not (signed-in-elements element))) element :login)
-      :login {:data-on:click "@login()"}
-      ;; Morphs would close the open dropdown. The browser already shows the toggles it sent.
-      :filter {:data-ignore-morph ""}
-      ;; Clicks in the dropdown stop at it, or Bootstrap closes it, as the SPA's handlers do.
-      :format-toggle {:data-on:change (ds/post "/next/lobby/formats" {:format game})
+  "What the elements of views.lobby do. arg is mostly the element's game, and form the new game's."
+  [user form]
+  (fn [element & [arg & args]]
+    (case element
+      ;; An open one stays open: Bootstrap opens it with a class. The menu is a span, since a morph can
+      ;; make a div out of another one of the row, with that one's class.
+      (:filter :menu) {:data-preserve-attr "class"}
+      :game-row {:id (str "game-" (:gameid arg))}
+      ;; Clicks in the dropdown stop at it, or Bootstrap closes it.
+      :format-toggle {:data-on:change (act :format {:format arg :shown? (ds/js "el.checked")})
                       :data-on:click "evt.stopPropagation()"}
       :format-label {:data-on:click "evt.stopPropagation()"}
-      :room {:data-on:click (post-page {:room game})}
-      :reload {:data-on:click (post-page {})}
-      :new-game {:data-on:click (post-page {:editing true})}
-      :load-replay {:data-on:click (post-page {:replay true})}
+      :create {:data-on:click (act :create {:title (ds/js "$_formTitle")
+                                            :password (ds/js "$_formPassword")
+                                            :timer (ds/js "$_formTimer")})}
+      (:reload :new-game :cancel :load-replay :cancel-replay :password-cancel
+       :start :leave :swap :select-deck-open)
+      {:data-on:click (act element)}
+      :room {:data-on:click (act :room {:room arg})}
       :start-replay {:data-on:click "@startReplay()"}
-      :cancel-replay {:data-on:click (post-page {:replay false})}
-      (:replay-file :menu :game-row) nil
-      :create {:data-on:click (ds/post "/next/lobby/create")}
-      :cancel {:data-on:click (post-page {:editing false})}
+      :replay-file nil
       :field (let [[kind] args]
-               (cond-> (on-field game kind)
-                 (= :password game) (assoc :data-init "el.focus()")))
-      :watch {:data-on:click (join-or-ask-password game "watch" (first args))}
-      :join {:data-on:click (join-or-ask-password game "join" (first args))}
-      :rejoin {:data-on:click (join-or-ask-password game "rejoin" nil)}
-      :password-input (let [[action request-side] args
-                            submit (join game action request-side true)]
-                        {:data-bind:_password ""
-                         :data-init "el.focus()"
-                         :data-on:keydown (str "evt.key === 'Enter' && " submit)})
-      :password-submit (let [[action request-side] args]
-                         {:data-on:click (join game action request-side true)})
-      :password-cancel {:data-on:click (post-page {:password-game nil})}
+               (cond-> (on-field form arg kind)
+                 (= :password arg) (assoc :data-init "el.focus()")))
+      (:join :watch :rejoin) (let [[side] args]
+                               {:data-on:click (act :join {:gameid (:gameid arg) :how element :request-side side})})
+      :password-input {:data-bind "_password"
+                       :data-signals {"_password" ""}
+                       :data-init "el.focus()"
+                       :data-on:keydown (ds/by-key {"Enter" submit-password})}
+      :password-submit {:data-on:click submit-password}
       :game-title (when (or (superuser? user) (to? user))
-                    {:data-on:click (post-page {:toggle-mod-menu (:gameid game)})})
-      :mod-action {:data-on:click (ds/post "/next/lobby/mod" {:gameid (:gameid game) :action (first args)})}
-      :start {:data-on:click (command :start)}
-      :leave {:data-on:click (command :leave)}
-      :swap {:data-on:click (command :swap)}
-      :swap-side {:data-on:click (command :swap {:side game})}
-      :select-deck-open {:data-on:click (post-page {:deck-modal true})}
-      :select-deck {:data-on:click (command :deck {:deck-id (:_id game)})}
+                    {:data-on:click (act :mod-menu {:gameid (:gameid arg)})})
+      :mod-action (let [[event] args]
+                    {:data-on:click (act :mod {:gameid (:gameid arg) :event event})})
+      :swap-side {:data-on:click (act :swap {:side arg})}
+      :select-deck {:data-on:click (act :select-deck {:deck-id (:_id arg)})}
       :chat-list (ds/follow "_chatPinned")
-      :chat-input {:data-bind:_lobby-chat ""}
-      :chat-send {:data-on:submit__prevent (str "$_chatPinned = true, "
-                                                (command :say {:text (ds/js "$_lobbyChat")})
-                                                ", $_lobbyChat = ''")}
+      :chat-input {:data-bind "_lobbyChat" :data-signals {"_lobbyChat" ""}}
+      :chat-send {:data-on:submit__prevent (str "$_chatPinned = true; "
+                                                (act :say {:text (ds/js "$_lobbyChat")})
+                                                "; $_lobbyChat = ''")}
       (ds/unhandled :lobby element))))
 
-(defn- lobby-view
-  "The lobby as viewer sees it, with their page state."
-  [{:keys [username] :as viewer}]
-  (let [{:keys [room mod-menus password-game password-error editing form deck-modal decks replay replay-flash]} (get @pages username)
-        ctx {:on (on-fn viewer)}
+(defn- render
+  "The lobby as the viewer sees it. decks are the ones they can pick for a game."
+  [{{:keys [username] :as viewer} :user :keys [decks] :as request}]
+  (let [{:keys [room mod-menus password-game form deck-modal replay]} @(page-state request)
+        ctx {:on (on-fn viewer form)}
         lobby {:user viewer
+               :options (settings/with-defaults (:options viewer))
                :games (vec (lobby/visible-lobbies viewer))
-               :room (or room "casual")
+               :room room
                :visible-formats (visible-formats viewer)
                :current-game (some-> (app-state/uid->lobby username) (lobby/lobby-summary true))
                :decks decks
-               :editing editing
+               :editing (some? form)
                :mod-menus (set mod-menus)}]
-    [:div#lobby-view {:style {:display "contents"}}
+    [:div.container
+     [:div.lobby-bg]
      [:div.lobby.panel.blue-shade
-     [:div.games
-      [button-bar ctx lobby]
-      [game-list ctx lobby]]
-     [:div.game-panel
-      (let [prompt-game (some #(when (= (:gameid password-game) (:gameid %)) %) (:games lobby))
-            current-game (:current-game lobby)
-            room (assoc lobby :options (merge (settings/defaults) (:options viewer)))]
-        (cond
-          replay
-          (start-replay ctx replay-flash)
-          editing
-          (new-game-form ctx form (:block-game-creation @app-state/app-state) (:has-api-keys viewer))
-          prompt-game
-          (let [{:keys [action request-side]} password-game
-                on (:on ctx)]
-            (password-prompt (assoc ctx :on #(apply on %1 prompt-game action request-side %&))
-                             prompt-game action password-error))
-          (and current-game (not (:started current-game)))
-          (pending-game ctx room)))]]
+      [:div.games
+       [button-bar ctx lobby]
+       [game-list ctx lobby]]
+      [:div.game-panel
+       (let [prompt-game (some #(when (= (:gameid password-game) (:gameid %)) %) (:games lobby))
+             current-game (:current-game lobby)]
+         (cond
+           replay
+           (start-replay ctx (:invalid? replay))
+           form
+           (new-game-form ctx form (:block-game-creation @app-state/app-state) (:has-api-keys viewer))
+           prompt-game
+           (password-prompt ctx prompt-game (name (:how password-game)) (:error password-game))
+           (and current-game (not (:started current-game)))
+           (pending-game ctx lobby)))]]
      ;; Outside the panel, whose backdrop filter would hold the fixed modal inside it.
      (when (and deck-modal (:current-game lobby))
-       (layout/modal (post-page {:deck-modal false})
-                     (select-deck-modal ctx (assoc lobby :options (merge (settings/defaults) (:options viewer))))))]))
+       (layout/modal (act :select-deck-close) (select-deck-modal ctx lobby)))
+     (if viewer
+       (ds/connect "/next/lobby/stream")
+       [:div {:data-init "@login()"}])]))
 
-(defn- load-decks!
-  "Keeps the user's decks for the deck selection."
-  [{{:keys [username]} :user db :system/db}]
-  (when username
-    (swap! pages assoc-in [username :decks] (decks/user-decks db username))))
+(defn- with-decks
+  "The request with the user's decks, which a stream keeps: a push doesn't read them again."
+  [{{:keys [username]} :user db :system/db :as request}]
+  (cond-> request username (assoc :decks (decks/user-decks db username))))
 
-(defn- page
-  "The lobby page. Its stream moves the user to the board when the game starts."
-  [viewer]
-  [:div.container
-   [:div.lobby-bg]
-   (lobby-view viewer)
-   (if viewer
-     (ds/connect "/next/lobby/stream")
-     [:div {:data-init "@login()"}])])
-
-(defn content
+(defn page
   "The /play page when the user has no started game."
-  [{viewer :user :as request}]
-  (load-decks! request)
-  (swap! pages update (:username viewer) dissoc :deck-modal)
-  (page viewer))
-
-(defn- started?
-  [username]
-  (:started (app-state/uid->lobby username)))
-
-(defn- send-lobby!
-  "Sends the stream its lobby, or moves it to the board once the viewer's game has started."
-  [sse {:keys [viewer]}]
-  (locking sse
-    (in-language viewer
-      (ds/send! sse (if (started? (:username viewer))
-                      {:redirect "/next/play"}
-                      {:patch (lobby-view viewer)})))))
-
-(defn- push-to!
-  "Sends the lobby to the streams of usernames."
-  [usernames]
-  (doseq [[_ sses] (select-keys @streams usernames)
-          [sse stream] sses]
-    (try
-      (send-lobby! sse stream)
-      (catch Exception e
-        (timbre/error e "next lobby push failed")))))
-
-(defn push!
-  "Sends every lobby page the lobby again."
-  []
-  (push-to! (keys @streams)))
-
-(swap! lobby/on-broadcast assoc ::streams push!)
-
-(swap! ws/on-send assoc ::streams
-       (fn [uid [id]]
-         (when (= :lobby/state id)
-           (push-to! [uid]))))
+  [request]
+  (render (with-decks request)))
 
 (defn stream-handler
-  "A long-lived SSE stream of the user's lobby."
-  [{viewer :user :as request}]
-  (let [stream {:viewer viewer}]
-    ;; Before the stream is there for a push to find, which would show the lobby without decks.
-    (load-decks! request)
-    (ds/stream request streams stream
-               {:on-open #(send-lobby! % stream)
-                :on-close (fn [_]
-                            (let [username (:username viewer)]
-                              (when-not (contains? @streams username)
-                                (swap! pages update username dissoc :decks))))})))
-
-(def ^:private form-fields
-  #{:title :side :format :singleton :gateway-type :precon :description :allow-spectator :spectatorhands
-    :open-decklists :protected :password :timed :timer :save-replay :api-access})
+  "Sends the lobby, or the way to the board once the user's game has started."
+  [request]
+  (ds/stream (with-decks request) :lobby
+             (fn [{{:keys [username]} :user :as request}]
+               (if (:started (app-state/uid->lobby username))
+                 {:redirect "/next/play"}
+                 {:page (render request)}))))
 
 (defn- set-field
-  "The form with field k set to v, as the SPA's form sets it."
+  "The form with field k set to v, and what goes with it."
   [form k v options]
   (case k
     :protected (assoc form :protected v :password (if v (:default-password options "") ""))
     :timed (assoc form :timed v :timer (when v 35))
-    :timer (if-let [n (parse-long (str v))] (assoc form :timer n) form)
-    (assoc form k v)))
+    (:side :format :singleton :gateway-type :precon :description :allow-spectator :spectatorhands
+     :open-decklists :save-replay :api-access) (assoc form k v)
+    form))
 
-(defn page-handler
-  "A change to the user's page state: :room, :toggle-mod-menu, :password-game, :editing, :replay,
-  and a new game form's :field, as [k v]."
-  [{{:keys [username options] :as user} :user :as request}]
-  (let [{:keys [room toggle-mod-menu editing field] :as change} (ds/data request)
-        [k v] field]
-    (swap! pages update username
-           (fn [page]
-             (cond-> (or page {})
-               room (dissoc :editing :form)
-               (true? editing) (assoc :editing true :form (new-game-defaults user (or room (:room page) "casual")))
-               (false? editing) (dissoc :editing :form)
-               (and (:form page) (contains? form-fields k)) (update :form set-field k v options)
-               (contains? change :deck-modal) (assoc :deck-modal (:deck-modal change))
-               (contains? change :replay) (-> (assoc :replay (:replay change))
-                                              (dissoc :replay-flash))
-               (contains? change :password-game) (-> (assoc :password-game (:password-game change))
-                                                     (dissoc :password-error))
-               (#{"casual" "competitive"} room) (assoc :room room)
-               toggle-mod-menu (update :mod-menus #(let [ids (set %)]
-                                                     (if (contains? ids toggle-mod-menu)
-                                                       (disj ids toggle-mod-menu)
-                                                       (conj ids toggle-mod-menu)))))))
-    (push-to! [username]))
-  {:status 204})
+(defn- toggle [ids id]
+  (if (contains? ids id) (disj ids id) (conj (set ids) id)))
+
+(defn- show-format!
+  "Shows or hides the games of format fmt in the user's lobby, and saves that on their account."
+  [db {:keys [username] :as user} fmt shown?]
+  (when (contains? slug->format fmt)
+    (let [shown (vec (sort ((if shown? conj disj) (visible-formats user) fmt)))]
+      (auth/save-options! db username {:visible-formats shown})
+      (ds/set-option! username :visible-formats shown)
+      (ds/push! :status [username]))))
+
+(defn- join!
+  "Joins the game as :how says, :join, :watch or :rejoin, on :request-side. Returns the message that
+  says why not, if any, an i18n key and its fallback."
+  [request {:keys [gameid how request-side password]}]
+  (when-let [game (app-state/get-lobby gameid)]
+    (case @(ws/run-event! request
+                          (case how
+                            :join :lobby/join
+                            :watch (if (:started game) :game/watch :lobby/watch)
+                            :rejoin :game/rejoin)
+                          (cond-> {:gameid gameid}
+                            request-side (assoc :request-side request-side)
+                            password (assoc :password password)))
+      403 [:lobby_invalid-password "Invalid password"]
+      404 [:lobby_not-allowed "Not allowed"]
+      ;; A rejoin has no reply.
+      (when (and password (not= gameid (:gameid (app-state/uid->lobby (get-in request [:user :username])))))
+        [:lobby_invalid-password "Invalid password"]))))
+
+(def ^:private mod-events
+  {:reset :lobby/rename-game
+   :delete :lobby/delete-game
+   :shift :lobby/shift-game})
+
+(defn act-handler
+  "Runs the :action of an element, see on-fn, then sends the user the lobby. What changes a game goes
+  through the websocket's handlers, which check that the user can do it."
+  [{{:keys [username options] :as user} :user db :system/db :as request}]
+  (let [{:keys [action gameid] :as data} (ds/data request)
+        {:keys [form password-game room]} @(page-state request)
+        page! (partial swap! (page-state request))
+        close-forms! #(page! dissoc :form :password-game :deck-modal)
+        my-game! (fn [id data]
+                   (when-let [{:keys [gameid]} (app-state/uid->lobby username)]
+                     @(ws/run-event! request id (assoc data :gameid gameid))))]
+    (case action
+      :reload nil
+      :format (show-format! db user (:format data) (:shown? data))
+      :room (when (#{"casual" "competitive"} (:room data))
+              (page! #(-> % (assoc :room (:room data)) (dissoc :form :mod-menus))))
+      :new-game (page! assoc :form (new-game-defaults user room))
+      :field (page! #(cond-> % (:form %) (update :form set-field (:k data) (:value data) options)))
+      :create (when form
+                (let [form (cond-> (assoc form :title (str (:title data)))
+                             (:protected form) (assoc :password (str (:password data)))
+                             (:timed form) (update :timer #(or (parse-long (str (:timer data))) %)))]
+                  (if-let [message (form-error form)]
+                    (page! assoc :form (assoc form :flash-message message))
+                    (do (close-forms!)
+                        @(ws/run-event! request :lobby/create (select-keys form new-game-keys))))))
+      :cancel (page! dissoc :form)
+      :load-replay (page! assoc :replay {})
+      :cancel-replay (page! dissoc :replay)
+      :invalid-replay (page! assoc :replay {:invalid? true})
+      :join (if (:password (app-state/get-lobby gameid))
+              (page! assoc :password-game (select-keys data [:gameid :how :request-side]))
+              (do (close-forms!)
+                  (join! request data)))
+      :password (if-let [message (join! request (assoc password-game :password (:password data)))]
+                  (page! assoc-in [:password-game :error] message)
+                  (close-forms!))
+      :password-cancel (page! dissoc :password-game)
+      :mod-menu (page! update :mod-menus toggle gameid)
+      :mod (let [event (mod-events (:event data))
+                 game (app-state/get-lobby gameid)]
+             (when (and event game)
+               @(ws/run-event! request event {:gameid gameid
+                                              :room (if (= "competitive" (:room game)) "casual" "competitive")}))
+             (page! update :mod-menus disj gameid))
+      :start (my-game! :game/start nil)
+      :leave (my-game! :lobby/leave nil)
+      :swap (my-game! :lobby/swap (select-keys data [:side]))
+      :select-deck-open (page! assoc :deck-modal true)
+      :select-deck-close (page! dissoc :deck-modal)
+      :select-deck (do (page! dissoc :deck-modal)
+                       (my-game! :lobby/deck (select-keys data [:deck-id])))
+      :say (when (seq (:text data))
+             (my-game! :lobby/say (select-keys data [:text])))
+      nil)
+    (if user
+      (do (ds/push! :lobby [username])
+          {:status 204})
+      (ds/respond request {:page (page request)}))))
 
 (def ^:private max-replay-size
   "The most bytes of replay a file may unzip to."
@@ -278,104 +264,9 @@
        (catch Exception _ nil)))
 
 (defn replay-handler
-  "Starts the replay in the body, a replay file gzipped by mpa.js's startReplay, as the SPA's
-  start-replay-div does. The page then goes to the board that shows it. Gzipped, a big file fits in
-  the server's limit for a request."
-  [{{:keys [username] :as user} :user db :system/db body :body}]
+  "Opens the replay in the body, a replay file gzipped by mpa.js's startReplay. Answers with its id,
+  see replay/session. Gzipped, a big file fits in the server's limit for a request."
+  [{:keys [user body] db :system/db}]
   (if-let [record (some-> body read-replay)]
-    (do (replay/start! db user record "local-replay" nil)
-        (swap! pages update username dissoc :replay :replay-flash)
-        {:status 200})
-    (do (swap! pages assoc-in [username :replay-flash] true)
-        (push-to! [username])
-        {:status 204})))
-
-(defn formats-handler
-  "Shows or hides a :format in the user's lobby, and saves it on their account."
-  [{{:keys [username] :as user} :user db :system/db :as request}]
-  (let [fmt (:format (ds/data request))]
-    (when (contains? slug->format fmt)
-      (let [shown (visible-formats user)
-            shown (vec (sort (if (contains? shown fmt) (disj shown fmt) (conj shown fmt))))]
-        (mc/update db "users" {:username username} {"$set" {"options.visible-formats" shown}})
-        (swap! streams update username update-vals #(assoc-in % [:viewer :options :visible-formats] shown))
-        (push-to! [username])
-        (status/viewer-changed! (assoc-in user [:options :visible-formats] shown)))))
-  {:status 204})
-
-(defn- send!
-  "Runs the websocket's handler of event id as the user, and returns its reply, if any."
-  [{{:keys [username]} :user :as request} id data]
-  (let [reply (promise)
-        ret (ws/event-msg-handler {:id id :uid username :ring-req (select-keys request [:user :system/db])
-                                   :?data data :?reply-fn #(deliver reply %)})]
-    (when (future? ret) @ret)
-    (deref reply 0 nil)))
-
-(defn join-handler
-  "Joins :gameid as :action, \"join\", \"watch\" or \"rejoin\", with :request-side and :password,
-  through the websocket's handler. A wrong password shows in the prompt."
-  [{{:keys [username]} :user :as request}]
-  (let [{:keys [gameid action request-side password]} (ds/data request)
-        game (app-state/get-lobby gameid)
-        id (case action
-             "join" :lobby/join
-             "watch" (if (:started game) :game/watch :lobby/watch)
-             "rejoin" :game/rejoin
-             nil)
-        reply (when (and game id)
-                (send! request id (cond-> {:gameid gameid}
-                                    request-side (assoc :request-side request-side)
-                                    password (assoc :password password))))]
-    (swap! pages update username
-           #(case reply
-              403 (assoc % :password-error [:lobby_invalid-password "Invalid password"])
-              404 (assoc % :password-error [:lobby_not-allowed "Not allowed"])
-              (dissoc % :password-game :password-error)))
-    (push-to! [username]))
-  {:status 204})
-
-(defn create-handler
-  "Creates the game in the user's new game form, through the websocket's handler, or says why not."
-  [{{:keys [username]} :user :as request}]
-  (when-let [form (get-in @pages [username :form])]
-    (if-let [message (form-error form)]
-      (swap! pages assoc-in [username :form :flash-message] message)
-      (do (swap! pages update username dissoc :editing :form)
-          (send! request :lobby/create (select-keys form new-game-keys)))))
-  (push-to! [username])
-  {:status 204})
-
-(defn command-handler
-  "A :command in the user's lobby, through the websocket's handler: :start, :leave, :swap with
-  :side, :deck with :deck-id, :say with :text."
-  [{{:keys [username]} :user :as request}]
-  (let [{:keys [command side deck-id text]} (ds/data request)]
-    (when-let [{:keys [gameid]} (app-state/uid->lobby username)]
-      (case command
-        :start (send! request :game/start {:gameid gameid})
-        :leave (send! request :lobby/leave {:gameid gameid})
-        :swap (send! request :lobby/swap (cond-> {:gameid gameid} side (assoc :side side)))
-        :deck (do (swap! pages update username dissoc :deck-modal)
-                  (send! request :lobby/deck {:gameid gameid :deck-id deck-id}))
-        :say (when (seq text) (send! request :lobby/say {:gameid gameid :text text}))
-        nil))
-    (push-to! [username]))
-  {:status 204})
-
-(def ^:private mod-events
-  {:reset :lobby/rename-game
-   :delete :lobby/delete-game
-   :shift :lobby/shift-game})
-
-(defn mod-handler
-  "A mod menu :action on :gameid, through the websocket's handler, which checks the user's rights."
-  [{{:keys [username]} :user :as request}]
-  (let [{:keys [gameid action]} (ds/data request)
-        game (app-state/get-lobby gameid)]
-    (when-let [id (and game (mod-events action))]
-      (send! request id {:gameid gameid
-                         :room (if (= "competitive" (:room game)) "casual" "competitive")}))
-    (swap! pages update-in [username :mod-menus] #(disj (set %) gameid))
-    (push-to! [username]))
-  {:status 204})
+    {:status 200 :body (:id (replay/start! db user record "local-replay" nil))}
+    {:status 400}))
