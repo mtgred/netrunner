@@ -36,7 +36,7 @@
   "The lobby games the top bar counts for user, in the formats they show."
   [user]
   (count (filter-games user
-                       (lobby/filter-lobby-list (lobby/sorted-lobbies (app-state/get-lobbies)) user)
+                       (lobby/visible-lobbies user)
                        (visible-formats user))))
 
 (defn status-bar

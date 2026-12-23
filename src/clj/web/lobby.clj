@@ -311,12 +311,19 @@
         {:keys [open-recent open-old allowing-spectators no-spectators]} grouped-lobbies]
     (concat open-recent open-old (reverse allowing-spectators) (reverse no-spectators))))
 
+(defn visible-lobbies
+  "The summaries of the lobbies that user sees, sorted: none with a player who blocks them, or whom
+  they block. A summary doesn't have its players' blocked users, so the filter comes first."
+  [user]
+  (sorted-lobbies (filter-lobby-list (app-state/get-lobbies) user)))
+
 (defn prepare-lobby-list
   [lobbies users]
   (let [in-order-lobbies (sorted-lobbies lobbies)]
     (for [user users
-          :let [uid (:uid user)]]
-      (let [filtered-lobbies (into [] (filter-lobby-list in-order-lobbies user))]
+          :let [uid (:uid user)
+                visible? (into #{} (map :gameid) (filter-lobby-list lobbies user))]]
+      (let [filtered-lobbies (filterv (comp visible? :gameid) in-order-lobbies)]
         [uid [:lobby/list filtered-lobbies]]))))
 
 (defn lobby-update-uids
@@ -583,7 +590,7 @@
 
 (defn maybe-auto-select-deck
   [db lobby player]
-  (let [options (:options (app-state/get-user (:uid player)))
+  (let [options (:options (or (app-state/get-user (:uid player)) (:user player)))
         deck (when-let [deck-id (auto-select-deck-id options (:room lobby) (:format lobby) (:side player))]
                (process-deck (find-deck-for-user db deck-id (:user player))))]
     (if (and deck (valid-deck-for-lobby? lobby deck))

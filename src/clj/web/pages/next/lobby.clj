@@ -121,7 +121,7 @@
   (let [{:keys [room mod-menus password-game password-error editing form deck-modal decks replay replay-flash]} (get @pages username)
         ctx {:on (on-fn viewer)}
         lobby {:user viewer
-               :games (vec (lobby/filter-lobby-list (lobby/sorted-lobbies (app-state/get-lobbies)) viewer))
+               :games (vec (lobby/visible-lobbies viewer))
                :room (or room "casual")
                :visible-formats (visible-formats viewer)
                :current-game (some-> (app-state/uid->lobby username) (lobby/lobby-summary true))

@@ -113,3 +113,14 @@
                          [:players 0 :deck])]
         (is (= "My Deck" (:name deck)))
         (is (= identity (:identity deck)))))))
+
+(deftest ^:eftest/synchronized prepare-lobby-list-blocked-users-test
+  ;; On the /next pages the host has no websocket, so app-state doesn't have their blocked users.
+  (let [host {:uid "host" :side "Corp" :user {:username "host" :options {:blocked-users ["Pest"]}}}
+        lobbies [{:gameid "by-host" :date 1 :players [host]}
+                 {:gameid "by-other" :date 2 :players [(player "Corp")]}]
+        listed (fn [username]
+                 (let [[[_uid [_event listed]]] (lobby/prepare-lobby-list lobbies [{:uid username :username username}])]
+                   (map :gameid listed)))]
+    (is (= ["by-other"] (listed "Pest")) "not the games of a player who blocks them")
+    (is (= ["by-host" "by-other"] (listed "friend")))))
