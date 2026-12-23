@@ -17,7 +17,7 @@
 (defn- render-message [ctx input] (utils/render-message (:card-patterns ctx) input))
 
 (defn- text-id
-  "The id of the button with text, whatever is filled in there. /next keeps the focus on a button by
+  "The id of the button with text, whatever is filled in there. /new keeps the focus on a button by
   its :id, as the SPA does by its :key. In an encounter the buttons are others than before and
   after it, so that Enter doesn't pass it."
   [ctx text]

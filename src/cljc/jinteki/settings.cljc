@@ -433,7 +433,7 @@
   "Get browser language, mapped to supported language or 'en' fallback"
   []
   #?(:cljs (supported-language js/navigator.language)
-     :clj "en"))  ; the /next pages have it from the request
+     :clj "en"))  ; the /new pages have it from the request
 
 (defn defaults
   "Returns a map of setting keys to their default values.

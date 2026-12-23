@@ -195,7 +195,7 @@
   (let [options (-> body
                     (select-non-nil-keys (settings/sync-keys))
                     settings/filter-valid-settings
-                    ;; The lobby of /next saves these. The SPA has its own, in the browser.
+                    ;; The lobby of /new saves these. The SPA has its own, in the browser.
                     (merge (select-keys (:options user) [:visible-formats])))
         lang (:lang body)]
     (if (active-user? user)

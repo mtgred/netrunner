@@ -1,4 +1,4 @@
-// Browser behaviour of the /next pages, as Datastar actions: an attribute calls one as @name(), see
+// Browser behaviour of the /new pages, as Datastar actions: an attribute calls one as @name(), see
 // actions below. An action gets Datastar's ctx, with the element el and the event evt, then the
 // attribute's args. It reads and sets the signal _name as $._name, and send sends data to a handler.
 //
@@ -28,7 +28,7 @@ window.nr = (() => {
     payload: datastar.actions.peek(ctx, () => ({ ...datastar.filtered({ exclude: /(^|\.)_/ }), data })),
     ...options,
   });
-  const sendPage = (ctx, change) => send(ctx, '/next/game/page', change);
+  const sendPage = (ctx, change) => send(ctx, '/new/game/page', change);
   // Sends a game command. The server answers when it's done and the board is sent. Until then another
   // one does nothing, as in the SPA: its click was on a board that is about to change.
   let commanding = false;
@@ -91,7 +91,7 @@ window.nr = (() => {
     $._chatHi = -1;
     if (message != null) {
       $._logPinned = true;
-      return send(ctx, '/next/game/say', `{:msg ${edn(message)}}`);
+      return send(ctx, '/new/game/say', `{:msg ${edn(message)}}`);
     }
     $._chat = completion + ' ';
     if (sendNow && autosend != null) return input.form.requestSubmit();
@@ -155,10 +155,10 @@ window.nr = (() => {
     isNew: ({ el }) => !loaded.has(el),
 
     // A change of the page with a game :command. board.clj's post-page writes it.
-    command: (ctx, change) => sendCommand(ctx, '/next/game/page', change),
+    command: (ctx, change) => sendCommand(ctx, '/new/game/page', change),
     // A click on the card of el's data-card.
     cardClick: (ctx) =>
-      sendCommand(ctx, '/next/game/card', `{:card ${ctx.el.dataset.card}, :shift ${ctx.evt.shiftKey}}`),
+      sendCommand(ctx, '/new/game/card', `{:card ${ctx.el.dataset.card}, :shift ${ctx.evt.shiftKey}}`),
     // A drop area gets the card, unless move is false: the identity can be dragged, not moved.
     cardDragStart({ el, evt }, move = true) {
       evt.target.classList.add('dragged');
@@ -191,7 +191,7 @@ window.nr = (() => {
       zoomRequest?.abort();
       zoomRequest = new AbortController();
       document.querySelector('.card-zoom').classList.add('fade');
-      return send(ctx, '/next/game/zoom', data, { requestCancellation: zoomRequest });
+      return send(ctx, '/new/game/zoom', data, { requestCancellation: zoomRequest });
     },
     // The card of el's data-card and data-title.
     zoomCard: (ctx) => actions.zoom(ctx, `{:card ${ctx.el.dataset.card}, :title ${edn(ctx.el.dataset.title)}}`),
@@ -296,13 +296,13 @@ window.nr = (() => {
     async startReplay(ctx) {
       const file = ctx.el.closest('.button-bar').parentElement.querySelector('input[type=file]').files[0];
       const body = file ? await new Response(file.stream().pipeThrough(new CompressionStream('gzip'))).blob() : '';
-      const res = await fetch('/next/lobby/replay', {
+      const res = await fetch('/new/lobby/replay', {
         method: 'POST',
         body,
         headers: { ...csrf(), 'Content-Type': 'application/gzip' },
       });
-      if (res.ok) location.assign('/next/play?replay=' + await res.text());
-      else send(ctx, '/next/lobby/act', '{:action :invalid-replay}');
+      if (res.ok) location.assign('/new/play?replay=' + await res.text());
+      else send(ctx, '/new/lobby/act', '{:action :invalid-replay}');
     },
 
     // Keeps the list el at its end while items are added, unless the user scrolled up, see ds/follow.
@@ -411,7 +411,7 @@ window.nr = (() => {
     }
     const sent = type.startsWith('datastar-');
     if (sent) awaited.delete(el.id);
-    if (el.id !== '/next/status/stream') return;
+    if (el.id !== '/new/status/stream') return;
     const show = (id) => actions.toastFrom({ el: document.getElementById(id) });
     if (type === 'retrying' && ++tries === 2) show('connection-lost');
     if (!sent || awaited.size) return;

@@ -4,7 +4,7 @@
    [clojure.core.async :refer [<! >! chan close! go timeout]]
    [jinteki.msgpack-ext]
    [web.app-state :refer [register-user! deregister-user!]]
-   [web.pages.next.ds :as ds]
+   [web.pages.new.ds :as ds]
    [web.user :refer [active-user?]]
    [taoensso.sente :as sente]
    [taoensso.sente.packers.msgpack :as msgpack]
@@ -64,8 +64,8 @@
 (defn ch-chsk []
   (:ch-recv @server_))
 
-(defonce ^{:doc "Called with each uid and event sent. web.pages.next.status sets it, for the users on
-  /next pages."}
+(defonce ^{:doc "Called with each uid and event sent. web.pages.new.status sets it, for the users on
+  /new pages."}
   on-send (atom (fn [_uid _ev])))
 
 (defn chsk-send! [uid ev]
@@ -84,7 +84,7 @@
 (defn connected-uids [] (seq (:any (connected-sockets))))
 
 (defn all-uids
-  "The uids of users with a websocket or a /next page open."
+  "The uids of users with a websocket or a /new page open."
   []
   (into (ds/viewers :status) (connected-uids)))
 

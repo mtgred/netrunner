@@ -17,8 +17,8 @@
    [medley.core :refer [find-first]]
    [taoensso.timbre :as timbre]
    [web.app-state :as app-state]
-   [web.pages.next.ds :as ds]
-   [web.pages.next.game :as next-game]
+   [web.pages.new.ds :as ds]
+   [web.pages.new.game :as mpa-game]
    [web.lobby :as lobby]
    [web.replay-restore :as replay-restore]
    [web.stats :as stats]
@@ -454,8 +454,8 @@
   (app-state/deregister-user! uid)
   (lobby/lobby-thread
     (let [{:keys [started state] :as lobby} (app-state/uid->lobby uid)]
-      ;; An open MPA page keeps the user in their game, see next-game/present?
-      (when (and started state (not (next-game/present? uid)))
+      ;; An open MPA page keeps the user in their game, see mpa-game/present?
+      (when (and started state (not (mpa-game/present? uid)))
         ;; The game will not exist if this is the last player to leave.
         (when-let [lobby? (lobby/leave-lobby! db user uid nil lobby)]
           (handle-message-and-send-diffs!

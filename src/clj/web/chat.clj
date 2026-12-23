@@ -9,7 +9,7 @@
    [web.app-state :as app-state]
    [web.lobby :as lobby]
    [web.mongodb :refer [->object-id]]
-   [web.pages.next.ds :as ds]
+   [web.pages.new.ds :as ds]
    [web.user :refer [active-user? visible-to-user]]
    [web.utils :refer [mongo-time-to-utc-string response]]
    [web.ws :as ws]))
@@ -72,7 +72,7 @@
   ([channel] (locking recent (swap! recent dissoc channel))))
 
 (defn- push-pages!
-  "Sends the open /next chats their page again. In a future, since the websocket's events are handled
+  "Sends the open /new chats their page again. In a future, since the websocket's events are handled
   one at a time."
   []
   (future (ds/push! :chat)))

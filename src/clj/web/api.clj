@@ -22,7 +22,7 @@
    [web.decks :as decks]
    [web.game-api :as game-api]
    [web.pages :as pages]
-   [web.pages.next.routes :refer [mpa-routes]]
+   [web.pages.new.routes :refer [mpa-routes]]
    [web.stats :as stats]
    [web.tournament :as tournament]
    [web.prizes :as prizes]

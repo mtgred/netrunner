@@ -18,7 +18,7 @@
     [time-literals.read-write :as read-write]
     [web.app-state :as app-state]
     [web.mongodb :as mongodb]
-    [web.pages.next.ds :as ds]
+    [web.pages.new.ds :as ds]
     [web.stats :as stats]
     [web.ws :as ws]
     [taoensso.encore :as enc]
@@ -269,7 +269,7 @@
 
 (defn get-blocked-list
   "The user's blocked users, from the websocket's user cache, or from user when they have no
-  websocket, as on the /next pages."
+  websocket, as on the /new pages."
   [user]
   (->> (or (app-state/get-user (:username user)) user) :options :blocked-users (map str/lower-case)))
 

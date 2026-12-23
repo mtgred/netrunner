@@ -32,7 +32,7 @@
    [web.lobby :as lobby]
    [web.logs :refer [timbre-init!]]
    [web.mongodb :as mongodb]
-   [web.pages.next.ds :as ds]
+   [web.pages.new.ds :as ds]
    [web.telemetry]
    [web.utils :refer [tick]]
    [web.versions :refer [banned-msg cards-version frontend-version]]

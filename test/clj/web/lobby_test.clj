@@ -115,7 +115,7 @@
         (is (= identity (:identity deck)))))))
 
 (deftest ^:eftest/synchronized prepare-lobby-list-blocked-users-test
-  ;; On the /next pages the host has no websocket, so app-state doesn't have their blocked users.
+  ;; On the /new pages the host has no websocket, so app-state doesn't have their blocked users.
   (let [host {:uid "host" :side "Corp" :user {:username "host" :options {:blocked-users ["Pest"]}}}
         lobbies [{:gameid "by-host" :date 1 :players [host]}
                  {:gameid "by-other" :date 2 :players [(player "Corp")]}]
