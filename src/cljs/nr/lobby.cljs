@@ -113,7 +113,7 @@
            :format-toggle {:on-change #(on-change-format-visibility (first args) %)}
            :format-label {:on-click #(.stopPropagation %)}
            :room {:on-click #(do (swap! s assoc :room (first args))
-                                 (swap! s dissoc :editing))}
+                                 (swap! s dissoc :editing :mod-menus))}
            :new-game {:on-click #(authenticated
                                    (fn [_]
                                      (ws/ws-send! [:lobby/block-game-creation])

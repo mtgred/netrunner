@@ -187,11 +187,10 @@
 
 (defn- add-timer [ctx form]
   [:<>
-   (when-not (= "casual" (:room form))
-     [:p
-      [:label
-       [checkbox ctx form :timed]
-       [tr-span [:lobby_timed-game "Start with timer"]]]])
+   [:p
+    [:label
+     [checkbox ctx form :timed]
+     [tr-span [:lobby_timed-game "Start with timer"]]]]
    (when (:timed form)
      [:p
       [:input.game-title (merge {:type "number"
