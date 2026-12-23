@@ -105,10 +105,10 @@
         (apply map-longest f default (map rest colls))))))
 
 (defn bounded-memoize
-  "memoize, but on the JVM it keeps only the most recently used results, since the server renders
+  "memoize, but on the JVM it keeps only the n most recently used results, since the server renders
   for every user and game."
-  [f]
-  #?(:clj (memo/lru f :lru/threshold 10000)
+  [n f]
+  #?(:clj (memo/lru f :lru/threshold n)
      :cljs (memoize f)))
 
 ;; Dot definitions
@@ -270,7 +270,10 @@
                  %))
          (into []))))
 
-(def render-fragment (bounded-memoize render-fragment-impl))
+(def render-fragment
+  "render-fragment-impl, for the logs of about 110 games: a line has up to 4 results of about 1 KB,
+  and a board has its whole log."
+  (bounded-memoize 100000 render-fragment-impl))
 
 (defn render-input
   "Sanitize inputs into fragments before processing them with render-fragment"
@@ -340,7 +343,7 @@
          (mapcat (fn [[k v]] [[(regex-of k) v]
                               [(regex-of (str "[!]" k)) [:<> [:div.smallwarning "!"] v]]]))
          (sort-by (comp count str first) >))))
-(def ^:private player-highlight-patterns (bounded-memoize player-highlight-patterns-impl))
+(def ^:private player-highlight-patterns (bounded-memoize 10000 player-highlight-patterns-impl))
 
 (defn render-player-highlight
   ([message corp runner] (render-player-highlight message corp runner nil))

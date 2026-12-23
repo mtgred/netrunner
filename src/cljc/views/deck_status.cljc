@@ -55,7 +55,8 @@
   [deck tooltip? violation-details? use-trusted-info _language]
   (format-deck-status-span (deck-status-details deck use-trusted-info) tooltip? violation-details?))
 
-(def deck-status-span-memoize (memoize deck-status-span-impl))
+;; Not on the server, which would keep every deck it ever showed.
+(def deck-status-span-memoize #?(:clj deck-status-span-impl :cljs (memoize deck-status-span-impl)))
 
 (defn deck-status-span
   "Returns a [:span] with standardized message and colors depending on the deck validity."

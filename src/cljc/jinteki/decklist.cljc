@@ -91,7 +91,7 @@
   [{:keys [side title setname]}]
   (if (empty? title)
     {:display-name "Missing Identity"}
-    (let [card (lookup side {:title title})]
+    (let [card (or (@all-cards title) (lookup side {:title title}))]
       (assoc card :display-name (build-identity-name (tr-data :title card) setname)))))
 
 (defn add-params-to-card

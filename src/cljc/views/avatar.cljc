@@ -8,4 +8,4 @@
      {:src (str "https://www.gravatar.com/avatar/" emailhash "?d=retro&s=" (get-in opts [:opts :size]))
       :alt username}]))
 
-(def avatar (bounded-memoize avatar-impl))
+(def avatar (bounded-memoize 10000 avatar-impl))
