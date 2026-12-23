@@ -183,15 +183,14 @@
     body :body}]
   (let [options (-> body
                     (select-non-nil-keys (settings/sync-keys))
-                    settings/filter-valid-settings)
+                    settings/filter-valid-settings
+                    ;; The lobby of /next saves these. The SPA has its own, in the browser.
+                    (merge (select-keys (:options user) [:visible-formats])))
         lang (:lang body)]
     (if (active-user? user)
-      ;; By key, to keep the options the /next pages save on their own, like :visible-formats.
       (if (acknowledged? (mc/update db "users"
                                     {:username username}
-                                    (let [unset (remove #(contains? options %) (settings/sync-keys))]
-                                      (cond-> {"$set" (update-keys options #(str "options." (name %)))}
-                                        (seq unset) (assoc "$unset" (zipmap (map #(str "options." (name %)) unset) (repeat "")))))))
+                                    {"$set" {:options options}}))
         (do (when (get-in @app-state/app-state [:users username])
               (swap! app-state/app-state assoc-in [:users username :options] options))
             (let [resp {:message "Refresh your browser"}
