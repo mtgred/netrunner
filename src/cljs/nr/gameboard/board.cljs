@@ -437,6 +437,11 @@
          [:button#card-submit {:on-click #(submit!)}
           [tr-span [:game_ok "OK"]]]]))))
 
+(defn- button-pane-content [side]
+  [button-pane-view/button-pane
+   (assoc (board-ctx) :menu-source (:source @card-menu) :card-title-prompt card-title-prompt)
+   @game-state side])
+
 (defn button-pane [{:keys [side prompt-state]}]
   (let [show-discard? (r/track (fn [] (get-in @prompt-state [:show-discard])))
         prompt-type (r/track (fn [] (get-in @prompt-state [:prompt-type])))
@@ -462,10 +467,10 @@
            (set! (.-cursor (.-style (.-body js/document))) "default")))
 
        :reagent-render
-       (fn [{:keys [side]}]
-         [button-pane-view/button-pane
-          (assoc (board-ctx) :menu-source (:source @card-menu) :card-title-prompt card-title-prompt)
-          @game-state side])})))
+       (fn [{:keys [side prompt-state]}]
+         ;; Only the prompt updates this one: each update opens the pile that the prompt asks for.
+         @prompt-state
+         [button-pane-content side])})))
 
 (defn- time-until
   "Helper method for timer. Computes how much time is left until `end`"
@@ -739,6 +744,8 @@
 
        :component-did-mount
        (fn [this]
+         (reset! hand-ordering {})
+         (reset! stats-tab :stats)
          (-> js/document (.addEventListener
                            "keydown"
                            (partial handle-key-down {:render-board? (and @corp @runner @side true)})))
