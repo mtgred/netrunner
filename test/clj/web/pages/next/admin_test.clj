@@ -1,16 +1,16 @@
-(ns ^:eftest/synchronized web.pages.next.admin-test
+(ns web.pages.next.admin-test
   (:require
    [clojure.test :refer [deftest is use-fixtures]]
    [game.test-framework]
    [web.admin]
    [web.pages.next.admin :as next-admin]
    [web.pages.next.html :as html]
-   [web.pages.next.test-helpers :refer [answer unhandled-throws with-news]]
+   [web.pages.next.test-helpers :refer [answer one-at-a-time unhandled-throws with-news]]
    [web.pages.next.tournament]
    [web.pages.next.users :as next-users]
    [web.tournament]))
 
-(use-fixtures :each unhandled-throws)
+(use-fixtures :each one-at-a-time unhandled-throws)
 
 (defn- admin-page [user]
   (with-redefs [web.admin/version-handler (fn [_] {:status 200 :body {:version "1.2"}})]

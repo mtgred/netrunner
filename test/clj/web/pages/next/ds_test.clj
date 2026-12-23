@@ -1,11 +1,13 @@
-(ns ^:eftest/synchronized web.pages.next.ds-test
+(ns web.pages.next.ds-test
   (:require
    [cheshire.core :as json]
    [clojure.string :as str]
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
    [starfederation.datastar.clojure.adapter.http-kit :as hk-gen]
    [web.pages.next.ds :as ds]
-   [web.pages.next.test-helpers :refer [recording-sse]]))
+   [web.pages.next.test-helpers :refer [one-at-a-time recording-sse]]))
+
+(use-fixtures :each one-at-a-time)
 
 (defn- sent
   "The data a handler reads from the post JS, once the browser filled the template's ${} from

@@ -235,7 +235,9 @@ blockMenuClose({ el }) {
 A page is a function of data, so a test renders it and looks at the HTML:
 
 ```clojure
-(use-fixtures :each unhandled-throws)   ; an element with no handlers fails the test
+;; one-at-a-time: with-redefs works on every thread, so these tests wait for each other
+;; unhandled-throws: an element with no handlers fails the test
+(use-fixtures :each one-at-a-time unhandled-throws)
 
 (defn- users-page [user]
   (with-redefs [web.admin/fetch-users (fn [_ _] {:success [{:_id "1" :username "amod" :ismoderator true}

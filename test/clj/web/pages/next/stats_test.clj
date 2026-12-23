@@ -1,13 +1,13 @@
-(ns ^:eftest/synchronized web.pages.next.stats-test
+(ns web.pages.next.stats-test
   (:require
    [clojure.test :refer [deftest is use-fixtures]]
    [game.test-framework]
    [web.pages.next.html :as html]
    [web.pages.next.stats :as next-stats]
-   [web.pages.next.test-helpers :refer [unhandled-throws]]
+   [web.pages.next.test-helpers :refer [one-at-a-time unhandled-throws]]
    [web.stats :as stats]))
 
-(use-fixtures :each unhandled-throws)
+(use-fixtures :each one-at-a-time unhandled-throws)
 
 (def ^:private game
   {:gameid "g1" :title "A game" :room "casual" :format "standard" :winner "corp" :reason "Agenda" :turn 5

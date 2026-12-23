@@ -1,4 +1,4 @@
-(ns ^:eftest/synchronized web.pages.next.account-test
+(ns web.pages.next.account-test
   (:require
    [clojure.string :as str]
    [clojure.test :refer [deftest is use-fixtures]]
@@ -10,9 +10,9 @@
    [web.pages.next.account :as next-account]
    [web.pages.next.html :as html]
    [web.pages.next.routes :as routes]
-   [web.pages.next.test-helpers :refer [unhandled-throws]]))
+   [web.pages.next.test-helpers :refer [one-at-a-time unhandled-throws]]))
 
-(use-fixtures :each unhandled-throws)
+(use-fixtures :each one-at-a-time unhandled-throws)
 
 (defn- render [user]
   (with-redefs [auth/email-handler (fn [_] {:status 200 :body {:email "me@example.com"}})

@@ -1,13 +1,15 @@
-(ns ^:eftest/synchronized web.pages.next.status-test
+(ns web.pages.next.status-test
   (:require
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
    [game.test-framework]
    [web.lobby :as lobby]
    [web.pages.next.layout :as layout]
    [web.pages.next.replay :as replay]
    [web.pages.next.status :as status]
-   [web.pages.next.test-helpers :refer [recording-sse]]
+   [web.pages.next.test-helpers :refer [one-at-a-time recording-sse]]
    [web.ws :as ws]))
+
+(use-fixtures :each one-at-a-time)
 
 (deftest every-page-of-a-user-has-the-status-stream
   (let [page #(str (:body (layout/page {:user %2} % identity [:div])))

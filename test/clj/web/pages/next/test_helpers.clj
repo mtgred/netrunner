@@ -11,13 +11,18 @@
                              (throw (ex-info "No /next handlers for element" {:page page :element element})))]
     (f)))
 
+(defn one-at-a-time
+  "A fixture, for tests that replace a function: with-redefs does that for every thread, and test
+  namespaces run in parallel."
+  [f]
+  (locking #'one-at-a-time
+    (f)))
+
 (defn with-news
-  "Calls f with news as the site's news. One call at a time: test namespaces run in parallel, and
-  two with-redefs of one var at once undo each other."
+  "Calls f with news as the site's news."
   [news f]
-  (locking #'data/news
-    (with-redefs [data/news (constantly news)]
-      (f))))
+  (with-redefs [data/news (constantly news)]
+    (f)))
 
 (defn answer
   "The effects that handler answers request with, see ds/respond. data is the request's data, as

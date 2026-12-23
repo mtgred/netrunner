@@ -1,4 +1,4 @@
-(ns ^:eftest/synchronized web.pages.next.lobby-test
+(ns web.pages.next.lobby-test
   (:require
    [cljc.java-time.instant :as inst]
    [game.utils :refer [server-card]]
@@ -8,9 +8,9 @@
    [web.pages.next.html :as html]
    [views.new-game]
    [web.pages.next.lobby :as lobby]
-   [web.pages.next.test-helpers :refer [unhandled-throws]]))
+   [web.pages.next.test-helpers :refer [one-at-a-time unhandled-throws]]))
 
-(use-fixtures :each unhandled-throws)
+(use-fixtures :each one-at-a-time unhandled-throws)
 
 (defn- user [username & {:as more}]
   (merge {:_id username :username username :options {}} more))

@@ -1,4 +1,4 @@
-(ns ^:eftest/synchronized web.pages.next.deckbuilder-test
+(ns web.pages.next.deckbuilder-test
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [game.test-framework]
@@ -6,9 +6,9 @@
    [jinteki.settings :as settings]
    [web.pages.next.deckbuilder :as deckbuilder]
    [web.pages.next.html :as html]
-   [web.pages.next.test-helpers :refer [unhandled-throws]]))
+   [web.pages.next.test-helpers :refer [one-at-a-time unhandled-throws]]))
 
-(use-fixtures :each unhandled-throws)
+(use-fixtures :each one-at-a-time unhandled-throws)
 
 (def ^:private corp-deck
   (decklist/process-cards-in-deck

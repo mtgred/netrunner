@@ -1,9 +1,12 @@
 (ns web.pages.next.routes-test
   (:require
-   [clojure.test :refer [deftest is]]
+   [clojure.test :refer [deftest is use-fixtures]]
    [jinteki.i18n :as i18n]
    [reitit.ring :as ring]
-   [web.pages.next.routes :as routes]))
+   [web.pages.next.routes :as routes]
+   [web.pages.next.test-helpers :refer [one-at-a-time]]))
+
+(use-fixtures :each one-at-a-time)
 
 (deftest pages-are-in-the-users-language
   (i18n/load-dictionary! "public/i18n")

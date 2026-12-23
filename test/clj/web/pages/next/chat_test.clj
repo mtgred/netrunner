@@ -1,4 +1,4 @@
-(ns ^:eftest/synchronized web.pages.next.chat-test
+(ns web.pages.next.chat-test
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [game.test-framework]
@@ -6,9 +6,9 @@
    [web.pages.next.chat :as next-chat]
    [web.pages.next.html :as html]
    [web.pages.next.prizes :as prizes]
-   [web.pages.next.test-helpers :refer [answer recording-sse unhandled-throws with-news]]))
+   [web.pages.next.test-helpers :refer [answer one-at-a-time recording-sse unhandled-throws with-news]]))
 
-(use-fixtures :each unhandled-throws)
+(use-fixtures :each one-at-a-time unhandled-throws)
 
 (def ^:private messages
   [{:_id "m1" :username "other" :emailhash "x" :pronouns "they" :msg "playing Hedge Fund" :channel "general"

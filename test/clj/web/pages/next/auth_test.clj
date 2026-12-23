@@ -1,9 +1,12 @@
 (ns web.pages.next.auth-test
   (:require
-   [clojure.test :refer [deftest is]]
+   [clojure.test :refer [deftest is use-fixtures]]
    [web.auth :as auth]
    [web.pages.next.auth :as sut]
+   [web.pages.next.test-helpers :refer [one-at-a-time]]
    [web.utils :refer [response]]))
+
+(use-fixtures :each one-at-a-time)
 
 (deftest session-cookie-is-for-the-whole-site
   (with-redefs [auth/login-handler (fn [_] (assoc (response 200 {:message "ok"}) :cookies {"session" {:value "token"}}))]

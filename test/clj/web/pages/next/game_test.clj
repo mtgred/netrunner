@@ -12,12 +12,12 @@
    [web.pages.next.game :as game]
    [web.pages.next.html :as html]
    [web.pages.next.replay :as replay]
-   [web.pages.next.test-helpers :refer [recording-sse unhandled-throws]]
+   [web.pages.next.test-helpers :refer [one-at-a-time recording-sse unhandled-throws]]
    [web.game :refer [update-and-send-diffs!]]
    [web.stats :as stats]
    [web.ws :as ws]))
 
-(use-fixtures :each unhandled-throws)
+(use-fixtures :each one-at-a-time unhandled-throws)
 
 (def ^:private players
   {:corp {:hand ["Ice Wall" "Enigma" "PAD Campaign" "Hostile Takeover"] :deck [(tf/qty "Hedge Fund" 5)] :credits 20}
