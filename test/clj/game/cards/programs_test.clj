@@ -4133,6 +4133,41 @@
                   (purge state :corp))
         "Corp purges and trashes 2 random cards from HQ and Heliamphora")))
 
+(deftest heliamphora-host-an-agenda-accessed-in-archives
+  ;; Declining the breach host prompt, then hosting an agenda when it is
+  ;; accessed in Archives. The access handler used to read the event
+  ;; context as the card: every access offered the face-down prompt, and
+  ;; Yes threw.
+  (do-game
+    (new-game {:corp {:hand ["Hedge Fund"]
+                      :discard ["Hostile Takeover"]}
+               :runner {:hand ["Heliamphora"]}})
+    (take-credits state :corp)
+    (play-from-hand state :runner "Heliamphora")
+    (run-empty-server state :archives)
+    (is (= "Host a card on this program instead of accessing it?" (:msg (prompt-map :runner))))
+    (click-prompt state :runner "No")
+    (is (= "Host Hostile Takeover on this program instead of accessing it?" (:msg (prompt-map :runner))))
+    (click-prompt state :runner "Yes")
+    (is (= ["Hostile Takeover"] (map :title (:hosted (get-program state 0)))) "Hostile Takeover hosted")
+    (is (zero? (count (:scored (get-runner)))) "Not stolen")))
+
+(deftest heliamphora-host-from-breach-prompt
+  ;; Hosting from the initial breach-server prompt still works and skips access.
+  (do-game
+    (new-game {:corp {:hand ["Hedge Fund"]
+                      :discard ["Hostile Takeover"]}
+               :runner {:hand ["Heliamphora"]}})
+    (take-credits state :corp)
+    (play-from-hand state :runner "Heliamphora")
+    (run-empty-server state :archives)
+    (is (= "Host a card on this program instead of accessing it?" (:msg (prompt-map :runner))))
+    (click-prompt state :runner "Yes")
+    (click-prompt state :runner "Hostile Takeover")
+    (is (= ["Hostile Takeover"] (map :title (:hosted (get-program state 0)))) "Hostile Takeover hosted")
+    (is (zero? (count (:scored (get-runner)))) "Not stolen")
+    (is (no-prompt? state :runner) "No leftover access prompt")))
+
 (deftest houdini-must-use-a-single-stealth-credit-to-pump
   ;; Must use a single stealth credit to pump
   (do-game (new-game {:runner {:deck ["Houdini" "Cloak"]}})
