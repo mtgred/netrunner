@@ -1,7 +1,10 @@
 {:lein true
  :nrepl {:port 39039 :host #shadow/env ["SHADOW_NREPL_HOST" "127.0.0.1"]}
  :builds
- {:app {:target :browser
+ {:test {:target :node-test
+         :output-to "out/test.js"
+         :autorun true}
+  :app {:target :browser
         :output-dir "resources/public/js"
         :devtools {:watch-dir "resources/public/css"
                    :watch-path "/css"

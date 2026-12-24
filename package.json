@@ -10,15 +10,20 @@
 		"release": "npm run css:release && npm run cljs:release"
 	},
 	"devDependencies": {
+		"@testing-library/react": "^16.3.3",
+		"global-jsdom": "29.0.0",
+		"jsdom": "29.1.1",
 		"shadow-cljs": "^2.28.21",
+		"source-map-support": "^0.5.21",
 		"stylus": "^0.55.0"
 	},
 	"dependencies": {
+		"@babashka/fs": "^0.5.34",
 		"@fluent/bundle": "^0.18.0",
 		"@js-joda/core": "3.2.0",
 		"@js-joda/locale_en-us": "^4.4.0",
 		"howler": "^2.2.3",
-		"react": "^17.0.2",
-		"react-dom": "^17.0.2"
+		"react": "^19.2.3",
+		"react-dom": "^19.2.3"
 	}
 }

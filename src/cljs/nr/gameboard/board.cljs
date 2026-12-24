@@ -37,9 +37,9 @@
    [nr.sounds :refer [update-audio]]
    [jinteki.i18n :refer [tr tr-data tr-game-prompt tr-side tr-element tr-span]]
    [nr.utils :refer [banned-span card-colors-class card-colors-custom-style
-                     checkbox-button cond-button get-image-path
-                     image-or-face map-longest precon-decklist-links
-                     render-icons render-message]]
+                     checkbox-button cond-button get-image-path image-or-face
+                     map-longest precon-decklist-links render-icons
+                     render-message]]
    [nr.ws :as ws]
    [reagent.core :as r]))
 
@@ -795,7 +795,7 @@
            [:img.card.bg {:src url :alt title
                           :onLoad #(-> % .-target js/$ .show)
                           :onError #(-> % .-target js/$ .hide)}]]))
-      [:span.cardname (tr-data :title (get @all-cards (:title card)))]
+      [:span.cardname {:data-testid "card-name"} (tr-data :title (get @all-cards (:title card)))]
       [:div.counters
        (when counter
          (doall
@@ -913,13 +913,13 @@
     msg (send-command "system-msg" {:msg msg}))
   (.stopPropagation event))
 
-(defn label [cursor opts]
-  (let [fn (or (:fn opts) count)
+(r/defc label [cursor opts]
+  (let [f (or (:fn opts) count)
         classes (str (when (pos? (count cursor)) "darkbg ")
                      (:classes opts))]
-    [:div.header {:class classes}
+    [:div.header {:class (s/trim classes)}
      (if (:tr-vec opts) [tr-span (:tr-vec opts) (:tr-params opts)] (:name opts))
-     (when-not (:hide-cursor opts) (str " (" (fn cursor) ")"))]))
+     (when-not (:hide-cursor opts) (str " (" (f cursor) ")"))]))
 
 (defn- this-user?
   [user]
@@ -1173,33 +1173,35 @@
                         @cards))
          [label @cards {:tr-vec tr-vec}]]))))
 
-(defn scored-view [scored agenda-point agenda-point-req me?]
+(r/defc scored-view [scored agenda-point agenda-point-req me?]
   (let [size (count @scored)
-        ctrl (if me? stat-controls (fn [key content] content))
+        ctrl (if me? stat-controls (fn [_ content] content))
+        points @agenda-point
         point-req @agenda-point-req]
     [:div.panel.blue-shade.scored.squeeze
-     (doall
+     {:data-testid "score-area"}
+     [:<>
        (map-indexed (fn [i card]
                       [:div.card-wrapper {:key i
                                           :style {:left (when (> size 1) (* (/ 128 (dec size)) i))}}
-                       [:div [card-view card]]])
-                    @scored))
+                       [card-view card]])
+                    @scored)]
      [label @scored {:tr-vec [:game_scored-area "Scored Area"]}]
      [:div.stats-area
       (ctrl :agenda-point (if (= 7 point-req)
-                            [tr-element :div [:game_agenda-count] {:agenda-point @agenda-point}]
-                            [tr-element :div [:game_agenda-count-with-req] {:agenda-point @agenda-point
+                            [tr-element :div [:game_agenda-count] {:agenda-point points}]
+                            [tr-element :div [:game_agenda-count-with-req] {:agenda-point points
                                                                             :agenda-point-req point-req}]))]]))
 
 
-(defn run-arrow [run]
+(r/defc run-arrow [run]
   (let [phase (:phase run)
         klass (cond
                 (= :movement phase) "movement"
                 (= :approach-ice phase) "approach"
                 (= :encounter-ice phase) "encounter"
                 :else "")]
-    [:div.run-arrow [:div {:class klass}]]))
+    [:div.run-arrow {:data-testid "run-arrow" :class klass}]))
 
 (defn server-view [{:keys [key server central-view run]} opts]
   (let [content (:content server)
@@ -1351,7 +1353,7 @@
   (let [hosted (map ghost-card (:hosted card))]
     (assoc card :ghost true :hosted hosted)))
 
-(defn- find-hosted-programs
+(defn find-hosted-programs
   "finds all programs hosted on ice, and makes them have the 'ghost' key"
   [servers]
   (let [servers (concat [(:archives @servers) (:rd @servers) (:hq @servers)] (map second (get-remotes @servers)))
@@ -1360,13 +1362,13 @@
         hosted-programs (filter program? hosted)]
     (map ghost-card hosted-programs)))
 
-(defn board-view-runner [player-side identity deck deck-count hand hand-count discard rig run servers]
+(defn board-view-runner [player-side id deck deck-count hand hand-count discard rig run servers]
   (let [is-me (= player-side :runner)
         hand-count-number (if (nil? @hand-count) (count @hand) @hand-count)
         centrals [:div.runner-centrals
                   [discard-view-runner player-side discard]
-                  [deck-view :runner player-side identity deck deck-count]
-                  [identity-view :runner identity hand-count-number]]
+                  [deck-view :runner player-side id deck deck-count]
+                  [identity-view :runner id hand-count-number]]
         runner-f (if (and (not is-me)
                           (= "irl" (get-in @app-state [:options :runner-board-order])))
                    reverse

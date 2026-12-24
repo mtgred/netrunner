@@ -9,7 +9,7 @@
    [nr.zoom :as zoom]
    [reagent-modals.modals :as reagent-modals]
    [reagent.core :as r]
-   [reagent.dom :as rdom]
+   [reagent.dom.client :as rdomc]
    [time-literals.data-readers]
    [time-literals.read-write]))
 
@@ -47,8 +47,10 @@
    [reagent-modals/modal-window]
    [pages]])
 
+(defonce root (delay (rdomc/create-root (.getElementById js/document "main-content"))))
+
 (defn mount []
-  (rdom/render [main-window] (.getElementById js/document "main-content")))
+  (rdomc/render @root [main-window]))
 
 (defn init! []
   (routes/init-routes!)

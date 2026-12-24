@@ -1,6 +1,7 @@
 (ns nr.ajax
   (:require [cljs.core.async :refer [chan put!] :as async]
             [goog.net.XhrIo :as xhr]
+            ["global-jsdom/register"]
             [goog.json :as json]))
 
 (def ?csrf-token

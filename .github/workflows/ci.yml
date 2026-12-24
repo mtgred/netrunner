@@ -87,6 +87,11 @@ jobs:
      - name: Compile clojurescript with shadow-cljs
        run: npm run cljs:release
 
+     - name: Run tests
+       run: |
+         npx shadow-cljs compile test
+         node --require global-jsdom/register out/test.js
+
   clojure-tests:
     name: 'Run jnet tests'
     runs-on: ubuntu-latest
