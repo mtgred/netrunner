@@ -4950,7 +4950,7 @@
     (run-on state "HQ")
     (let [q (get-in @state [:runner :identity])
           iwall (get-ice state :hq 0)
-          qmsg "break 1 Barrier subroutine"]
+          qmsg "break 1 subroutine"]
       (rez state :corp iwall)
       (run-continue state)
       (card-ability state :runner q 0)

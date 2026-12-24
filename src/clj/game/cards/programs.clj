@@ -31,7 +31,7 @@
    [game.core.identities :refer [disable-card enable-card]]
    [game.core.ice :refer [add-sub all-subs-broken-by-card? all-subs-broken?
                           any-subs-broken-by-card? auto-icebreaker break-sub break-subs-event-context
-                          break-subroutine! break-subroutines-msg breaker-strength-bonus dont-resolve-subroutine!
+                          break-subroutine! break-subroutines-msg-old breaker-strength-bonus dont-resolve-subroutine!
                           get-strength ice-strength pump pump-ice set-current-ice strength-pump
                           unbroken-subroutines-choice update-all-icebreakers update-breaker-strength]]
    [game.core.initializing :refer [ability-init card-init subroutines-init]]
@@ -1614,7 +1614,7 @@
                                               first)
                                   broken-subs (->> (:subroutines current-ice)
                                                    (remove #(= (:index %) (:index target))))]
-                              (break-subroutines-msg current-ice broken-subs card)))
+                              (break-subroutines-msg-old current-ice broken-subs card nil)))
                   :async true
                   :effect (effect (let [selected (:idx (first targets))
                                      subs-to-break (remove #(= (:index %) selected) (:subroutines current-ice))]

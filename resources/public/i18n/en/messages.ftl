@@ -501,6 +501,10 @@ payment-click = spends {$value ->
     [one] {-click}
     *[other] {$value} {-click}
 }
+payment-lose-click = loses {$value ->
+    [one] {-click}
+    *[other] {$value} {-click}
+}
 payment-credit = pays {$value} {-credit}
 payment-x-credit = pays {$value} {-credit}
 payment-credit-pool = pays {$value} {-credit} from [their] {-credit-pool}
@@ -888,10 +892,12 @@ msg_trash-cards = {$username} trashes {$count ->
 msg_derez-card = {$username} derezzes {$card-str}.
 msg_derez-cards = {$username} derezzes {$card-strs}.
 
+msg_rfg-card = {$username} removes {$card-str} from the game.
 msg_rfg-n-cards-from-stack = {$username} removes {$count ->
     [one] the top 1 card of {-stack} from the game.
     *[other] the top {$count} cards of {-stack} from the game.
 }
+msg_rfg-instead-of-trash-card = {$username} removes {$title} from the game instead of trashing it.
 
 ## Runs
 
@@ -918,6 +924,33 @@ msg_steal-agenda = {$username} steals {$title} and gains {$value ->
     [one] 1 agenda point.
     *[other] {$value} agenda points.
 }
+
+## Ice
+
+msg_increase-strength = {$username} increases the strength of {$title} to {$value}.
+msg_pay-increase-strength = {$username} {$payment} to increase the strength of {$title} to {$value}.
+msg_match-and-break-subroutines = {$username} increases the strength of {$title} to {$value} and breaks all {$count} unbroken subroutines on {$title2}.
+msg_pay-match-and-break-subroutines = {$username} {$payment} to increase the strength of {$title} to {$value} and break all {$count} unbroken subroutines on {$title2}.
+msg_resolve-subroutines = {$username} resolves {$count ->
+    [one] 1 unbroken subroutine
+    *[other] {$count} unbroken subroutines
+} on {$title} ({$subroutines}).
+msg_break-subroutines = {$username} uses {$title} to break {$count ->
+    [one] 1 subroutine
+    *[other] {$count} subroutines
+} on {$title2} ({$subroutines}).
+msg_pay-break-subroutines = {$username} {$payment} to use {$title} to break {$count ->
+    [one] 1 subroutine
+    *[other] {$count} subroutines
+} on {$title2} ({$subroutines}).
+msg_break-unbroken-subroutines = {$username} uses {$title} to break all {$count ->
+    [one] 1 unbroken subroutine
+    *[other] {$count} unbroken subroutines
+} on {$title2}.
+msg_pay-break-unbroken-subroutines = {$username} {$payment} to use {$title} to break all {$count ->
+    [one] 1 unbroken subroutine
+    *[other] {$count} unbroken subroutines
+} on {$title2}.
 
 ## Scoring
 

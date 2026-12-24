@@ -165,7 +165,7 @@
    :req (req (same-card? card (:card context))
                   (not (get-in card [:special :skipped-loading]))
                   (not (pos? (get-counters card counter-type))))
-   :effect (effect (system-msg state side (str "removes " (:title card) " from the game"))
+   :effect (effect (system-msg state side {:msg/type :msg_rfg-card :msg/card-str card})
                    (move state side card :rfg))})
 
 (defn trash-on-empty
@@ -176,7 +176,7 @@
                   (not (get-in card [:special :skipped-loading]))
                   (not (pos? (get-counters card counter-type))))
    :async true
-   :effect (effect (system-msg state side (str "trashes " (:title card)))
+   :effect (effect (system-msg state side {:msg/type :msg_trash-card :msg/card-str card})
                    (trash state side eid card {:unpreventable true :source-card card}))})
 
 (defn pick-tiered-sfx

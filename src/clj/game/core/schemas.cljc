@@ -468,7 +468,9 @@
 (def $seen [:seen [:sequential {:gen/min 1} [:or Card RawCard]]])
 (def $server [:server server])
 (def $server-n [:server-n non-neg-int])
+(def $subroutines [:subroutines [:sequential :string]])
 (def $title [:title [:or title Card RawCard]])
+(def $title2 [:title2 [:or title Card RawCard]])
 (def $titles [:titles [:sequential {:gen/min 1} [:or title Card RawCard]]])
 (def $top-count [:top-count non-neg-int])
 (def $turn [:turn non-neg-int])
@@ -800,6 +802,7 @@
   kw)
 
 (register-payment :payment-click $value)
+(register-payment :payment-lose-click $value)
 (register-payment :payment-credit $value)
 (register-payment :payment-x-credit $value)
 (register-payment :payment-credit-pool $value)
@@ -900,6 +903,16 @@
 (register-msg :msg_score-agenda $username $title $value)
 (register-msg :msg_pay-score-agenda)
 
+(register-msg :msg_increase-strength $username $title $value)
+(register-msg :msg_pay-increase-strength)
+(register-msg :msg_match-and-break-subroutines $username $title $value $title2)
+(register-msg :msg_pay-match-and-break-subroutines)
+(register-msg :msg_resolve-subroutines $username $title $count $subroutines)
+(register-msg :msg_break-subroutines $username $title $count $title2 $subroutines)
+(register-msg :msg_pay-break-subroutines)
+(register-msg :msg_break-unbroken-subroutines $username $title $count $title2)
+(register-msg :msg_pay-break-unbroken-subroutines)
+
 (register-msg :msg_trash-damage $username $titles $damage)
 
 (register-msg :msg_increase-trace-strength $username $payment $value)
@@ -935,7 +948,9 @@
 
 (register-msg :msg_derez-card $username $card-str)
 (register-msg :msg_derez-cards $username $card-strs)
+(register-msg :msg_rfg-card $username $card-str)
 (register-msg :msg_rfg-n-cards-from-stack $username $count $card-strs)
+(register-msg :msg_rfg-instead-of-trash-card $username $title)
 
 (register-msg :waiting-corp-default)
 (register-msg :waiting-runner-default)

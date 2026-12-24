@@ -207,6 +207,13 @@
        (mapv get-card-title)
        (str/join (tr :join-list))))
 
+;; TODO Currently takes string but will have to be translated later.
+(defn join-subroutines
+  [ms]
+  (->> ms
+       (mapv #(str "\"[subroutine] " % "\""))
+       (str/join (tr :join-list))))
+
 (defonce server-names (atom {}))
 (reset! server-names {})
 
@@ -258,6 +265,7 @@
   [ms]
   (when-let [ms (seq ms)]
     (->> ms
+         (mapv #(if (:payment/titles %) (update % :payment/titles join-list) %))
          (mapv format-payment-msg)
          (join-with-and))))
 
@@ -271,7 +279,9 @@
                               :effect/card-str :effect/card-strs
                               :msg/card-str :msg/card-strs} k) nil
                            (#{:effect/server :msg/server} k) (format-server-name v)
-                           (#{:effect/title :msg/title} k) (get-card-title v)
+                           (#{:effect/subroutines :msg/subroutines} k) (join-subroutines v)
+                           (#{:effect/title :effet/title2
+                              :msg/title :msg/title2} k) (get-card-title v)
                            (#{:msg/damage :effect/damage} k) (format-damage-name v)
                            (sequential? v) (join-list v)
                            :else v)))
@@ -415,6 +425,15 @@
     (cond-> {:msg/effect-msgs effect-msgs}
       payments (assoc :msg/payments payments)
       (not-empty args) (merge args))))
+
+(defn ->maybe-pay-msg
+  [type payments args]
+  (let [payment-present (not (empty? payments))
+        type {:msg/type (if payment-present
+                          (keyword (str "msg_pay-" (subs (name type) 4)))
+                          type)}
+        payments (when payment-present {:msg/payments (vals payments)})]
+    (->effect-msg (merge type payments args))))
 
 (defn replace-cards
   [m]
