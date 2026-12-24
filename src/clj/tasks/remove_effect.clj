@@ -7,17 +7,22 @@
 
 (def cutlery
   (-> "
-(defcard 
-  {:abilities [{:action true
-                :req (req (and
-                           1
-                                  2
-                                  3))
-                :cost [(->c :click 1)]
-                :effect (effect (move :corp card :deck nil)
-                                (shuffle! :corp :deck)
-                                (update-all-agenda-points))}]
-   :flags {:has-abilities-when-stolen true}})
+(defn command-rezall
+  [state side]
+  (resolve-ability
+    state side
+    {:optional
+     {:prompt \"Rez all cards and turn cards in archives faceup?\"
+      :waiting-prompt true
+      :yes-ability {:async true
+                    :effect (effect (swap! state update-in [:corp :discard] #(map (fn [c] (assoc c :seen true)) %))
+                                 (wait-for
+                                   (rez-all state side (remove rezzed? (all-installed state side)))
+                                   (continue-ability
+                                     state side
+                                     (rez-all-turn-agendas-faceup (all-installed state side))
+                                     card nil)))}}}
+    (make-card {:title \"/rez-all command\"}) nil))
 "
       (z/of-string)
       (z/up)))
@@ -89,9 +94,35 @@
               (z/splice)))))
     zloc))
 
+(defn wait-for-node? [zloc]
+  (and (z/list? zloc)
+    (some-> (first (n/children (z/node zloc))) n/symbol-node?)
+    (-> zloc z/down z/sexpr name (= "wait-for"))))
+
+(defn update-wait-for [zloc]
+  (let [p' (fn [zloc]
+             (when zloc
+               (let [node (z/node zloc)]
+                 (or (and (n/symbol-node? node)
+                       (str/includes? (n/string node) "eid"))
+                   (and (= :list (n/tag node))
+                     (str/includes? (n/string (first (n/children node))) "make-eid"))))))
+        p? (fn [zloc]
+             (cond
+               (z/vector? zloc) (z/find (z/down (z/next (z/down zloc))) p')
+               (z/list? zloc) (p' (z/down zloc))))
+        zloc (-> zloc z/down z/right)]
+    (when-not (z/find-depth-first (z/subzip zloc) p?)
+      (let [zloc (if (z/vector? zloc)
+                   (z/down (z/right (z/down zloc)))
+                   (z/down zloc))]
+        (-> zloc
+          (z/right)
+          (z/right)
+          (z/insert-right (n/coerce '(make-eid state eid))))))))
+
 (defn rewrite-file [zloc]
-  ; (z/prewalk zloc effect-zloc? update-call)
-  (z/prewalk zloc z/map? update-req-fn))
+  (z/prewalk zloc wait-for-node? update-wait-for))
 
 (comment
   (-> cutlery

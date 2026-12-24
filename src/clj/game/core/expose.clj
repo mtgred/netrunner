@@ -22,7 +22,7 @@
             ;; if it gets rezzed by blackguard or something, the effect shouldn't fizzle
             (register-pending-event state :expose t (assoc ability :condition :installed))))
         (queue-event state :expose {:cards targets})
-        (wait-for (checkpoint state side {:duration :expose})
+        (wait-for (checkpoint state side (make-eid state eid) {:duration :expose})
                   (complete-with-result state side eid {:cards targets})))))
 
 (defn expose
@@ -36,5 +36,5 @@
                           targets)]
      (if (empty? targets)
        (effect-completed state side eid) ;; cannot expose faceup cards
-       (wait-for (resolve-expose-prevention state side targets args)
+       (wait-for (resolve-expose-prevention state side (make-eid state eid) targets args)
                  (resolve-expose state side eid (:remaining async-result) args))))))

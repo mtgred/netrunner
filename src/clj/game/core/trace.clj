@@ -41,12 +41,11 @@
                                                                corp-strength))))
               (clear-wait-prompt state player)
               (let [successful (> corp-strength runner-strength)
-                    which-ability (assoc (if successful
-                                           (:successful trace)
-                                           (:unsuccessful trace))
-                                         :eid (make-eid state))]
+                    which-ability (if successful
+                                    (:successful trace)
+                                    (:unsuccessful trace))]
                 (system-say state player (str "The trace was " (when-not successful "un") "successful."))
-                (wait-for (trigger-event-simult state :corp (if successful :successful-trace :unsuccessful-trace)
+                (wait-for (trigger-event-simult state :corp (make-eid state eid) (if successful :successful-trace :unsuccessful-trace)
                                                 nil ;; No special functions
                                                 (assoc trigger-trace
                                                        :corp-strength corp-strength
@@ -58,7 +57,7 @@
                                                        :runner-spent (if (corp-start? trace)
                                                                        boost
                                                                        (- strength link))))
-                          (wait-for (resolve-ability state :corp (:eid which-ability) which-ability
+                          (wait-for (resolve-ability state :corp (make-eid state eid) which-ability
                                                      card [corp-strength runner-strength])
                                     (if-let [kicker (:kicker trace)]
                                       (if (>= corp-strength (:kicker-min trace))
@@ -142,7 +141,7 @@
   ([state side card trace] (init-trace state side (make-eid state {:source-type :trace}) card trace))
   ([state side eid card {:keys [base] :as trace}]
    (reset-trace-modifications state)
-   (wait-for (trigger-event-sync state :corp :initialize-trace nil)
+   (wait-for (trigger-event-sync state :corp (make-eid state eid) :initialize-trace nil)
              (let [force-base (get-in @state [:trace :force-base])
                    force-link (first (get-effects state :corp :trace-force-link card [eid]))
                    base (cond force-base force-base

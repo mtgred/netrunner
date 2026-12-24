@@ -87,9 +87,9 @@
       (if (:action ability)
         (let [stripped-card (select-keys card [:cid :type :title])]
           (wait-for
-            (trigger-event-simult state side :action-played nil {:ability-idx ability-idx :card stripped-card})
+            (trigger-event-simult state side (make-eid state eid) :action-played nil {:ability-idx ability-idx :card stripped-card})
             (wait-for
-              (resolve-ability state side ability card targets)
+              (resolve-ability state side (make-eid state eid) ability card targets)
               (trigger-event-simult state side eid :action-resolved nil {:ability-idx ability-idx :card stripped-card}))))
         (resolve-ability state side eid ability card targets)))))
 
@@ -265,7 +265,7 @@
   [state side {:keys [choice eid] :as args}]
   (let [prompt (or (first-prompt-by-eid state side eid)
                    (first (get-in @state [side :prompt])))
-        prompt-eid eid
+        prompt-eid (:eid prompt)
         effect (:effect prompt)
         card (get-card state (:card prompt))
         choices (:choices prompt)]
@@ -277,7 +277,7 @@
           (:number choices))
       (if (number? choice)
         (do (remove-from-prompt-queue state side prompt)
-            (let [eid (make-eid state (:eid prompt))]
+            (let [eid (make-eid state prompt-eid)]
               (wait-for (maybe-pay state side eid card choices choice)
                         (when (:counter choices)
                           ;; :Counter prompts deduct counters from the card
@@ -415,7 +415,7 @@
                      on-break-subs (when ice (:on-break-subs (card-def current-ice)))
                      event-args (when on-break-subs
                                   {:card-abilities (ability-as-handler ice on-break-subs)})]
-                 (wait-for (trigger-event-simult state side :subroutines-broken event-args (break-subs-event-context state ice subs-to-break card))
+                 (wait-for (trigger-event-simult state side (make-eid state eid) :subroutines-broken event-args (break-subs-event-context state ice subs-to-break card))
                            (if (empty? sub-groups-to-break)
                              (effect-completed state side eid)
                              (continue-ability state side (play-heap-breaker-auto-pump-and-break-impl state side sub-groups-to-break current-ice) card nil))))))})
@@ -474,7 +474,7 @@
                       sub-groups-to-break (if (and (number? subs-broken-at-once) (pos? subs-broken-at-once))
                                         (partition subs-broken-at-once subs-broken-at-once nil (remove :broken (:subroutines current-ice)))
                                         [(remove :broken (:subroutines current-ice))])]
-                  (wait-for (resolve-ability state side (play-heap-breaker-auto-pump-and-break-impl state side sub-groups-to-break current-ice) card nil)
+                  (wait-for (resolve-ability state side (make-eid state eid) (play-heap-breaker-auto-pump-and-break-impl state side sub-groups-to-break current-ice) card nil)
                             (system-msg state side
                                         (str (build-spend-msg payment-str "increase")
                                              "the strength of " (:title card)
@@ -497,7 +497,7 @@
                (wait-for
                  (resolve-ability state side (make-eid state payment-eid)
                                   (:additional-ability break-ability) (get-card state card) nil)
-                 (wait-for (trigger-event-simult state side :subroutines-broken event-args (break-subs-event-context state ice subs-to-break card))
+                 (wait-for (trigger-event-simult state side (make-eid state eid) :subroutines-broken event-args (break-subs-event-context state ice subs-to-break card))
                            (if (empty? sub-groups-to-break)
                              (effect-completed state side eid)
                              (continue-ability state side (play-auto-pump-and-break-impl state side payment-eid sub-groups-to-break current-ice break-ability) card nil)))))))})
@@ -574,7 +574,7 @@
                         sub-groups-to-break (if (pos? subs-broken-at-once)
                                               (partition subs-broken-at-once subs-broken-at-once nil (remove :broken (:subroutines current-ice)))
                                               [(remove :broken (:subroutines current-ice))])]
-                    (wait-for (resolve-ability state side (play-auto-pump-and-break-impl state side payment-eid sub-groups-to-break current-ice break-ability) card nil)
+                    (wait-for (resolve-ability state side (make-eid state eid) (play-auto-pump-and-break-impl state side payment-eid sub-groups-to-break current-ice break-ability) card nil)
                               (system-msg state side
                                           (if (pos? times-pump)
                                             (str (build-spend-msg payment-str "increase")
@@ -739,7 +739,7 @@
                                                              :msg/card-str card}))
                        (update-advancement-requirement state card)
                        (wait-for
-                         (add-prop state side (get-card state card) :advance-counter 1)
+                         (add-prop state side (make-eid state eid) (get-card state card) :advance-counter 1)
                          (play-sfx state side "click-advance")
                          (effect-completed state side eid)))
                    (effect-completed state side eid)))
@@ -755,7 +755,7 @@
         _ (update-all-agenda-points state)
         c (get-card state c)
         points (get-agenda-points c)]
-    (wait-for (trigger-event-simult state side :pre-agenda-scored nil
+    (wait-for (trigger-event-simult state side (make-eid state eid) :pre-agenda-scored nil
                                     {:card c
                                      :scored-card card
                                      :advancement-requirement advancement-requirement

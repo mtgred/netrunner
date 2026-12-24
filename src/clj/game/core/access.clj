@@ -38,7 +38,7 @@
   ([state side eid c] (access-end state side eid c nil))
   ([state side eid c {:keys [trashed stolen]}]
    ;; Do not trigger :no-trash if card has already been trashed
-   (wait-for (trigger-event-sync state side (when-not trashed :no-trash) {:accessed-card c})
+   (wait-for (trigger-event-sync state side (make-eid state eid) (when-not trashed :no-trash) {:accessed-card c})
              (when (and (not trashed)
                         (not stolen)
                         ;; Don't increment :no-trash-or-steal if accessing a card in Archives
@@ -69,7 +69,7 @@
   "Access a non-agenda. Show a prompt to trash for trashable cards."
   [state side eid c & {:keys [skip-trigger-event]}]
   (wait-for
-    (trigger-event-sync state side (when-not skip-trigger-event :pre-trash) {:accessed-card c})
+    (trigger-event-sync state side (make-eid state eid) (when-not skip-trigger-event :pre-trash) {:accessed-card c})
     (swap! state update-in [:stats :runner :access :cards] (fnil inc 0))
     ;; Don't show the access prompt if:
     (if (or ;; 1) accessing seen cards in Archives
@@ -154,7 +154,7 @@
                                       (system-msg state side (str (:msg async-result) " to trash "
                                                                   (:title card) " from "
                                                                   (name-zone :corp (get-zone card))))
-                                      (wait-for (trash state side card {:accessed true})
+                                      (wait-for (trash state side (make-eid state eid) card {:accessed true})
                                                 (access-end state side eid (first async-result) {:trashed true}))))
 
                           ; Use access ability
@@ -378,9 +378,9 @@
         c (assoc c :was-seen (:seen c) :seen (or (:seen c) (not (in-discard? c))))
         access-effect (access-ability c cdef)]
     (swap! state assoc-in [:runner :register :accessed-cards] true)
-    (wait-for (msg-handle-access state side c title args)
+    (wait-for (msg-handle-access state side (make-eid state eid) c title args)
               (wait-for (trigger-event-simult
-                          state side :access
+                          state side (make-eid state eid) :access
                           {:card-abilities access-effect
                            ; Cancel other access handlers if the card moves zones because of a handler
                            ; or access has been stopped
@@ -445,7 +445,7 @@
            :choices choices
            :effect (effect (if (or (msg-type? target :choice_ok) (msg-type? target :choice_no-action))
                           (refused-access-cost state side eid)
-                          (wait-for (pay state side accessed-card cost)
+                          (wait-for (pay state side (make-eid state eid) accessed-card cost)
                                     (if-let [payment-str (:cost-paid async-result)]
                                       (access-trigger-events state side eid accessed-card title (assoc args :cost-msg payment-str))
                                       (refused-access-cost state side eid)))))})
@@ -487,7 +487,7 @@
                        (second (get-zone card)))]
           (swap! state update-in [:run :cards-accessed zone] (fnil inc 0))))
       ;; First trigger pre-access-card, then move to determining if we can trash or steal.
-      (wait-for (trigger-event-sync state side :pre-access-card {:accessed-card card})
+      (wait-for (trigger-event-sync state side (make-eid state eid) :pre-access-card {:accessed-card card})
                 (access-pay state side eid card title args))))
 
 (defn access-card
@@ -559,7 +559,7 @@
     (when (and (seq available) (must-continue? state already-accessed-fn access-amount args))
       (if (= 1 (count available))
         {:async true
-         :effect (effect (wait-for (access-card state side (first available))
+         :effect (effect (wait-for (access-card state side (make-eid state eid) (first available))
                                 (continue-ability
                                  state side
                                  (access-helper-remote
@@ -572,7 +572,7 @@
          :choices {:card (fn [card] (some #(same-card? card %) available))
                    :all true}
          :async true
-         :effect (effect (wait-for (access-card state side target)
+         :effect (effect (wait-for (access-card state side (make-eid state eid) target)
                                 (continue-ability
                                  state side
                                  (access-helper-remote
@@ -668,7 +668,7 @@
 
         card-from-deck-fn
         (effect
-          (wait-for (access-card state side card-to-access "an unseen card")
+          (wait-for (access-card state side (make-eid state eid) card-to-access "an unseen card")
                     (let [shuffled-during-run (get-in @state [:run :shuffled-during-access :rd])
                           ;; if R&D was shuffled because of the access,
                           ;; the runner "starts over" from the top
@@ -692,7 +692,7 @@
           (let [unrezzed (filter (complement rezzed?) root)]
             (if (= 1 (count unrezzed))
               ;; only one unrezzed upgrade; access it and continue
-              (wait-for (access-card state side (first unrezzed))
+              (wait-for (access-card state side (make-eid state eid) (first unrezzed))
                         (continue-ability
                           state side
                           (access-helper-rd
@@ -707,7 +707,7 @@
                 {:async true
                  :prompt "Choose an upgrade in root of R&D to access"
                  :choices {:card (fn [card] (some #(same-card? card %) unrezzed))}
-                 :effect (effect (wait-for (access-card state side target)
+                 :effect (effect (wait-for (access-card state side (make-eid state eid) target)
                                         (continue-ability
                                           state side
                                           (access-helper-rd
@@ -732,7 +732,7 @@
              (= 1 (count upgrade-buttons)))
         {:async true
          :effect (effect (let [upgrade (first (filter rezzed? root))]
-                        (wait-for (access-card state side upgrade)
+                        (wait-for (access-card state side (make-eid state eid) upgrade)
                                   (continue-ability
                                    state side
                                    (access-helper-rd
@@ -759,7 +759,7 @@
                         ;; accessing a rezzed upgrade
                         :else
                         (let [accessed (some #(when (= (:title %) target) %) root)]
-                          (wait-for (access-card state side accessed)
+                          (wait-for (access-card state side (make-eid state eid) accessed)
                                     (continue-ability
                                       state side
                                       (access-helper-rd
@@ -866,7 +866,7 @@
                   :choices {:card #(and (in-hand? %)
                                         (corp? %)
                                         (not (already-accessed-fn %)))}
-                  :effect (effect (wait-for (access-card state :runner target (:title target))
+                  :effect (effect (wait-for (access-card state :runner (make-eid state eid) target (:title target))
                                          (continue-ability
                                            state :runner
                                            (access-helper-hq
@@ -878,7 +878,7 @@
                   :cancel {:async true
                            :effect (effect (let [accessed (first (drop-while already-accessed-fn (access-cards-from-hq state)))]
                                           (system-msg state side (str "randomly chooses " (:title accessed) " to be accessed"))
-                                          (wait-for (access-card state side accessed (:title accessed))
+                                          (wait-for (access-card state side (make-eid state eid) accessed (:title accessed))
                                                   (continue-ability
                                                     state side
                                                     (access-helper-hq
@@ -890,7 +890,7 @@
                  card nil)
                ;; normal access
                (let [accessed (first (drop-while already-accessed-fn (access-cards-from-hq state)))]
-                 (wait-for (access-card state side accessed (:title accessed))
+                 (wait-for (access-card state side (make-eid state eid) accessed (:title accessed))
                            (continue-ability
                              state side
                              (access-helper-hq
@@ -905,7 +905,7 @@
           (let [unrezzed (filter (complement rezzed?) root)]
             (if (= 1 (count unrezzed))
               ;; only one unrezzed upgrade; access it and continue
-              (wait-for (access-card state side (first unrezzed))
+              (wait-for (access-card state side (make-eid state eid) (first unrezzed))
                         (continue-ability
                           state side
                           (access-helper-hq
@@ -920,7 +920,7 @@
                 {:async true
                  :prompt "Choose an upgrade in root of HQ to access"
                  :choices {:card (fn [card] (some #(same-card? card %) unrezzed))}
-                 :effect (effect (wait-for (access-card state side target)
+                 :effect (effect (wait-for (access-card state side (make-eid state eid) target)
                                         (continue-ability
                                           state side
                                           (access-helper-hq
@@ -936,7 +936,7 @@
         (seq access-first)
         {:async true
          :effect (effect (let [accessed (first access-first)]
-                        (wait-for (access-card state side accessed (:title accessed))
+                        (wait-for (access-card state side (make-eid state eid) accessed (:title accessed))
                                   (continue-ability
                                     state side
                                     (access-helper-hq
@@ -959,7 +959,7 @@
              (= 1 (count upgrade-buttons)))
         {:async true
          :effect (effect (let [upgrade (first (filter rezzed? root))]
-                        (wait-for (access-card state side upgrade)
+                        (wait-for (access-card state side (make-eid state eid) upgrade)
                                   (continue-ability
                                     state side
                                     (access-helper-hq
@@ -986,7 +986,7 @@
                         ;; accessing a rezzed upgrade
                         :else
                         (let [accessed (some #(when (= (:title %) target) %) root)]
-                          (wait-for (access-card state side accessed)
+                          (wait-for (access-card state side (make-eid state eid) accessed)
                                     (continue-ability
                                       state side
                                       (access-helper-hq
@@ -999,7 +999,7 @@
 (defmethod choose-access :hq
   [{:keys [total-mod] :as access-amount} _ {:keys [no-root] :as args}]
   {:async true
-   :effect (effect (wait-for (trigger-event-sync state side :candidates-determined {:breached-server :hq})
+   :effect (effect (wait-for (trigger-event-sync state side (make-eid state eid) :candidates-determined {:breached-server :hq})
                           (let [only-card (get-only-card-to-access state)
                                 max-access (:max-access (:run @state))
                                 total-cards (or (when only-card [only-card])
@@ -1055,7 +1055,7 @@
          limit-reached? (when max-access
                           (<= (+ max-access total-mod) (:chosen access-amount)))]
      (if (and (seq cards) (not limit-reached?))
-       (wait-for (access-card state side (first cards) nil {:no-msg true})
+       (wait-for (access-card state side (make-eid state eid) (first cards) nil {:no-msg true})
                  (let [access-amount {:total-mod (access-bonus-count state side :total)
                                       :chosen (inc chosen)}]
                    (access-inactive-archives-cards state side eid (next cards) access-amount (cons (first cards) accessed-cards))))
@@ -1130,7 +1130,7 @@
                  (let [already-accessed (conj already-accessed (:cid (first unrezzed-card)))
                        access-amount {:total-mod (access-bonus-count state side :total)
                                       :chosen (inc chosen)}]
-                   (wait-for (access-card state side (first unrezzed-card))
+                   (wait-for (access-card state side (make-eid state eid) (first unrezzed-card))
                              (continue-ability
                                state side
                                (access-helper-archives state access-amount already-accessed args)
@@ -1145,7 +1145,7 @@
                     :effect (effect (let [already-accessed (conj already-accessed (:cid target))
                                        access-amount {:total-mod (access-bonus-count state side :total)
                                                       :chosen (inc chosen)}]
-                                   (wait-for (access-card state side target)
+                                   (wait-for (access-card state side (make-eid state eid) target)
                                              (continue-ability
                                                state side
                                                (access-helper-archives state access-amount already-accessed args)
@@ -1157,7 +1157,7 @@
                    already-accessed (conj already-accessed (:cid accessed))
                    access-amount {:total-mod (access-bonus-count state side :total)
                                   :chosen (inc chosen)}]
-               (wait-for (access-card state side accessed)
+               (wait-for (access-card state side (make-eid state eid) accessed)
                          (continue-ability
                            state side
                            (access-helper-archives state access-amount already-accessed args)
@@ -1166,7 +1166,7 @@
         everything-else-fn
         (effect (let [accessed (get-archives-inactive state)]
                (system-msg state side {:msg/type :msg_access-archives})
-               (wait-for (access-inactive-archives-cards state side accessed access-amount)
+               (wait-for (access-inactive-archives-cards state side (make-eid state eid) accessed access-amount)
                          (let [already-accessed (apply conj already-accessed (keep :cid async-result))
                                access-amount {:total-mod (access-bonus-count state side :total)
                                               :chosen (+ chosen (count async-result))}]
@@ -1185,7 +1185,7 @@
              (= 1 (count upgrade-buttons)))
         {:async true
          :effect (effect (let [upgrade (first (filter rezzed? root))]
-                        (wait-for (access-card state side upgrade)
+                        (wait-for (access-card state side (make-eid state eid) upgrade)
                                   (continue-ability
                                    state side
                                    (access-helper-archives
@@ -1198,7 +1198,7 @@
              (= 1 (count faceup-cards-buttons)))
         {:async true
          :effect (effect (let [card (first (faceup-accessible state already-accessed-fn))]
-                        (wait-for (access-card state side card)
+                        (wait-for (access-card state side (make-eid state eid) card)
                                   (continue-ability
                                    state side
                                    (access-helper-archives
@@ -1242,7 +1242,7 @@
                               already-accessed (conj already-accessed (:cid accessed))
                               access-amount {:total-mod (access-bonus-count state side :total)
                                              :chosen (inc chosen)}]
-                          (wait-for (access-card state side accessed)
+                          (wait-for (access-card state side (make-eid state eid) accessed)
                                     (continue-ability
                                      state side
                                      (access-helper-archives state access-amount already-accessed args)
@@ -1381,7 +1381,7 @@
     (when (:run @state)
       (swap! state assoc-in [:run :did-access] true)
       (max-access state n))
-    (wait-for (resolve-ability state side (choose-access access-amount server {:server server}) nil nil)
+    (wait-for (resolve-ability state side (make-eid state eid) (choose-access access-amount server {:server server}) nil nil)
               (unregister-lingering-effects state side :end-of-access)
               (unregister-floating-events state side :end-of-access)
               (effect-completed state side eid))))
@@ -1391,16 +1391,16 @@
   ([state side eid server] (breach-server state side eid server nil))
   ([state side eid server args]
    (system-msg state side {:msg/type :msg_breach-server :msg/server (zone->name server)})
-   (wait-for (trigger-event-simult state side :breach-server nil {:server (first server)})
+   (wait-for (trigger-event-simult state side (make-eid state eid) :breach-server nil {:server (first server)})
              (swap! state assoc :breach {:breach-server (first server) :from-server (first server)})
              (let [args (clean-access-args args)
                    access-amount (num-cards-to-access state side (first server) nil)]
                (wait-for
-                 (turn-archives-faceup state side server)
+                 (turn-archives-faceup state side (make-eid state eid) server)
                  (when (:run @state)
                    (swap! state assoc-in [:run :did-access] true))
-                 (wait-for (resolve-ability state side (choose-access access-amount server (assoc args :server server)) nil nil)
-                           (wait-for (trigger-event-sync state side :end-breach-server (:breach @state))
+                 (wait-for (resolve-ability state side (make-eid state eid) (choose-access access-amount server (assoc args :server server)) nil nil)
+                           (wait-for (trigger-event-sync state side (make-eid state eid) :end-breach-server (:breach @state))
                                      (swap! state assoc :breach nil)
                                      (unregister-lingering-effects state side :end-of-access)
                                      (unregister-floating-events state side :end-of-access)

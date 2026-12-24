@@ -335,7 +335,7 @@
   {:async true
    :interactive (effect true)
    :ability-name (str (or (:ability-name abi) (:title ice)) " encounter")
-   :effect (effect (wait-for (resolve-encounter-prevention state side {:title (str (or (:ability-name abi) (:title ice)) " encounter") :card ice})
+   :effect (effect (wait-for (resolve-encounter-prevention state side (make-eid state eid) {:title (str (or (:ability-name abi) (:title ice)) " encounter") :card ice})
                           (if (pos? (:remaining async-result))
                             (do (register-pending-event state :resolve-ice-encounter-abi ice abi)
                                 (queue-event state :resolve-ice-encounter-abi {:ice ice})
@@ -376,7 +376,7 @@
                 (when-let [c-ice (get-current-ice state)]
                   (when (and (same-card? c-ice ice) (zero? (count (:subroutines c-ice))))
                     (wait-for
-                      (trigger-event-simult state side :subroutines-broken nil (break-subs-event-context state c-ice [] (get-in @state [:runner :basic-action-card])))
+                      (trigger-event-simult state side (make-eid state eid) :subroutines-broken nil (break-subs-event-context state c-ice [] (get-in @state [:runner :basic-action-card])))
                       (when (should-end-encounter? state side ice)
                         (encounter-ends state side eid)))))))))
 
@@ -482,7 +482,7 @@
   [state side eid]
   (set-current-ice state nil)
   (wait-for
-    (trigger-event-simult state side :pre-approach-server nil
+    (trigger-event-simult state side (make-eid state eid) :pre-approach-server nil
                           {:server (first (:server (:run @state)))})
     (system-msg state :runner {:msg/type :msg_approach-server :msg/server (zone->name (:server (:run @state)))})
     (queue-event state :approach-server)
@@ -624,7 +624,7 @@
             ability (:ability chosen)
             card (:card chosen)]
         (system-msg state :runner (str "uses the replacement effect from " (:title card)))
-        (wait-for (resolve-ability state :runner ability card [(select-keys (:run @state) [:server :run-id])])
+        (wait-for (resolve-ability state :runner (make-eid state eid) ability card [(select-keys (:run @state) [:server :run-id])])
                   (handle-end-run state :runner eid)))
       ;; there are multiple handlers or the handler is optional
       (pos? (count titles))
@@ -638,7 +638,7 @@
                             card (:card chosen)]
                         (if chosen
                           (do (system-msg state :runner (str "uses the replacement effect from " (:title card)))
-                              (wait-for (resolve-ability state :runner ability card [(select-keys (:run @state) [:server :run-id])])
+                              (wait-for (resolve-ability state :runner (make-eid state eid) ability card [(select-keys (:run @state) [:server :run-id])])
                                         (handle-end-run state :runner eid)))
                           (do (system-msg state :runner (str "chooses to breach " (zone->name (:server (:run @state))) " instead of use a replacement effect"))
                               (wait-for (breach-server state :runner (make-eid state eid) (get-in @state [:run :server]))
@@ -732,7 +732,7 @@
   ([state side eid card {:keys [unpreventable] :as args}]
    (if (or (:run @state)
            (get-current-encounter state))
-     (wait-for (resolve-end-run-prevention state side (assoc args :card card))
+     (wait-for (resolve-end-run-prevention state side (make-eid state eid) (assoc args :card card))
                (if (pos? (:remaining async-result))
                  (resolve-end-run state side eid)
                  (effect-completed state side eid)))
@@ -752,11 +752,11 @@
          (complete-with-result state side eid false))
      (let [cost (jack-out-cost state side)]
        (if (can-pay? state side eid nil "jack out" cost)
-         (wait-for (pay state :runner nil cost)
+         (wait-for (pay state :runner (make-eid state eid) nil cost)
                    (if-let [payment-str (:msg async-result)]
                      (do (when-not (string/blank? payment-str)
                            (system-msg state :runner (str payment-str " to jack out")))
-                         (wait-for (resolve-jack-out-prevention state side nil)
+                         (wait-for (resolve-jack-out-prevention state side (make-eid state eid) nil)
                                    (if (pos? (:remaining async-result))
                                      (resolve-jack-out state side eid)
                                      (complete-with-result state side eid false))))

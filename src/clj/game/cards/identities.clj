@@ -221,7 +221,7 @@
                                                                 (str "trash the " position "card from R&D"))
                                                               (when (pos? to-draw)
                                                                 (str " and draw " to-draw " cards")))
-                                                    :effect (effect (wait-for (trash state :corp target {:cause-card card :suppress-checkpoint (pos? to-draw)})
+                                                    :effect (effect (wait-for (trash state :corp (make-eid state eid) target {:cause-card card :suppress-checkpoint (pos? to-draw)})
                                                                            (if (pos? to-draw)
                                                                              (draw state side eid to-draw)
                                                                              (effect-completed state side eid))))}
@@ -550,7 +550,7 @@
              :interactive (effect true)
              :msg (msg "do 2 meat damage and give the Runner a tag")
              :async true
-             :effect (effect (wait-for (damage state :corp :meat 2 {:card card :suppress-checkpoint true})
+             :effect (effect (wait-for (damage state :corp (make-eid state eid) :meat 2 {:card card :suppress-checkpoint true})
                                     (gain-tags state :corp eid 1)))}
             {:event :corp-install
              :interactive (effect true)
@@ -692,14 +692,14 @@
                                                        (if (:flipped card)
                                                          (if (pos? (available-mu state))
                                                            (wait-for
-                                                             (draw state :runner 1)
+                                                             (draw state :runner (make-eid state eid) 1)
                                                              (system-msg state side
                                                                          "draws 1 card and flips [their] identity to Dewi Subrotoputri: Pedagogical Dhalang")
                                                              (continue-ability state side flip-effect card targets))
                                                            (effect-completed state side eid))
                                                          (if (zero? (available-mu state))
                                                            (wait-for
-                                                             (gain-credits state :runner 1)
+                                                             (gain-credits state :runner (make-eid state eid) 1)
                                                              (system-msg
                                                                state side
                                                                "gain 1 [Credits] and flips [their] identity to Dewi Subrotoputri: Shadow Guide")
@@ -816,7 +816,7 @@
                 :msg "look at the top 3 cards of R&D"
                 :async true
                 :effect (effect (let [top (take 3 (:deck corp))]
-                               (wait-for (scry state side card side 3)
+                               (wait-for (scry state side (make-eid state eid) card side 3)
                                          (continue-ability
                                            state :corp
                                            {:prompt (->msg-map :prompt_choose-a-card-to-install)
@@ -842,7 +842,7 @@
                           :yes-ability {:async true
                                         :msg "draw 1 card and sabotage 2"
                                         :effect (effect (wait-for
-                                                       (draw state side 1 {:suppress-checkpoint true})
+                                                       (draw state side (make-eid state eid) 1 {:suppress-checkpoint true})
                                                        (continue-ability
                                                          state side
                                                          (sabotage-ability 2)
@@ -881,7 +881,7 @@
                          :msg (msg "trash " (:title accessed-card) " at no cost")
                          :effect (effect (trash state side eid (assoc accessed-card :seen true) {:accessed true}))}
                         card nil)
-                      (wait-for (resolve-ability state side (pick-virus-counters-to-spend play-or-rez) card nil)
+                      (wait-for (resolve-ability state side (make-eid state eid) (pick-virus-counters-to-spend play-or-rez) card nil)
                                 (if-let [msg (:msg async-result)]
                                   (do (system-msg state :runner
                                                   (str "uses " (:title card) " to"
@@ -944,7 +944,7 @@
              :req (req (= :corp side))
              :async true
              :msg "start the game with 10 [Credits] and 1 bad publicity"
-             :effect (effect (wait-for (gain-credits state :corp 5)
+             :effect (effect (wait-for (gain-credits state :corp (make-eid state eid) 5)
                                     (if (zero? (count-bad-pub state))
                                       (gain-bad-publicity state :corp eid 1)
                                       (effect-completed state side eid))))}]})
@@ -1102,7 +1102,7 @@
                                   (continue-ability state :runner {:effect flip-effect} card nil))
                               (and (not (:flipped card))
                                    (:accessed-cards runner-reg))
-                              (wait-for (gain-credits state :runner 2)
+                              (wait-for (gain-credits state :runner (make-eid state eid) 2)
                                         (system-msg state :runner "gains 2 [Credits] and flips [their] identity to Hoshiko Shiro: Mahou Shoujo")
                                         (continue-ability state :runner {:effect flip-effect} card nil))
                               :else
@@ -1111,7 +1111,7 @@
                :automatic :lose-credits
                :req (req (:flipped card))
                :async true
-               :effect (effect (wait-for (draw state :runner 1)
+               :effect (effect (wait-for (draw state :runner (make-eid state eid) 1)
                                       (wait-for (lose-credits state :runner (make-eid state eid) 1)
                                                 (system-msg state :runner (str "uses " (:title card) " to draw 1 card and lose 1 [Credits]"))
                                                 (effect-completed state side eid))))}]
@@ -1328,7 +1328,7 @@
                 :effect (effect (trigger-event state side :searched-stack)
                              (shuffle! state side :deck)
                              (wait-for
-                               (runner-install state side target {:cost-bonus -1
+                               (runner-install state side (make-eid state eid) target {:cost-bonus -1
                                                                   :msg-keys {:display-origin true
                                                                              :include-cost-from-eid eid
                                                                              :install-source card}})
@@ -1466,7 +1466,7 @@
                                           (fn [targets]
                                             (let [context (first targets)]
                                               (is-central? (:server context))))))
-             :effect (effect (wait-for (draw state :runner 2 {:suppress-checkpoint true})
+             :effect (effect (wait-for (draw state :runner (make-eid state eid) 2 {:suppress-checkpoint true})
                                     (gain-tags state :runner eid 1)))}]})
 
 (defcard "Los: Data Hijacker"
@@ -1505,7 +1505,7 @@
                  :once :per-turn
                  :automatic :post-draw-cards
                  :async true
-                 :effect (effect (wait-for (mill state :runner :runner 2)
+                 :effect (effect (wait-for (mill state :runner (make-eid state eid) :runner 2)
                                         (draw state :runner eid 1)))}]
     {:flags {:runner-turn-draw true
              :runner-phase-12 (effect (and (not (:disabled card))
@@ -1685,7 +1685,7 @@
                                                       (in-hand? %))}
                                 :async true
                                 :msg "install a piece of ice from HQ at the innermost position of this server. Runner is now approaching that piece of ice"
-                                :effect (effect (wait-for (corp-install state side target (zone->name (target-server run))
+                                :effect (effect (wait-for (corp-install state side (make-eid state eid) target (zone->name (target-server run))
                                                                      {:ignore-all-cost true
                                                                       :front true})
                                                        (swap! state assoc-in [:run :position] 1)
@@ -1722,7 +1722,7 @@
                                   :waiting-prompt true
                                   :yes-ability {:async true
                                                 :effect (effect (wait-for
-                                                               (reveal-loud state side card {:and-then " and add it to the grip"} top-card)
+                                                               (reveal-loud state side (make-eid state eid) card {:and-then " and add it to the grip"} top-card)
                                                                (move state side top-card :hand)
                                                                (effect-completed state side eid)))}}}
                                 {:prompt {:msg/type :prompt_the-top-card-of-the-stack-is
@@ -1848,7 +1848,7 @@
                               (not (:flipped card)))
                :msg (msg "flip [their] identity to Gemilang Arena: Burning Bright and gain 1 [Credits]")
                :async true
-               :effect (effect (wait-for (gain-credits state side 1)
+               :effect (effect (wait-for (gain-credits state side (make-eid state eid) 1)
                                       (continue-ability state side flip-effect card nil)))}
               {:event :successful-run
                :req (req (or (= :rd (target-server context)) (= :hq (target-server context)))
@@ -1894,21 +1894,21 @@
                                                    (ice? %)
                                                    (in-hand? %))}
                              :async true
-                             :effect (effect (wait-for (corp-install state side target nil {:msg-keys {:install-source card
+                             :effect (effect (wait-for (corp-install state side (make-eid state eid) target nil {:msg-keys {:install-source card
                                                                                                     :display-origin true}})
                                                     (continue-ability state side (when (< n 3) (nd (inc n))) card nil)))})]
     {:events [{:event :pre-first-turn
                :req (req (= side :corp))
                :msg "install up to 3 pieces of ice and draw back up to 5 cards"
                :async true
-               :effect (effect (wait-for (resolve-ability state side (ndhelper 1) card nil)
+               :effect (effect (wait-for (resolve-ability state side (make-eid state eid) (ndhelper 1) card nil)
                                       (update! state side (assoc card :fill-hq true))
                                       (effect-completed state side eid)))}]
      :abilities [{:req (req (:fill-hq card))
                   :label "draw remaining cards"
                   :msg (msg "draw " (quantify (- 5 (count (:hand corp))) "card"))
                   :async true
-                  :effect (effect (wait-for (draw state side (- 5 (count (:hand corp))) {:suppress-event true})
+                  :effect (effect (wait-for (draw state side (make-eid state eid) (- 5 (count (:hand corp))) {:suppress-event true})
                                          (update! state side (dissoc card :fill-hq))
                                          (swap! state assoc :turn-events nil)
                                          (effect-completed state side eid)))}]}))
@@ -2042,7 +2042,7 @@
                                                    :no-warning true}))}
                       card nil)
                     :else
-                    (wait-for (reveal state side inst-target)
+                    (wait-for (reveal state side (make-eid state eid) inst-target)
                               (corp-install state side eid (get-card state inst-target) nil
                                             {:ignore-all-cost true
                                              :no-warning true
@@ -2259,7 +2259,7 @@
              :async true
              :msg (simple-msg [{:effect/type :gain-credits :effect/count 1}
                                {:effect/type :draw-cards :effect/count 1}])
-             :effect (effect (wait-for (draw state :runner 1 {:suppress-checkpoint true})
+             :effect (effect (wait-for (draw state :runner (make-eid state eid) 1 {:suppress-checkpoint true})
                                     (gain-credits state :runner eid 1)))}]})
 
 (defcard "Rielle \"Kit\" Peddler: Transhuman"
@@ -2285,7 +2285,7 @@
 	     :msg "gain 1 [Credits]"
              :async true
              :once :per-turn
-             :effect (effect (wait-for (gain-credits state side 1)
+             :effect (effect (wait-for (gain-credits state side (make-eid state eid) 1)
                                     (if-not (seq (:hand corp))
                                       (effect-completed state side eid)
                                       (continue-ability
@@ -2599,7 +2599,7 @@
                                       (in-hand? target)
                                       (not (operation? target)))}
              :async true
-             :effect (effect (wait-for (reveal-loud state side card nil [target])
+             :effect (effect (wait-for (reveal-loud state side (make-eid state eid) card nil [target])
                                     (corp-install state side eid target nil {:ignore-install-cost true
                                                                              :msg-keys {:install-source card}})))}]
    :abilities [{:label "Gain 2 [Credits]"
@@ -2824,7 +2824,7 @@
                                            :msg "suffer 1 meat damage"
                                            :effect (effect (damage state side eid :meat 1))}])]
                                (wait-for
-                                 (runner-install state side target {:cost-bonus -2
+                                 (runner-install state side (make-eid state eid) target {:cost-bonus -2
                                                                     :msg-keys {:include-cost-from-eid eid
                                                                                :install-source card}})
                                  ;; just incase the install failed for some reason!
@@ -2848,7 +2848,7 @@
                 :change-in-game-state {:req (req (or tagged (seq (:deck runner))))}
                 :effect (effect (if tagged
                                (do (play-sfx state side "vic")
-                                   (wait-for (draw state side 1 {:suppress-checkpoint true})
+                                   (wait-for (draw state side (make-eid state eid) 1 {:suppress-checkpoint true})
                                              (lose-tags state side eid 1)))
                                (do (play-sfx state side "click-card")
                                    (draw state side eid 1))))}]})

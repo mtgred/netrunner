@@ -2,7 +2,7 @@
   (:require
     [game.core.board :refer [get-all-installed]]
     [game.core.card :refer [get-counters]]
-    [game.core.eid :refer [effect-completed]]
+    [game.core.eid :refer [effect-completed make-eid]]
     [game.core.effects :refer [get-effects]]
     [game.core.engine :refer [queue-event checkpoint]]
     [game.core.ice :refer [update-all-ice]]
@@ -12,7 +12,7 @@
 (defn- remove-virus-counters [state side eid [{:keys [card quantity] :as current} & remainder]]
   (if-not current
     (effect-completed state side eid)
-    (wait-for (add-counter state :runner card :virus (- quantity))
+    (wait-for (add-counter state :runner (make-eid state eid) card :virus (- quantity))
               (remove-virus-counters state side eid remainder))))
 
 (defn purge
@@ -36,7 +36,7 @@
                          {:card card :quantity qty}))))
              (vec))]
     (wait-for
-      (remove-virus-counters state side cards-to-purge)
+      (remove-virus-counters state side (make-eid state eid) cards-to-purge)
       ;; (doseq [{:keys [card quantity]} cards-to-purge]
       ;; (add-counter state :runner card :virus (- quantity)))
       (update-all-ice state side)

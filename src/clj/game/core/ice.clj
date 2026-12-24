@@ -227,7 +227,7 @@
                (if prevent
                  (checkpoint state nil eid {:duration :subroutine-currently-resolving})
                  (wait-for
-                   (trigger-event-simult state side :subroutine-fired nil {:sub sub :ice ice})
+                   (trigger-event-simult state side (make-eid state eid) :subroutine-fired nil {:sub sub :ice ice})
                    (when (:run @state)
                      (swap! state update-in [:run :subroutines-fired] (fnil inc 0)))
                    ;; note that the only way a sub should fire without the ice existing is through zato city grid (or maybe nanisivik?)
@@ -582,7 +582,7 @@
                      args)]
      {:async true
       :effect (effect (wait-for
-                     (resolve-ability state side (break-subroutines-impl ice (if (zero? n) (count (:subroutines current-ice)) n) '() args) card nil)
+                     (resolve-ability state side (make-eid state eid) (break-subroutines-impl ice (if (zero? n) (count (:subroutines current-ice)) n) '() args) card nil)
                      (let [broken-subs (:broken-subs async-result)
                            early-exit (:early-exit async-result)
                            total-cost (when (seq broken-subs)
@@ -593,7 +593,7 @@
                                                                 card ice))
                            message (when (seq broken-subs)
                                      (break-subroutines-msg ice broken-subs breaker args))]
-                       (wait-for [payment (pay state side card total-cost)]
+                       (wait-for [payment (pay state side (make-eid state eid) card total-cost)]
                          (if-not payment
                            (effect-completed state side eid)
                            (do (when (not (string/blank? message))
@@ -611,7 +611,7 @@
                                    (set-current-ice state ice))
                                  (if (seq broken-subs)
                                    (wait-for
-                                     (trigger-event-simult state side :subroutines-broken event-args (break-subs-event-context state ice broken-subs breaker))
+                                     (trigger-event-simult state side (make-eid state eid) :subroutines-broken event-args (break-subs-event-context state ice broken-subs breaker))
                                      (let [ice (get-card state ice)
                                            card (get-card state card)]
                                        (if (and ice

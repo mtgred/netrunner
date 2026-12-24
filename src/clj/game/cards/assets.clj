@@ -243,9 +243,9 @@
                   :effect (effect (let [total (min (count (:discard corp))
                                                 (count (:hand corp))
                                                 (get-counters card :advancement))]
-                                 (wait-for (resolve-ability state side (select-hq-cards total) card nil)
+                                 (wait-for (resolve-ability state side (make-eid state eid) (select-hq-cards total) card nil)
                                            (let [hq-cards async-result]
-                                             (wait-for (resolve-ability state side (select-archives-cards total) card nil)
+                                             (wait-for (resolve-ability state side (make-eid state eid) (select-archives-cards total) card nil)
                                                        (let [archives-cards async-result]
                                                          (doseq [[hq-card archives-card] (map vector hq-cards archives-cards)]
                                                            (swap-cards state side hq-card archives-card)))
@@ -298,9 +298,9 @@
                                    :choices {:number (effect (get-counters card :advancement))}
                                    :async true
                                    :effect (effect (wait-for
-                                                  (add-prop state :corp ice :advance-counter target {:placed true})
+                                                  (add-prop state :corp (make-eid state eid) ice :advance-counter target {:placed true})
                                                   (wait-for
-                                                    (add-prop state :corp card :advance-counter (- target) {:placed true})
+                                                    (add-prop state :corp (make-eid state eid) card :advance-counter (- target) {:placed true})
                                                     (system-msg state side (str "uses " (:title card) " to move "
                                                                                 (quantify target "advancement counter")
                                                                                 " to " (card-str state ice)))
@@ -316,7 +316,7 @@
                  :async true
                  :automatic :draw-cards
                  :interactive (effect true)
-                 :effect (effect (wait-for (draw state side 1 {:suppress-checkpoint true})
+                 :effect (effect (wait-for (draw state side (make-eid state eid) 1 {:suppress-checkpoint true})
                                         (take-credits state side eid card :credit 4)))}]
     {:data {:counter {:credit 8}}
      :flags {:drip-economy true}
@@ -345,7 +345,7 @@
   {:events [{:event :successful-trace
              :msg "gain 1 [Credit] and force the Runner to lose 1 [Credit]"
              :async true
-             :effect (effect (wait-for (gain-credits state side 1)
+             :effect (effect (wait-for (gain-credits state side (make-eid state eid) 1)
                                     (lose-credits state :runner eid 1)))}]})
 
 (defcard "B-1001" ;; note -> run restriction added by rules as errata
@@ -365,7 +365,7 @@
          :msg (msg "choose " target)
          :effect (effect (let [named-type target
                             top-card (first (:deck corp))]
-                        (wait-for (resolve-ability state side
+                        (wait-for (resolve-ability state side (make-eid state eid)
                                                    {:async true
                                                     :prompt {:msg/type :prompt_the-top-card-of-rd-is
                                                              :msg/title top-card}
@@ -453,7 +453,7 @@
                  :automatic :pre-gain-credits
                  :interactive (effect true)
                  :async true
-                 :effect (effect (wait-for (gain-credits state side 1)
+                 :effect (effect (wait-for (gain-credits state side (make-eid state eid) 1)
                                         (if (<= (:credit (:corp @state)) 4)
                                           (continue-ability
                                             state side
@@ -480,7 +480,7 @@
                               (system-msg state :corp (str "uses " (:title card) " to do 1 meat damage"
                                                            " and to trash " (:title c)
                                                            " from the top of the stack"))
-                              (wait-for (mill state :corp :runner 1)
+                              (wait-for (mill state :corp (make-eid state eid) :runner 1)
                                         (damage state side eid :meat 1 {:card card}))))}})
 
 (defcard "Broadcast Square"
@@ -507,7 +507,7 @@
                 :yes-ability {:async true
                               :cost [(->c :credit 4)]
                               :msg "give the Runner 1 tag and do 3 net damage"
-                              :effect (effect (wait-for (gain-tags state :corp 1 {:suppress-checkpoint true})
+                              :effect (effect (wait-for (gain-tags state :corp (make-eid state eid) 1 {:suppress-checkpoint true})
                                                      (damage state side eid :net 3 {:card card})))}}}})
 
 (defcard "C.I. Fund"
@@ -518,7 +518,7 @@
                 :once :per-turn
                 :choices {:number (effect (min (:credit corp) 3))}
                 :async true
-                :effect (effect (wait-for (add-counter state side card :credit target nil)
+                :effect (effect (wait-for (add-counter state side (make-eid state eid) card :credit target nil)
                                        (lose-credits state side eid target)))
                 :msg (msg "store " target " [Credit]")}
                {:label "Take all hosted credits"
@@ -576,9 +576,9 @@
            :async true
            :effect (effect
                      (wait-for
-                       (add-prop state :corp card :advance-counter -1)
+                       (add-prop state :corp (make-eid state eid) card :advance-counter -1)
                        (wait-for
-                         (gain-credits state side 4)
+                         (gain-credits state side (make-eid state eid) 4)
                          (draw state side eid 1))))}}}
         queue-ability {:interactive (effect true)
                        :skippable true
@@ -653,7 +653,7 @@
                       :msg (simple-msg {:effect/type :do-meat-damage
                                         :effect/value (get-counters card :advancement)})
                       :effect (effect (wait-for
-                                    (trash state side card {:cause-card card})
+                                    (trash state side (make-eid state eid) card {:cause-card card})
                                     (damage state side eid :meat (get-counters card :advancement) {:card card})))}}}
                    card nil))}]
     {:derezzed-events [corp-rez-toast]
@@ -720,8 +720,8 @@
                                       :card #(and (corp? %)
                                                   (in-hand? %))}
                             :async true
-                            :effect (effect (wait-for (trash-cards state side targets {:cause-card card})
-                                                   (wait-for (gain-credits state side 2)
+                            :effect (effect (wait-for (trash-cards state side (make-eid state eid) targets {:cause-card card})
+                                                   (wait-for (gain-credits state side (make-eid state eid) 2)
                                                              (draw state side eid 1))))}}
                  {:option "Turn 1 facedown card in Archives faceup to place 1 advancement counter on an installed card"
                   :req (req (some #(not (:seen %)) (:discard corp)))
@@ -796,7 +796,7 @@
                                          " to "
                                          (card-str state target))
                                :async true
-                               :effect (effect (wait-for (add-prop state :corp target :advance-counter 1 {:placed true})
+                               :effect (effect (wait-for (add-prop state :corp (make-eid state eid) target :advance-counter 1 {:placed true})
                                                       (add-prop state :corp eid from-ice :advance-counter -1)))})
                             card nil))}]})
 
@@ -1003,9 +1003,9 @@
                           " and shuffle it into R&D")
                 :async true
                 :effect (effect (wait-for
-                               (reveal state side target)
+                               (reveal state side (make-eid state eid) target)
                                (wait-for
-                                 (gain-credits state :corp (get-agenda-points target))
+                                 (gain-credits state :corp (make-eid state eid) (get-agenda-points target))
                                  (move state :corp target :deck)
                                  (shuffle! state :corp :deck)
                                  (effect-completed state side eid))))}]})
@@ -1064,7 +1064,7 @@
                                   :choices {:min 1
                                             :card #(has-subtype? % "Location")}
                                   :async true
-                                  :effect (effect (wait-for (trash state side target {:cause-card card})
+                                  :effect (effect (wait-for (trash state side (make-eid state eid) target {:cause-card card})
                                                          (gain-bad-publicity state :corp eid 1)))}
                                  card nil)
                                (continue-ability
@@ -1084,7 +1084,7 @@
    :poison true
    :on-access {:msg "force the Runner to lose 1 [Credits]"
                :async true
-               :effect (effect (wait-for (lose-credits state :runner 1)
+               :effect (effect (wait-for (lose-credits state :runner (make-eid state eid) 1)
                                       (continue-ability
                                         state side
                                         {:req (req tagged)
@@ -1110,7 +1110,7 @@
                                    credits (* 2 counters)]
                                (system-msg state side (str "uses " (:title card) " to draw " (quantify counters "card")
                                                            " and gain " credits " [Credits]"))
-                               (wait-for (draw state side counters)
+                               (wait-for (draw state side (make-eid state eid) counters)
                                          (gain-credits state side eid credits))))}]})
 
 (defcard "Eve Campaign"
@@ -1140,7 +1140,7 @@
                 :label "Search R&D for an asset"
                 :async true
                 :effect (effect (wait-for
-                               (reveal state side target)
+                               (reveal state side (make-eid state eid) target)
                                (shuffle! state side :deck)
                                (move state side target :hand)
                                (effect-completed state side eid)))}]})
@@ -1211,7 +1211,7 @@
               :waiting-prompt true
               :effect (effect (let [from (take 3 (:deck corp))]
                              (wait-for (resolve-ability
-                                         state side
+                                         state side (make-eid state eid)
                                          (reorder-choice :corp :runner from '() (count from) from)
                                           card nil)
                                        (continue-ability state side draw-ab card nil))))}}}
@@ -1287,7 +1287,7 @@
                                              (do (shuffle! state :corp :deck)
                                                  (effect-completed state side eid))
                                              (wait-for
-                                               (reveal state side target)
+                                               (reveal state side (make-eid state eid) target)
                                                (shuffle! state :corp :deck)
                                                (move state :corp target :hand)
                                                (effect-completed state side eid))))}
@@ -1304,7 +1304,7 @@
                       {:prompt "Trash this asset to search R&D for an operation?"
                        :yes-ability
                        {:async true
-                        :effect (effect (wait-for (trash state side card {:cause-card card})
+                        :effect (effect (wait-for (trash state side (make-eid state eid) card {:cause-card card})
                                                (continue-ability state side search-for-operation card nil)))}}}
                      card nil))}]
     {:derezzed-events [corp-rez-toast]
@@ -1386,9 +1386,9 @@
                                                    " to " (card-str state target {:maybe-visible true}))}
                                 :async true
                                 :effect (effect (wait-for
-                                                  (add-prop state :corp target :advance-counter 1 {:placed true})
+                                                  (add-prop state :corp (make-eid state eid) target :advance-counter 1 {:placed true})
                                                   (wait-for
-                                                    (add-prop state :corp from-ice :advance-counter -1)
+                                                    (add-prop state :corp (make-eid state eid) from-ice :advance-counter -1)
                                                     (continue-ability state :corp political card nil))))
                                 :cancel political})
                              card nil))
@@ -1446,11 +1446,11 @@
                   :async true
                   :effect (effect (play-sfx state side "professional-contacts")
                                (wait-for
-                                 (gain-credits state side 4 {:suppress-checkpoint true})
-                                 (wait-for (draw state side 3)
+                                 (gain-credits state side (make-eid state eid) 4 {:suppress-checkpoint true})
+                                 (wait-for (draw state side (make-eid state eid) 3)
                                    (wait-for
                                      (resolve-ability
-                                       state side
+                                       state side (make-eid state eid)
                                        (corp-install-up-to-n-cards 2)
                                        card nil)
                                      (continue-ability state side play-an-instant card nil)))))}]}))
@@ -1502,7 +1502,7 @@
                           :yes-ability {:async true
                                         :msg (msg "force the runner to lose " (lose card runner) " [Credits], and then gain " (gain card) " [Credits]")
                                         :cost [(->c :trash-can)]
-                                        :effect (effect (wait-for (lose-credits state :runner (lose card runner))
+                                        :effect (effect (wait-for (lose-credits state :runner (make-eid state eid) (lose card runner))
                                                                (gain-credits state side eid (gain card))))}}}]
       {:advanceable :always
        :events [abi]
@@ -1515,7 +1515,7 @@
                  :automatic :draw-cards
                  :async true
                  :req (req (:corp-phase-12 @state))
-                 :effect (effect (wait-for (gain-credits state side 1)
+                 :effect (effect (wait-for (gain-credits state side (make-eid state eid) 1)
                                         (draw state side eid 1)))}]
     {:derezzed-events [corp-rez-toast]
      :events [(assoc ability :event :corp-turn-begins)]
@@ -1583,7 +1583,7 @@
                                               :yes-ability {:async true
                                                             :msg (msg "resolve the when-scored ability on " (:title stolen))
                                                             :effect (effect (wait-for
-                                                                           (resolve-ability state side (:on-score (card-def stolen)) stolen nil)
+                                                                           (resolve-ability state side (make-eid state eid) (:on-score (card-def stolen)) stolen nil)
                                                                            (if (get-card state stolen)
                                                                              (continue-ability state side (swap-abi stolen) card nil)
                                                                              (effect-completed state side eid))))}
@@ -1649,7 +1649,7 @@
                   :msg (msg "gain " (get-counters (get-card state card) :credit) " [Credits] and add itself to HQ")
                   :effect (effect (when (pos? (get-counters (get-card state card) :credit))
                                  (play-sfx state side "click-credit-3"))
-                               (wait-for (take-credits state side card :credit :all)
+                               (wait-for (take-credits state side (make-eid state eid) card :credit :all)
                                          (move state :corp card :hand)
                                          (continue-ability
                                            state side
@@ -1717,7 +1717,7 @@
                         :successful
                         {:async true
                          :msg "do 1 core damage"
-                         :effect (effect (wait-for (damage state :runner :brain 1 {:card card})
+                         :effect (effect (wait-for (damage state :runner (make-eid state eid) :brain 1 {:card card})
                                                 (trash state side eid card {:cause-card card})))}
                         :unsuccessful
                         {:effect (effect (add-counter state side eid card :power 1 nil))
@@ -1771,7 +1771,7 @@
                                                            (<= (:agendapoints target) paid-amt))}
                                   :msg (msg "reveal " (:title target) " from HQ")
                                   :async true
-                                  :effect (effect (wait-for (reveal state side target)
+                                  :effect (effect (wait-for (reveal state side (make-eid state eid) target)
                                                          (let [title (:title target)]
                                                            (register-turn-flag!
                                                              state side
@@ -1815,7 +1815,7 @@
                                (do (shuffle! state :corp :deck)
                                    (effect-completed state side eid))
                                (wait-for
-                                 (reveal state side target)
+                                 (reveal state side (make-eid state eid) target)
                                  (shuffle! state :corp :deck)
                                  (move state :corp target :deck {:front true})
                                  (effect-completed state side eid))))}]})
@@ -1892,11 +1892,11 @@
                                       :async true
                                       :effect (effect
                                                 (wait-for
-                                                  (lose-bad-publicity state side 1 nil)
+                                                  (lose-bad-publicity state side (make-eid state eid) 1 nil)
                                                   (wait-for
-                                                    (add-counter state side card :bad-publicity 1 {:suppress-checkpoint true})
+                                                    (add-counter state side (make-eid state eid) card :bad-publicity 1 {:suppress-checkpoint true})
                                                     (wait-for
-                                                      (gain-credits state side 3 {:suppress-checkpoint true})
+                                                      (gain-credits state side (make-eid state eid) 3 {:suppress-checkpoint true})
                                                       (draw state side eid 1)))))}}}]})
 
 (defcard "Magistrate Revontulet"
@@ -1951,7 +1951,7 @@
                  :async true
                  :automatic :gain-credits
                  :effect (effect (wait-for
-                                (take-credits state side card :credit 2)
+                                (take-credits state side (make-eid state eid) card :credit 2)
                                 (if (not (pos? (get-counters (get-card state card) :credit)))
                                   (trash state :corp eid card {:unpreventable true :cause-card card})
                                   (effect-completed state :corp eid))))}]
@@ -2026,7 +2026,7 @@
              :choices {:card #(installed? %)}
              :msg {:public (msg "place 1 advancement counter on " (card-str state target))
                    :corp (msg "place 1 advancement counter on " (card-str state target {:maybe-visible true}))}
-             :effect (effect (wait-for (add-prop state side target :advance-counter 1 {:placed true})
+             :effect (effect (wait-for (add-prop state side (make-eid state eid) target :advance-counter 1 {:placed true})
                                     (if (> x 1)
                                       (continue-ability
                                         state side
@@ -2045,7 +2045,7 @@
            :msg (msg "reveal " (enumerate-cards targets :sorted) " from Archives and shuffle "
                      (if (= 1 (count targets)) "it" "them")
                      " into R&D")
-           :effect (effect (wait-for (reveal state side targets)
+           :effect (effect (wait-for (reveal state side (make-eid state eid) targets)
                                   (doseq [c targets]
                                     (move state side c :deck))
                                   (shuffle! state side :deck)
@@ -2065,7 +2065,7 @@
            :async true
            :msg {:public (msg "trash " (quantify (count targets) "card") " from HQ")
                  :corp (msg "trash facedown " (enumerate-cards targets) " from HQ")}
-           :effect (effect (wait-for (trash-cards state :corp targets {:cause-card card})
+           :effect (effect (wait-for (trash-cards state :corp (make-eid state eid) targets {:cause-card card})
                                   (continue-ability
                                     state side
                                     moon-pool-reveal-ability
@@ -2110,7 +2110,7 @@
                           " it")
                 :async true
                 :effect (effect (wait-for
-                               (reveal state side target)
+                               (reveal state side (make-eid state eid) target)
                                (shuffle! state side :deck)
                                (if (operation? target)
                                  (play-instant state side eid target nil)
@@ -2133,7 +2133,7 @@
                 :choices {:card faceup?}
                 :msg (msg "move an advancement counter to " (card-str state target))
                 :async true
-                :effect (effect (wait-for (add-prop state side card :advance-counter -1 {:placed true})
+                :effect (effect (wait-for (add-prop state side (make-eid state eid) card :advance-counter -1 {:placed true})
                                        (add-prop state side eid target :advance-counter 1 {:placed true})))}]})
 
 (defcard "Museum of History"
@@ -2285,11 +2285,11 @@
                            :effect/count (min 3 (get-counters card :credit))})
          :req (req (:corp-phase-12 @state))
          :effect (effect (wait-for
-                        (take-credits state side card :credit 3)
+                        (take-credits state side (make-eid state eid) card :credit 3)
                         (if (pos? (get-counters (get-card state card) :credit))
                           (effect-completed state side eid)
                           (wait-for
-                            (trash state :corp card {:unpreventable true :cause-card card})
+                            (trash state :corp (make-eid state eid) card {:unpreventable true :cause-card card})
                             (system-msg state :corp (str "trashes Nico Campaign"
                                                          (when (seq (:deck corp))
                                                            " and draws 1 card")))
@@ -2323,16 +2323,16 @@
              :msg "take 1 bad publicity and give the Runner 1 tag"
              :async true
              :effect (effect (wait-for
-                            (gain-bad-publicity state :corp 1 {:suppress-checkpoint true})
+                            (gain-bad-publicity state :corp (make-eid state eid) 1 {:suppress-checkpoint true})
                             (wait-for
-                              (add-counter state side card :power -1 {:suppress-checkpoint true})
+                              (add-counter state side (make-eid state eid) card :power -1 {:suppress-checkpoint true})
                               (gain-tags state side eid 1))))}
             {:event :corp-turn-begins
              :change-in-game-state {:silent true
                                     :req (req (or tagged (pos? (count-bad-pub state))))}
              :msg "remove 1 bad publicity and 1 tag"
              :async true
-             :effect (effect (wait-for (lose-bad-publicity state :corp 1 {:suppress-checkpoint true})
+             :effect (effect (wait-for (lose-bad-publicity state :corp (make-eid state eid) 1 {:suppress-checkpoint true})
                                     (lose-tags state side eid 1)))}]})
 
 (defcard "Open Forum"
@@ -2345,7 +2345,7 @@
                          "reveal no cards from R&D (it is empty)"))
              :async true
              :effect (effect (wait-for
-                            (reveal state side (-> corp :deck first))
+                            (reveal state side (make-eid state eid) (-> corp :deck first))
                             (move state :corp (-> corp :deck first) :hand)
                             (continue-ability
                               state side
@@ -2368,14 +2368,14 @@
                  :async true
                  :automatic :gain-credits
                  :effect (effect (wait-for
-                                (take-credits state side card :credit 2)
+                                (take-credits state side (make-eid state eid) card :credit 2)
                                 (if (not (pos? (get-counters (get-card state card) :credit)))
                                   (continue-ability
                                     state side
                                     {:msg "trash itself and gain [click][click]"
                                      :async true
                                      :effect (effect (wait-for
-                                                    (trash state side card {:source-card card})
+                                                    (trash state side (make-eid state eid) card {:source-card card})
                                                     (gain-clicks state side 2)
                                                     (effect-completed state side eid)))}
                                     card nil)
@@ -2397,7 +2397,7 @@
                 :msg (msg "place 1 advancement counter on " (card-str state target))
                 :async true
                 :effect (effect (wait-for
-                               (add-prop state :corp target :advance-counter 1 {:placed true})
+                               (add-prop state :corp (make-eid state eid) target :advance-counter 1 {:placed true})
                                (let [tgtcid (:cid target)]
                                  (register-turn-flag!
                                    state side
@@ -2418,7 +2418,7 @@
                  :once :per-turn
                  :automatic :draw-cards
                  :async true
-                 :effect (effect (wait-for (draw state :corp 1)
+                 :effect (effect (wait-for (draw state :corp (make-eid state eid) 1)
                                         (draw state :runner eid 1)))}]
     {:derezzed-events [corp-rez-toast]
      :flags {:corp-phase-12 (effect true)}
@@ -2433,7 +2433,7 @@
              :async true
              :msg "force the runner to draw 1 card"
              :effect (effect (wait-for
-                            (draw state :runner 1)
+                            (draw state :runner (make-eid state eid) 1)
                             (let [creds-to-gain (quot (count (get-in @state [:runner :hand])) 2)]
                               (continue-ability
                                 state side
@@ -2524,10 +2524,10 @@
                 :yes-ability {:msg (msg "reveal they drew " (:title agenda))
                               :async true
                               :effect (effect (wait-for
-                                             (reveal state side agenda)
+                                             (reveal state side (make-eid state eid) agenda)
                                              (wait-for
                                                (corp-install
-                                                 state side agenda nil
+                                                 state side (make-eid state eid) agenda nil
                                                  {:install-state (:install-state (card-def agenda) :unrezzed)
                                                   :msg-keys {:install-source card
                                                              :known true
@@ -2563,8 +2563,8 @@
                            :req (req (= :net (:type context))
                                           (= :corp (:source-player context))
                                           (preventable? context))
-                           :effect (effect (wait-for (prevent-damage state side 1)
-                                                  (wait-for (add-counter state side card :power 1 {:suppress-checkpoint true})
+                           :effect (effect (wait-for (prevent-damage state side (make-eid state eid) 1)
+                                                  (wait-for (add-counter state side (make-eid state eid) card :power 1 {:suppress-checkpoint true})
                                                             (gain-credits state side eid 3))))}}]
    :abilities [{:action true
                 :msg (msg "deal " (get-counters card :power) " net damage")
@@ -2624,7 +2624,7 @@
                            " and gain 2 [Credits]")
                  :async true
                  :effect (effect (wait-for
-                                (reveal state side (first (:deck corp)))
+                                (reveal state side (make-eid state eid) (first (:deck corp)))
                                 (gain-credits state side eid 2)))}]
     {:derezzed-events [corp-rez-toast]
      :events [(assoc ability :event :corp-turn-begins)]
@@ -2652,7 +2652,7 @@
                                                        target {:cost-bonus (- discount)})
                                       (not (rezzed? target)))}
              :waiting-prompt true
-             :effect (effect (wait-for (rez state side target {:no-warning true :cost-bonus (- discount)})
+             :effect (effect (wait-for (rez state side (make-eid state eid) target {:no-warning true :cost-bonus (- discount)})
                                     (if (< cnt 3)
                                       (continue-ability
                                         state side
@@ -2703,7 +2703,7 @@
                                      " from Archives")
                            :async true
                            :effect (effect (wait-for
-                                          (reveal state side set-aside-card target)
+                                          (reveal state side (make-eid state eid) set-aside-card target)
                                           (swap-set-aside-cards state side set-aside-card target)
                                           (effect-completed state side eid)))})
                         card nil))}
@@ -2724,10 +2724,10 @@
                        {:async true
                         :msg "gain 3 [Credits] and draw 3 cards"
                         :effect (effect (wait-for
-                                       (trash state side card {:cause-card card})
+                                       (trash state side (make-eid state eid) card {:cause-card card})
                                        (swap! state update-in [:stats side :rashida-count] (fnil + 0) 1)
                                        (wait-for
-                                         (gain-credits state side 3)
+                                         (gain-credits state side (make-eid state eid) 3)
                                          (draw state side eid 3))))}}}
                      card nil))}]
     {:derezzed-events [corp-rez-toast]
@@ -2763,7 +2763,7 @@
                       :yes-ability
                       {:msg "do 2 net damage"
                        :async true
-                       :effect (effect (wait-for (trash state side card {:cause-card card})
+                       :effect (effect (wait-for (trash state side (make-eid state eid) card {:cause-card card})
                                               (damage state side eid :net 2 {:card card})))}}}
                     card nil))}]
     {:derezzed-events [corp-rez-toast]
@@ -2830,9 +2830,9 @@
                  :req (req (:corp-phase-12 @state))
                  :label "Remove 1 counter (start of turn)"
                  :async true
-                 :effect (effect (wait-for (add-counter state side card :power -1 nil)
+                 :effect (effect (wait-for (add-counter state side (make-eid state eid) card :power -1 nil)
                                         (if (zero? (get-counters (get-card state card) :power))
-                                          (wait-for (trash state side card {:cause-card card})
+                                          (wait-for (trash state side (make-eid state eid) card {:cause-card card})
                                                     (continue-ability state side payout-ab card nil))
                                           (effect-completed state side eid))))}]
     {:data {:counter {:power 3}}
@@ -2865,7 +2865,7 @@
                 :msg "gain 6 [Credits]"
                 :async true
                 :effect (effect (wait-for
-                               (gain-credits state side 6)
+                               (gain-credits state side (make-eid state eid) 6)
                                (continue-ability
                                  state side
                                  {:optional
@@ -2896,7 +2896,7 @@
                 :choices {:number (effect (- (:credit corp) 1))}
                 :msg (msg "store " target " [Credits]")
                 :async true
-                :effect (effect (wait-for (add-counter state side card :credit target)
+                :effect (effect (wait-for (add-counter state side (make-eid state eid) card :credit target)
                                        (lose-credits state side eid target)))}
                {:action true
                 :label "Move any number of credits to your credit pool"
@@ -2923,7 +2923,7 @@
 (defcard "Sensie Actors Union"
   (let [draw-ability {:msg "draw 3 cards"
                       :async true
-                      :effect (effect (wait-for (draw state side 3)
+                      :effect (effect (wait-for (draw state side (make-eid state eid) 3)
                                                 (continue-ability state side
                                                   {:prompt (->msg-map :prompt_choose-a-card-in-hq-to-add-to-the-bottom-of-rd)
                                                    :choices {:card #(and (corp? %) (in-hand? %))}
@@ -2979,7 +2979,7 @@
                 :cancel (assoc shuffle-my-deck! :cost [(->c :trash-can)])
                 :async true
                 :effect (effect (wait-for
-                               (reveal state side target)
+                               (reveal state side (make-eid state eid) target)
                                (shuffle! state side :deck)
                                (move state side target :deck)
                                (effect-completed state side eid)))}
@@ -2992,7 +2992,7 @@
                 :cost [(->c :trash-can)]
                 :async true
                 :effect (effect (wait-for
-                               (reveal state side target)
+                               (reveal state side (make-eid state eid) target)
                                (move state side target :deck)
                                (effect-completed state side eid)))}]})
 
@@ -3070,7 +3070,7 @@
                 :yes-ability {:async true
                               :cost [(->c :credit 4)]
                               :msg "give the Runner 1 tag and do 3 net damage"
-                              :effect (effect (wait-for (gain-tags state :corp 1 {:suppress-checkpoint true})
+                              :effect (effect (wait-for (gain-tags state :corp (make-eid state eid) 1 {:suppress-checkpoint true})
                                                      (damage state side eid :net 3 {:card card})))}}}})
 
 (defcard "Space Camp"
@@ -3128,7 +3128,7 @@
    :events [{:event :corp-turn-begins
              :msg (msg "take 1 bad publicity from " (:title card))
              :async true
-             :effect (effect (wait-for (add-counter state side card :bad-publicity -1 nil)
+             :effect (effect (wait-for (add-counter state side (make-eid state eid) card :bad-publicity -1 nil)
                                     (gain-bad-publicity state :corp eid 1)))}
             {:event :counter-added
              :req (req (same-card? card (:card context))
@@ -3171,7 +3171,7 @@
                                           (installed? target))}
                  :msg {:public (msg "trash " (card-str state target) " and gain 3 [Credits]")
                        :corp (msg "trash " (card-str state target {:maybe-visible true}) " and gain 3 [Credits]")}
-                 :effect (effect (wait-for (trash state side target {:unpreventable true
+                 :effect (effect (wait-for (trash state side (make-eid state eid) target {:unpreventable true
                                                                   :cause-card card})
                                         (gain-credits state side eid 3)))}]
     {:flags {:corp-phase-12 (effect (>= (count (all-installed state :corp)) 2))}
@@ -3213,12 +3213,12 @@
                                             (do (shuffle! state :corp :deck)
                                                 (effect-completed state side eid))
                                             (wait-for
-                                              (reveal state side target)
+                                              (reveal state side (make-eid state eid) target)
                                               (shuffle! state :corp :deck)
                                               (corp-install state side eid target nil
                                                             {:msg-keys {:install-source card :known true :display-origin true}}))))}
         trash-ability {:async true
-                       :effect (effect (wait-for (trash state side card {:cause-card card})
+                       :effect (effect (wait-for (trash state side (make-eid state eid) card {:cause-card card})
                                                  (continue-ability state side search-for-asset card nil)))}
         ability {:once :per-turn
                  :skippable true
@@ -3396,7 +3396,7 @@
                :req (req (not (in-discard? card)))
                :msg (msg "lose 2 [Credits], destroy itself, and trash 1 card from HQ at random")
                :effect (effect (wait-for
-                              (lose-credits state :corp 2)
+                              (lose-credits state :corp (make-eid state eid) 2)
                               (move state side card :destroyed)
                               (let [trash-target (first (shuffle (get-in @state [:corp :hand])))]
                                 (if trash-target
@@ -3429,9 +3429,9 @@
              :async true
              :interactive (effect true)
              :effect (effect (wait-for
-                            (add-counter state side card :power -1 nil)
+                            (add-counter state side (make-eid state eid) card :power -1 nil)
                             (if (not (pos? (get-counters (get-card state card) :power)))
-                              (wait-for (trash state side card {:cause-card card})
+                              (wait-for (trash state side (make-eid state eid) card {:cause-card card})
                                         (system-msg state :corp (str "uses " (:title card) " to do 4 meat damage"))
                                         (damage state side eid :meat 4 {:card card}))
                               (effect-completed state side eid))))}]})
@@ -3537,7 +3537,7 @@
                     :async true
                     :effect (effect (let [chosen (first (filter #(= % target) choices))
                                        chosen-ability (first (filter #(= target (make-label %)) abis))]
-                                   (wait-for (resolve-ability state side chosen-ability card nil)
+                                   (wait-for (resolve-ability state side (make-eid state eid) chosen-ability card nil)
                                      (if (and (pos? (dec n))
                                               (not (msg-type? chosen :choice_done)))
                                        (continue-ability state side (choice (remove-once #(= % chosen-ability) abis) (dec n)) card nil)
@@ -3590,7 +3590,7 @@
      :events [{:event :corp-turn-begins
                :interactive (effect true)
                :async true
-               :effect (effect (wait-for (resolve-ability state side install card nil)
+               :effect (effect (wait-for (resolve-ability state side (make-eid state eid) install card nil)
                                       (continue-ability state side derez-abi card nil)))}]}))
 
 (defcard "Watchdog"
@@ -3644,7 +3644,7 @@
                 :msg "gain 6 [Credits]"
                 :async true
                 :effect
-                (effect (wait-for (gain-credits state side 6)
+                (effect (wait-for (gain-credits state side (make-eid state eid) 6)
                                (continue-ability
                                  state side
                                  {:prompt "Choose a resource"
@@ -3667,7 +3667,7 @@
                                       (corp? %))}
                 :msg (msg "host " (:title target))
                 :async true
-                :effect (effect (wait-for (corp-install state side target card nil) ;; install target onto card
+                :effect (effect (wait-for (corp-install state side (make-eid state eid) target card nil) ;; install target onto card
                                        (rez state side eid (last (:hosted (get-card state card))) {:cost-bonus -2})))}]})
 
 (defcard "Zaibatsu Loyalty"

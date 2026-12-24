@@ -171,9 +171,9 @@
     (when-not (get-in @state [:options :replay-id])
       (let [eid (make-eid state)]
         (wait-for
-          (check-quick-draft state (:format game))
-          (wait-for (trigger-event-sync state :corp :pre-start-game nil)
-                    (wait-for (trigger-event-sync state :runner :pre-start-game nil)
+          (check-quick-draft state (:format game) (make-eid state eid))
+          (wait-for (trigger-event-sync state :corp (make-eid state eid) :pre-start-game nil)
+                    (wait-for (trigger-event-sync state :runner (make-eid state eid) :pre-start-game nil)
                               (init-hands state)
                               (fake-checkpoint state)
                               (effect-completed state nil eid))))))

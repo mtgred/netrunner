@@ -45,7 +45,7 @@
   (let [hosted-cards (seq (remove condition-counter? (:hosted card)))]
     (if (can-host? state card)
       (effect-completed state side eid)
-      (wait-for (trash-cards state side hosted-cards {:unpreventable true :game-trash true})
+      (wait-for (trash-cards state side (make-eid state eid) hosted-cards {:unpreventable true :game-trash true})
                 (when (pos? (count hosted-cards))
                   (system-msg state side (str "trashes " (enumerate-str (map #(card-str state %) hosted-cards))
                                               " because " (:title card)
@@ -195,7 +195,7 @@
      (or (not cards) (empty? cards)) (effect-completed state side eid)
      (= 1 (count cards)) (rez state side eid (first cards) (assoc args :no-msg true))
      :else (wait-for
-             (rez state side (first cards) (assoc args :suppress-checkpoint true :no-msg true))
+             (rez state side (make-eid state eid) (first cards) (assoc args :suppress-checkpoint true :no-msg true))
              (rez-multiple-cards state side eid (rest cards) (assoc args :no-msg true))))))
 
 (defn- derez-message

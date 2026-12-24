@@ -5,33 +5,47 @@
 (def forms
   (with-meta
     (api/coerce
-     '[target (or 1 nil {} :foo "a" 'a [] () #{} false)
-       context {}
-       runner {}
-       corp {}
-       run {}
-       run-server {}
-       run-ices []
-       run-position 1
-       current-ice {}
-       corp-reg {}
-       corp-reg-last {}
-       runner-reg {}
-       runner-reg-last {}
-       installed :servers
-       remotes []
-       servers []
-       unprotected (boolean :a)
-       runnable-servers []
-       hq-runnable (or :hq nil)
-       rd-runnable (or :rd nil)
-       archives-runnable (or :archives nil)
-       tagged (boolean :a)
-       this-card-run (boolean :card)
-       this-card-is-run-source (boolean :card)
-       this-server (boolean :server)
-       corp-currently-drawing (seq [])
-       runner-currently-drawing (seq [])])
+     '[runner (:runner @state)
+       corp (:corp @state)
+       run (:run @state)
+       run-server (get-in @state (concat [:corp :servers] (:server (:run @state))))
+       run-ices (get-in @state (concat [:corp :servers] (:server (:run @state)) [:ices]))
+       run-position (get-in @state [:run :position])
+       current-ice (game.core.ice/get-current-ice state)
+       corp-reg (get-in @state [:corp :register])
+       corp-reg-last (get-in @state [:corp :register-last-turn])
+       runner-reg (get-in @state [:runner :register])
+       runner-reg-last (get-in @state [:runner :register-last-turn])
+       target (let [t (first targets)]
+                (if (and (map? t)
+                         (contains? t :uuid)
+                         (contains? t :value))
+                  (:value t)
+                  t))
+       context (first targets)
+       installed (#{:rig :servers} (first (game.core.card/get-zone card)))
+       remotes (game.core.board/get-remote-names state)
+       servers (game.core.servers/zones->sorted-names (game.core.board/get-zones state))
+       unprotected (let [server (second (game.core.card/get-zone card))]
+                     (empty? (get-in @state [:corp :servers server :ices])))
+       runnable-servers (game.core.servers/zones->sorted-names
+                         (game.core.runs/get-runnable-zones state side eid card nil))
+       hq-runnable (some #{:hq} (game.core.runs/get-runnable-zones state))
+       rd-runnable (some #{:rd} (game.core.runs/get-runnable-zones state))
+       archives-runnable (some #{:archives} (game.core.runs/get-runnable-zones state))
+       tagged (jinteki.utils/is-tagged? state)
+       ;; only intended for use in event listeners on (pre-/post-, un-)successful-run or run-ends
+       ;; true if the run was initiated by this card
+       this-card-run (and (get-in card [:special :run-id])
+                          (= (get-in card [:special :run-id])
+                             (:run-id (first targets))))
+       ;; intended to check if the current card is the source of an active run
+       this-card-is-run-source (and (:run @state) (= (:cid card) (get-in @state [:run :source-card :cid])))
+       this-server (let [s (game.core.card/get-zone card)
+                         r (:server (:run @state))]
+                     (= (second s) (first r)))
+       corp-currently-drawing (seq (peek (get-in @state [:corp :register :currently-drawing])))
+       runner-currently-drawing (seq (peek (get-in @state [:runner :register :currently-drawing])))])
     {:clj-kondo/ignore [:unused-binding]}))
 
 (defn build-let [body]
@@ -79,9 +93,8 @@
                   (list*
                    (api/token-node 'let)
                    (if bind?
-                     (api/vector-node [(first (:children action)) (second (:children action))])
+                     action
                      (api/vector-node [(vary-meta (api/token-node 'async-result) assoc :clj-kondo/ignore [:unused-binding])
-                                       (vary-meta action assoc :clj-kondo/ignore [:invalid-arity])]))
+                                       action]))
                    body))]
-    {:node (with-meta new-node
-             (assoc (meta node) :clj-kondo/ignore [:invalid-arity]))}))
+    {:node (with-meta new-node (meta node))}))

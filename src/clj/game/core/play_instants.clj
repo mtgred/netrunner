@@ -63,7 +63,7 @@
                               zone (if (:rfg-instead-of-trashing c) :rfg :discard)]
                           (if (and c trash-after-resolving)
                             (let [trash-or-move (if (= zone :rfg) async-rfg trash)]
-                              (wait-for (trash-or-move state side c {:unpreventable true})
+                              (wait-for (trash-or-move state side (make-eid state eid) c {:unpreventable true})
                                         (unregister-events state side card)
                                         (unregister-static-abilities state side card)
                                         (when (= zone :rfg)

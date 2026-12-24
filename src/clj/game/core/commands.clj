@@ -156,7 +156,7 @@
 (defn rez-all
   [state side eid cards]
   (if-let [c (first cards)]
-    (wait-for (rez state side c {:ignore-cost :all-costs :force true :silent (next cards)})
+    (wait-for (rez state side (make-eid state eid) c {:ignore-cost :all-costs :force true :silent (next cards)})
               (rez-all state side eid (next cards)))
     (effect-completed state side eid)))
 
@@ -180,7 +180,7 @@
       :yes-ability {:async true
                     :effect (effect (swap! state update-in [:corp :discard] #(map (fn [c] (assoc c :seen true)) %))
                                  (wait-for
-                                   (rez-all state side (remove rezzed? (all-installed state side)))
+                                   (rez-all state side (make-eid state eid) (remove rezzed? (all-installed state side)))
                                    (continue-ability
                                      state side
                                      (rez-all-turn-agendas-faceup (all-installed state side))

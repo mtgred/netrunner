@@ -10,7 +10,7 @@
    [jinteki.i18n :refer [->msg-map]]
    [jinteki.utils :refer [other-side]]
    [jinteki.chimera :refer [corp-bans]]
-   [game.core.eid :refer [effect-completed]]
+   [game.core.eid :refer [effect-completed make-eid]]
    [game.macros :refer [continue-ability effect msg wait-for]]
    [game.utils :refer [quantify server-card same-side?]]))
 
@@ -431,7 +431,7 @@
          os (other-side side)
          other-side-complete? (-> @state :draft :pick os)]
      (wait-for
-       (f state side nil [target])
+       (f state side (make-eid state eid) nil [target])
        (if-not other-side-complete?
          ^:ignore-async-check
          (do (swap! state assoc-in [:draft :pick side] true)
@@ -494,18 +494,18 @@
       (case (:type item)
         :info (wait-for
                 (show-draft-prompt
-                  state side
+                  state side (make-eid state eid)
                   (info-prompt corp   remaining)
                   (info-prompt runner remaining))
                 (resolve-quick-draft state side eid next-queue))
         :deck (wait-for
                 (show-draft-prompt
-                  state side
+                  state side (make-eid state eid)
                   (deck-prompt corp remaining)
                   (deck-prompt runner remaining))
                 (resolve-quick-draft state side eid next-queue))
         :identity (wait-for
-                    (resolve-ability state side (id-prompt state :corp corp runner remaining) nil nil)
+                    (resolve-ability state side (make-eid state eid) (id-prompt state :corp corp runner remaining) nil nil)
                     (resolve-quick-draft state side eid next-queue))))
     (do (swap! state update-in [:corp   :deck] shuffle)
         (swap! state update-in [:runner :deck] shuffle)

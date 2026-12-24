@@ -150,13 +150,13 @@
 
 (defn pick-credit-providing-cards
   "Similar to pick-virus-counters-to-spend. Works on :recurring and normal credits."
-  ([provider-func outereid] (pick-credit-providing-cards provider-func outereid nil 0 (hash-map)))
+  ([provider-func outereid] (pick-credit-providing-cards provider-func outereid 0 0 (hash-map)))
   ([provider-func outereid target-count] (pick-credit-providing-cards provider-func outereid target-count 0 (hash-map)))
   ([provider-func outereid target-count stealth-target] (pick-credit-providing-cards provider-func outereid target-count stealth-target (hash-map)))
   ([provider-func outereid target-count stealth-target selected-cards] (pick-credit-providing-cards provider-func outereid target-count stealth-target selected-cards nil))
   ([provider-func outereid target-count stealth-target selected-cards pre-chosen] (pick-credit-providing-cards provider-func outereid target-count stealth-target selected-cards pre-chosen {}))
-  ([provider-func outereid target-count stealth-target selected-cards pre-chosen uses] (pick-credit-providing-cards provider-func outereid target-count stealth-target selected-cards pre-chosen {} 0))
-  ([provider-func outereid target-count stealth-target selected-cards pre-chosen uses bad-pub-available] (pick-credit-providing-cards provider-func outereid target-count stealth-target selected-cards pre-chosen {} bad-pub-available 0))
+  ([provider-func outereid target-count stealth-target selected-cards pre-chosen uses] (pick-credit-providing-cards provider-func outereid target-count stealth-target selected-cards pre-chosen uses 0))
+  ([provider-func outereid target-count stealth-target selected-cards pre-chosen uses bad-pub-available] (pick-credit-providing-cards provider-func outereid target-count stealth-target selected-cards pre-chosen uses bad-pub-available 0))
   ([provider-func outereid target-count stealth-target selected-cards pre-chosen uses bad-pub-available bad-pub-spent]
    (let [counter-count (+ (reduce + 0 (map #(:number (second %) 0) selected-cards))
                           (or bad-pub-spent 0))

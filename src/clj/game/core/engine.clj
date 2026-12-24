@@ -799,7 +799,7 @@
                              (filterv (partial is-player player-side) handlers))
               active-player-events (get-handlers active-player)
               opponent-events (get-handlers opponent)]
-          (wait-for (trigger-event-sync-next state active-player active-player-events event targets)
+          (wait-for (trigger-event-sync-next state active-player (make-eid state eid) active-player-events event targets)
                     (trigger-event-sync-next state opponent eid opponent-events event targets))))))
 
 (defn- trigger-event-simult-player
@@ -1245,7 +1245,7 @@
     (let [fc (first cards)]
       (wait-for
         (resolve-ability
-          state (to-keyword (:side fc))
+          state (to-keyword (:side fc)) (make-eid state eid)
           (when-not (is-disabled-reg? state fc)
             (:enforce-conditions (card-def fc)))
           fc nil)
@@ -1331,7 +1331,7 @@
   [state side eid costs card msgs]
   (if (empty? costs)
     (complete-with-result state side eid msgs)
-    (wait-for (handler (first costs) state side (make-eid state eid) card)
+    (wait-for (handler state side (make-eid state eid) card (first costs))
               (pay-next state side eid (rest costs) card (conj msgs async-result)))))
 
 (defn pay

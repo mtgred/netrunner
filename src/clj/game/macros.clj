@@ -97,14 +97,14 @@
   in the action call, resulting in a fresh eid being inserted (using `(make-eid state eid)`
   with the assumption that an `eid` exists in the local environment).
 
-  First arg can either be the async function call (a function that takes an `eid` at arg 3)
-  or a 2-element vector of the async-result and the async function call. If a binding vector
-  is not given, the anaphoric variable `async-result` is bound.
+  The action can either be the async function call (a function that takes an `eid` at arg 3)
+  or a 2-element vector of the async result and the async function call. The shape of the
+  result should be tracked in the async function docstring for ease of use.
 
   For example:
   ```clojure
-  (wait-for (draw state :corp 1)
-    (system-msg state :corp async-result)
+  (wait-for [m (draw state :corp 1)]
+    (system-msg state :corp m)
     (effect-completed state :corp eid)))
   ;; is equivalent to
   ; (wait-for [async-result (draw state :corp (make-eid state eid) 1)]
@@ -122,22 +122,16 @@
     (assert (= 2 (count action)) "Both bind and call must be in binding vec"))
   (let [[binds action] (if (vector? action) action ['async-result action])
         binds [{binds :result}]
-        abnormal? (#{'handler 'payable?} (first action))
-        to-take (if abnormal? 4 3)
         fn-name (gensym (name (first action)))
-        [_ state _ eid?] (if abnormal? (next action) action)]
-    `(let [eid?# ~eid?
-           use-eid# (and (map? eid?#) (:eid eid?#))
-           existing-eid# ~(when (contains? &env 'eid) 'eid)
-           new-eid# (if use-eid# eid?# (game.core.eid/make-eid ~state existing-eid#))]
+        [f state side eid & args] action]
+    `(let [state# ~state
+           eid# ~eid]
        (game.core.eid/register-effect-completed
-         ~state new-eid#
+         state# eid#
          (fn ~fn-name ~binds
            (let [ret# (do ~@body)]
              ret#)))
-       (if use-eid#
-         (~@(take to-take action) new-eid# ~@(drop (inc to-take) action))
-         (~@(take to-take action) new-eid# ~@(drop to-take action))))))
+       (~f state# ~side eid# ~@args))))
 
 (comment
   (macroexpand
