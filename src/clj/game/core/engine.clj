@@ -400,6 +400,8 @@
         ;; which is admittedly a little cursed
         last-payment-str (get-in ability [:eid :latest-payment-str])
         ability (assoc-in ability [:eid :latest-payment-str] (if-not (string/blank? msg) msg last-payment-str))
+        last-payment-vals (get-in ability [:eid :latest-payment-vals])
+        ability-val (assoc-in ability [:eid :latest-payment-vals] (if-not (empty? cost-paid) msg last-payment-vals))
         ;; After paying costs, counters will be removed, so fetch the latest version.
         ;; We still want the card if the card is trashed, so default to given
         ;; when the latest is gone.
