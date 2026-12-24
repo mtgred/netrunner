@@ -1602,6 +1602,39 @@
       (click-prompt state :runner "No action")
       (is (= 7 (:credit (get-runner))))))
 
+(deftest daily-quest-start-of-turn-ability-once-per-turn
+  ;; The manual start-of-turn button can only be used once per turn
+  (do-game
+    (new-game {:corp {:deck [(qty "Hedge Fund" 5)]
+                      :hand ["Daily Quest"]}})
+    (play-from-hand state :corp "Daily Quest" "New remote")
+    (let [dq (get-content state :remote1 0)]
+      (rez state :corp (refresh dq))
+      (is (changed? [(:credit (get-corp)) 3]
+            (card-ability state :corp (refresh dq) 0))
+          "First use this turn: 3 credits")
+      (is (changed? [(:credit (get-corp)) 0]
+            (card-ability state :corp (refresh dq) 0))
+          "Second use this turn: nothing"))))
+
+(deftest daily-quest-start-of-turn-ability-works-again-next-turn
+  ;; Reverse case: after using the button, it is available again on the next Corp turn,
+  ;; but the turn-begins trigger and the button together still pay only once
+  (do-game
+    (new-game {:corp {:deck [(qty "Hedge Fund" 5)]
+                      :hand ["Daily Quest"]}})
+    (play-from-hand state :corp "Daily Quest" "New remote")
+    (let [dq (get-content state :remote1 0)]
+      (rez state :corp (refresh dq))
+      (card-ability state :corp (refresh dq) 0)
+      (take-credits state :corp)
+      (is (changed? [(:credit (get-corp)) 3]
+            (take-credits state :runner))
+          "Next Corp turn begins: 3 credits from the trigger")
+      (is (changed? [(:credit (get-corp)) 0]
+            (card-ability state :corp (refresh dq) 0))
+          "Button not again after the trigger"))))
+
 (deftest dedicated-response-team
   ;; Dedicated Response Team - Do 2 meat damage when successful run ends if Runner is tagged
   (do-game
