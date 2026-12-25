@@ -1,9 +1,9 @@
 (ns web.game-api
   (:require [game.core.diffs :as diffs]
-            [monger.collection :as mc]
             [web.app-state :as app-state]
             [web.decks :as decks]
             [web.mongodb :refer [->object-id]]
+            [web.mongodb.collection :as mc]
             [web.utils :refer [response]]))
 
 (defn- make-link [host path] (str host path))

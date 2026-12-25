@@ -1,10 +1,10 @@
 (ns web.nrdb
   (:require [cheshire.core :as json]
-            [monger.collection :as mc]
-            [monger.operators :refer :all]
             [org.httpkit.client :as http]
             [clojure.string :as str]
-            [taoensso.timbre :as timbre]))
+            [taoensso.timbre :as timbre]
+            [web.mongodb.collection :as mc]
+            [web.mongodb.operators :refer :all]))
 
 (def nrdb-decklist-url "https://netrunnerdb.com/api/2.0/public/")
 (def nrdb-base-url "https://netrunnerdb.com/en/")

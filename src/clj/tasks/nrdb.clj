@@ -4,8 +4,6 @@
     ;; external
     [org.httpkit.client :as http]
     [org.httpkit.sni-client :as sni-client]
-    [monger.collection :as mc]
-    [monger.operators :refer [$exists $inc $currentDate]]
     [throttler.core :refer [throttle-fn]]
     [clojure.java.io :as io]
     [clojure.edn :as edn]
@@ -14,7 +12,9 @@
     [tasks.utils :refer [replace-collection]]
     [tasks.images :refer [add-images]]
     [tasks.index :refer [create-indexes]]
-    [tasks.setup :refer [connect disconnect]])
+    [tasks.setup :refer [connect disconnect]]
+    [web.mongodb.collection :as mc]
+    [web.mongodb.operators :refer [$exists $inc $currentDate]])
   (:import [javax.imageio ImageIO]
            [java.io ByteArrayInputStream File]))
 

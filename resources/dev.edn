@@ -8,7 +8,7 @@
  :mongodb/connection {:address "localhost"
                       :port 27017
                       :name "netrunner"
-                      ; Monger requires a db name in the URI string, be sure to specify
+                      ; A db name is required in the URI string, be sure to specify
                       :connection-string #or [#env MONGO_CONNECTION_URI nil]}
  :logging/timbre {;; Sente logs every server->client send at :debug, on the single
                   ;; thread that flushes all websocket sends, so keep taoensso.* at

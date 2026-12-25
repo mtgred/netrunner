@@ -2,11 +2,11 @@
   (:require
    [cljc.java-time.instant :as inst]
    [jinteki.utils :refer [superuser?]]
-   [monger.collection :as mc]
-   [monger.operators :refer :all]
-   [monger.result :refer [acknowledged? updated-existing?]]
    [web.app-state :as app-state]
    [web.mongodb :refer [->object-id]]
+   [web.mongodb.collection :as mc]
+   [web.mongodb.operators :refer :all]
+   [web.mongodb.result :refer [acknowledged? updated-existing?]]
    [web.user :refer [active-user?]]
    [web.utils :refer [response]]
    [web.versions :refer [frontend-version banned-msg]]
@@ -185,7 +185,7 @@
   (if (and (active-user? user)
            (or (:ismoderator user) (:isadmin user)))
     (let [result (mc/remove db ip-ban-collection {:username username})
-          n (.getN result)]
+          n (.getDeletedCount result)]
       (if (pos? n)
         (ws/broadcast-to! [uid] :admin/ip-unban-user {:success username})
         (ws/broadcast-to! [uid] :admin/ip-unban-user {:error "Not found"})))

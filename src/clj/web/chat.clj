@@ -3,12 +3,11 @@
    [cljc.java-time.instant :as inst]
    [clojure.string :as s]
    [jinteki.utils :refer [superuser?]]
-   [monger.collection :as mc]
-   [monger.query :as q]
    [taoensso.timbre :as timbre]
    [web.app-state :as app-state]
    [web.lobby :as lobby]
    [web.mongodb :refer [->object-id]]
+   [web.mongodb.collection :as mc]
    [web.user :refer [active-user? visible-to-user]]
    [web.utils :refer [mongo-time-to-utc-string response]]
    [web.ws :as ws]))
@@ -35,11 +34,10 @@
     user :user
     {:keys [channel]} :path-params :as args}]
   (if user
-    (let [messages (->> (q/with-collection
-                          db msg-collection
-                          (q/find {:channel channel})
-                          (q/sort (array-map :date -1))
-                          (q/limit 100))
+    (let [messages (->> (mc/query db msg-collection
+                                  {:filter {:channel channel}
+                                   :sort (array-map :date -1)
+                                   :limit 100})
                         reverse)
           messages (map #(update % :date mongo-time-to-utc-string) messages)
           senders (->> messages

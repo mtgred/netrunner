@@ -1,9 +1,9 @@
 (ns web.api-keys
   (:require
    [cljc.java-time.instant :as inst]
-   [monger.collection :as mc]
-   [monger.result :refer [acknowledged?]]
    [web.mongodb :refer [->object-id]]
+   [web.mongodb.collection :as mc]
+   [web.mongodb.result :refer [acknowledged?]]
    [web.utils :refer [response mongo-time-to-utc-string]]))
 
 (defn api-keys-handler [{db :system/db

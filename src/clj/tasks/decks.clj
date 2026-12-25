@@ -1,10 +1,10 @@
 (ns tasks.decks
   "Deck modification tasks"
   (:require
-    [monger.collection :as mc]
-    [monger.result :refer [acknowledged?]]
     [tasks.setup :refer [connect disconnect]]
-    [web.mongodb :refer [->object-id]]))
+    [web.mongodb :refer [->object-id]]
+    [web.mongodb.collection :as mc]
+    [web.mongodb.result :refer [acknowledged?]]))
 
 (defn- get-all-usernames
   "Get all usernames in the database."

@@ -2,8 +2,8 @@
   "Rename cards used in decks"
   (:require
     [tasks.setup :refer [connect disconnect]]
-    [monger.collection :as mc]
-    [monger.operators :refer [$set]]))
+    [web.mongodb.collection :as mc]
+    [web.mongodb.operators :refer [$set]]))
 
 (defn command
   "Replace a card name in all decks with a new card name."
@@ -16,5 +16,5 @@
             result (mc/update db "decks" {"cards.card" from}
                               {$set {"cards.$.card" to}}
                               {:multi true})]
-        (println "Updated" (.getN result) "decks"))
+        (println "Updated" (.getMatchedCount result) "decks"))
       (finally (disconnect system)))))

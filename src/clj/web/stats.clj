@@ -5,13 +5,12 @@
    [clojure.string :refer [lower-case]]
    [game.utils :refer [dissoc-in]]
    [jinteki.cards :refer [all-cards]]
-   [monger.collection :as mc]
-   [monger.operators :refer :all]
-   [monger.query :as mq]
-   [monger.result :refer [acknowledged?]]
    [ring.util.request :refer [request-url]]
    [web.analytics :refer [update-analytics]]
    [web.mongodb :refer [->object-id]]
+   [web.mongodb.collection :as mc]
+   [web.mongodb.operators :refer :all]
+   [web.mongodb.result :refer [acknowledged?]]
    [web.pages :as pages]
    [web.user :refer [active-user?]]
    [web.utils :refer [json-response response mongo-time-to-utc-string]]
@@ -196,18 +195,18 @@
 
 (defn delete-old-replay
   [db {:keys [username]}]
-  (let [games (mq/with-collection db game-log-coll
-                ;; :has-replay and :replay-shared are repeated in each $or branch
-                ;; so both branches match the partial indexes on game-logs
-                (mq/find {$or [{:corp.player.username username
-                                :has-replay true
-                                :replay-shared false}
-                               {:runner.player.username username
-                                :has-replay true
-                                :replay-shared false}]})
-                (mq/fields [:gameid])
-                (mq/sort (array-map :start-date -1))
-                (mq/skip 15))]
+  (let [games (mc/query db :game-logs
+                        ;; :has-replay and :replay-shared are repeated in each $or branch
+                        ;; so both branches match the partial indexes on game-logs
+                        {:filter {$or [{:corp.player.username username
+                                        :has-replay true
+                                        :replay-shared false}
+                                       {:runner.player.username username
+                                        :has-replay true
+                                        :replay-shared false}]}
+                         :projection [:gameid]
+                         :sort (array-map :start-date -1)
+                         :skip 15})]
     (doseq [game games]
       (mc/update db :game-logs
                  {:gameid (:gameid game)}
@@ -268,13 +267,13 @@
     {:keys [skip]} :params}]
   (let [skip (or (some-> skip Integer/parseInt) 0)]
     (if (active-user? user)
-      (let [games (->> (mq/with-collection db game-log-coll
-                         (mq/find {$or [{:corp.player.username username}
-                                        {:runner.player.username username}]})
-                         (mq/fields {:replay 0 :log 0 :_id 0})
-                         (mq/sort (array-map :start-date -1))
-                         (mq/skip skip)
-                         (mq/limit 100))
+      (let [games (->> (mc/query db :game-logs
+                                 {:filter {$or [{:corp.player.username username}
+                                                {:runner.player.username username}]}
+                                  :projection {:replay 0 :log 0 :_id 0}
+                                  :sort (array-map :start-date -1)
+                                  :skip skip
+                                  :limit 100})
                        (into []))
             games (map #(update % :creation-date mongo-time-to-utc-string) games)
             games (map #(update % :start-date mongo-time-to-utc-string) games)

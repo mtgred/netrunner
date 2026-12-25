@@ -1,10 +1,10 @@
 (ns tasks.images
   "Tasks to import alt art, alternate language, and high-res card images"
   (:require
-    [monger.collection :as mc]
-    [monger.operators :refer :all]
     [tasks.setup :refer [connect disconnect]]
     [tasks.utils :refer [replace-collection]]
+    [web.mongodb.collection :as mc]
+    [web.mongodb.operators :refer :all]
     [clojure.string :as str]
     [clojure.java.io :as io]
     [clojure.edn :as edn]))

@@ -4,12 +4,10 @@
    [clj-uuid :as uuid]
    [cljc.java-time.instant :as inst]
    [jinteki.validator :refer [calculate-deck-status]]
-   [monger.collection :as mc]
-   [monger.db]
-   [monger.operators :refer :all]
    [tasks.setup :refer [connect disconnect]]
    [web.decks :refer [prepare-deck-for-db update-deck]]
    [web.mongodb :refer [->object-id]]
+   [web.mongodb.collection :as mc]
    [web.nrdb :refer [download-public-decklist]]
    [web.user :refer [create-user]]
    [web.utils :refer [md5]]))
