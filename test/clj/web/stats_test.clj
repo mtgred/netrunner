@@ -1,9 +1,9 @@
 (ns ^:eftest/synchronized web.stats-test
   (:require
    [clojure.test :refer :all]
-   [monger.collection :as mc]
-   [monger.result :refer [acknowledged?]]
    [web.mongodb :refer [->object-id]]
+   [web.mongodb.collection :as mc]
+   [web.mongodb.result :refer [acknowledged?]]
    [web.stats :refer :all]))
 
 (deftest strip-opponent-deck-name-test

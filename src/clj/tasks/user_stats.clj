@@ -6,9 +6,9 @@
    [cljc.java-time.local-date-time :as ldt]
    [clojure.data.csv :as csv]
    [clojure.java.io :as io]
-   [monger.collection :as mc]
-   [monger.operators :refer :all]
-   [tasks.setup :refer [connect disconnect]]))
+   [tasks.setup :refer [connect disconnect]]
+   [web.mongodb.collection :as mc]
+   [web.mongodb.operators :refer :all]))
 
 (def ymd-formatter (formatter/of-pattern "yyyy-MM-dd"))
 

@@ -1,6 +1,6 @@
 (ns tasks.utils
   "utilities for the tasks"
-  (:require [monger.collection :as mc]))
+  (:require [web.mongodb.collection :as mc]))
 
 (defn type->dir
   [card]

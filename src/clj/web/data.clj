@@ -3,16 +3,15 @@
    [clojure.edn :as edn]
    [game.core.initializing :refer [card-implemented]]
    [jinteki.i18n :as i18n]
-   [monger.collection :as mc]
-   [monger.query :as mq]
+   [web.mongodb.collection :as mc]
    [web.utils :refer [cached-response mongo-time-to-utc-string response]]
    [web.versions :refer [cards-version frontend-version]]))
 
 (defn news-handler [{db :system/db}]
-  (let [data (mq/with-collection db (.getCollection db "news")
-               (mq/find {})
-               (mq/fields [:_id :item :date])
-               (mq/sort (array-map :date -1)))
+  (let [data (mc/query db "news"
+                       {:filter {}
+                        :projection [:_id :item :date]
+                        :sort (array-map :date -1)})
         data (mapv #(update % :date mongo-time-to-utc-string) data)]
     (response 200 data)))
 

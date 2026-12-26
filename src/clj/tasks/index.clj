@@ -2,8 +2,9 @@
   "Database index tasks"
   (:require
     [tasks.setup :refer [connect disconnect]]
-    [monger.collection :as mc]
-    [monger.db]))
+    [web.mongodb.collection :as mc])
+  (:import
+    [com.mongodb.client MongoDatabase]))
 
 (def ^:const indexes
   (let [case-insensitive-index-opts {:collation {:locale "en" :strength (int 2)}}]
@@ -56,7 +57,7 @@
   []
   (let [{{:keys [db]} :mongodb/connection :as system} (connect)]
     (try
-      (doseq [coll (monger.db/get-collection-names db)]
+      (doseq [coll (MongoDatabase/.listCollectionNames db)]
         (mc/drop-indexes db coll)
         (println "Dropped indexes on" coll))
       (println "\nIndexes successfully dropped.")

@@ -3,9 +3,8 @@
    [cheshire.core :as json]
    [cljc.java-time.instant :as inst]
    [hiccup.page :as hiccup]
-   [monger.collection :as mc]
-   [monger.operators :refer :all]
    [ring.middleware.anti-forgery :as anti-forgery]
+   [web.mongodb.collection :as mc]
    [web.utils :refer [response html-response]]
    [web.versions :refer [frontend-version]]))
 

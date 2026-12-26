@@ -5,10 +5,10 @@
     [clojure.string :as str]
     [clojure.tools.cli :refer [parse-opts]]
     [gniazdo.core :as ws]
-    [monger.collection :as mc]
-    [monger.operators :refer [$in]]
     [org.httpkit.client :as http]
     [web.app-state :as app-state]
+    [web.mongodb.collection :as mc]
+    [web.mongodb.operators :refer [$in]]
     [web.system :refer [start stop]]
     [web.ws :as game-ws-handler])
   (:import

@@ -22,8 +22,6 @@
            game.test-framework/deftest-pending clojure.test/deftest
            game.test-framework/dont-use-me clj-kondo.lint-as/def-catch-all
            game.core/expose-vars potemkin/import-vars
-           monger.operators/defoperator clojure.core/def
-           monger.query/with-collection clojure.core/->
            clojure.test.check.clojure-test/defspec clojure.test/deftest
            }
  :hooks {:analyze-call {jinteki.i18n/simple-msg hooks.netrunner/effect

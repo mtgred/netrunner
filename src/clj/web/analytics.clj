@@ -1,7 +1,6 @@
 (ns web.analytics
   (:require
    [clojure.set :as set]
-   [monger.collection :as mc]
    [clojure.java.io :as io]
    [taoensso.encore :as enc]
    [clojure.core.async :refer [<! go timeout]]

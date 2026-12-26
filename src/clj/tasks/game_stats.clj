@@ -6,9 +6,9 @@
    [cljc.java-time.local-date-time :as ldt]
    [clojure.data.csv :as csv]
    [clojure.java.io :as io]
-   [monger.operators :refer :all]
-   [monger.query :as mq]
-   [tasks.setup :refer [connect disconnect]]))
+   [tasks.setup :refer [connect disconnect]]
+   [web.mongodb.collection :as mc]
+   [web.mongodb.operators :refer :all]))
 
 (def ymd-formatter (formatter/of-pattern "yyyy-MM-dd"))
 
@@ -41,11 +41,12 @@
    (let [{{:keys [db]} :mongodb/connection :as system} (connect)]
      (try
        (let [start-date (ld/parse start-date-str ymd-formatter)
-             games (mq/with-collection db (str coll)
-                     (mq/find {:start-date {$gte start-date}})
-                     (mq/fields {:_id 0 :start-date 1 :end-date 1 :room 1 :format 1 :winner 1
-                                 :reason 1 :turn 1 :corp.identity 1 :runner.identity 1})
-                     (mq/sort (array-map :start-date -1)))
+             games (mc/query db (str coll)
+                             {:filter {:start-date {$gte start-date}}
+                              :projection {:_id 0 :start-date 1 :end-date 1 :room 1 :format 1
+                                           :winner 1 :reason 1 :turn 1 :corp.identity 1
+                                           :runner.identity 1}
+                              :sort (array-map :start-date -1)})
              len (count games)]
          (write-to-file filename games)
          (println "Wrote" len "entries"))
